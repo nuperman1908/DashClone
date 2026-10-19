@@ -1,6 +1,7 @@
 # Kế hoạch kỹ thuật và phương pháp dev — "DashClone"
 
 > Đi kèm [GDD.md](GDD.md). Mọi số vật lý và quy tắc game lấy từ GDD, tài liệu này chỉ nói **cách xây**.
+> Hiện trạng triển khai, cách chạy và các chỗ lệch kế hoạch: [IMPLEMENTATION.md](IMPLEMENTATION.md).
 > Môi trường: Unity `6000.6.5f1`, URP 2D (`17.6.0`), Input System `1.20.0`.
 
 ## 1. Quyết định then chốt
@@ -63,7 +64,7 @@ Assets/
         Interaction/  Portals, Pads, Orbs, Triggers
         Level/        LevelData, ObjectType, LevelLoader
       Game/           (asmdef DashClone.Game)
-        Input/  Camera/  Views/  UI/  Audio/  Bootstrap/
+        Input/  CameraRig/  Views/  UI/  Audio/  Bootstrap/   (không đặt tên thư mục "Camera": Unity 6.6 bỏ qua script trong đó)
       Editor/         (asmdef DashClone.Editor)
     Data/
       Physics/        PhysicsConfig.asset, FormConfig_*.asset

@@ -47,7 +47,8 @@ namespace DashClone.Game
 
         public ObjectVisuals(SpriteFactory s)
         {
-            var portal = new Vector2(1.2f, 3f);
+            // Sprite portal đã cao 3 unit, sprite pad đã thấp 0.25 unit: Size chỉ là hệ số nhân.
+            var portal = new Vector2(1.2f, 1f);
             Def(ObjectType.Block, s.Block, Color.white, Vector2.one, order: 10);
             Def(ObjectType.Slab, s.Block, Color.white, new Vector2(1f, 0.5f), new Vector2(0f, -0.25f), 10);
             Def(ObjectType.Spike, s.Spike, Color.white, Vector2.one, order: 11);
@@ -68,8 +69,8 @@ namespace DashClone.Game
             Def(ObjectType.PortalGravityNormal, s.Portal, Palette.Blue, portal, order: 20);
             Def(ObjectType.PortalGravityFlip, s.Portal, Palette.Yellow, portal, order: 20);
             Def(ObjectType.PortalGravityToggle, s.Portal, Palette.Green, portal, order: 20);
-            Def(ObjectType.PortalSizeMini, s.Portal, Palette.Pink, new Vector2(1f, 2.4f), order: 20);
-            Def(ObjectType.PortalSizeNormal, s.Portal, Palette.Green, new Vector2(1f, 2.4f), order: 20);
+            Def(ObjectType.PortalSizeMini, s.Portal, Palette.Pink, new Vector2(1f, 0.8f), order: 20);
+            Def(ObjectType.PortalSizeNormal, s.Portal, Palette.Green, new Vector2(1f, 0.8f), order: 20);
             Def(ObjectType.PortalMirrorOn, s.Portal, Palette.Orange, portal, order: 20);
             Def(ObjectType.PortalMirrorOff, s.Portal, Palette.Blue, portal, order: 20);
             Def(ObjectType.PortalDualOn, s.Portal, Palette.Orange, portal, order: 20);
@@ -84,7 +85,7 @@ namespace DashClone.Game
             Def(ObjectType.Speed3x, s.Arrow, Palette.Pink, speed, order: 20);
             Def(ObjectType.Speed4x, s.Arrow, Palette.Red, speed, order: 20);
 
-            var pad = new Vector2(0.9f, 0.25f);
+            var pad = new Vector2(0.9f, 1f);
             var padOffset = new Vector2(0f, -0.375f);
             Def(ObjectType.PadPink, s.Pad, Palette.Pink, pad, padOffset, 15);
             Def(ObjectType.PadYellow, s.Pad, Palette.Yellow, pad, padOffset, 15);
