@@ -34,7 +34,8 @@ namespace DashClone.Game
 
         public int ActiveCount => _hi - _lo;
 
-        public void Bind(BakedLevel level)
+        /// <summary>Gắn level mới và tạo sẵn đủ renderer cho cửa sổ đông object nhất (không cấp phát lúc chơi).</summary>
+        public void Bind(BakedLevel level, float viewWidth)
         {
             ReleaseAll();
             _level = level;
@@ -45,6 +46,20 @@ namespace DashClone.Game
             for (int i = 0; i < n; i++)
                 _minX[i] = level.Objects[i].X;
             _lo = _hi = 0;
+
+            float window = viewWidth + 2f * (Margin + 2f);
+            int peak = 0;
+            for (int a = 0, b = 0; a < n; a++)
+            {
+                while (b < n && _minX[b] <= _minX[a] + window) b++;
+                peak = Math.Max(peak, b - a);
+            }
+            for (int i = _free.Count; i < peak; i++)
+            {
+                var sr = Create();
+                sr.gameObject.SetActive(false);
+                _free.Push(sr);
+            }
         }
 
         /// <summary>Hiện khối đặc biệt (chế độ hitbox/debug).</summary>

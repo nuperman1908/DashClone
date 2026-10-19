@@ -19,7 +19,8 @@ namespace DashClone.Game
         readonly List<SpriteRenderer> _bgSquares = new List<SpriteRenderer>();
         readonly List<Vector2> _bgBase = new List<Vector2>();
 
-        readonly List<Particle> _particles = new List<Particle>();
+        const int ParticlePool = 64;
+        readonly List<Particle> _particles = new List<Particle>(ParticlePool);
         readonly Stack<SpriteRenderer> _free = new Stack<SpriteRenderer>();
 
         float _ceilY = float.NaN;
@@ -61,6 +62,14 @@ namespace DashClone.Game
                 _bgBase.Add(new Vector2((float)rng.NextDouble() * 60f, (float)rng.NextDouble() * 12f));
                 sr.transform.localRotation = Quaternion.Euler(0, 0, (float)rng.NextDouble() * 90f);
                 _bgSquares.Add(sr);
+            }
+
+            // Tạo sẵn renderer cho hiệu ứng để lúc chơi không phải tạo GameObject.
+            for (int i = 0; i < ParticlePool; i++)
+            {
+                var fx = Quad("Fx", 60);
+                fx.gameObject.SetActive(false);
+                _free.Push(fx);
             }
         }
 

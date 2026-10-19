@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Level mới",
+  "song": "",
+  "bgColor": "#287DFF",
+  "groundColor": "#0047C2",
+  "startSpeed": 1,
+  "startForm": "Cube",
+  "startMini": false,
+  "startGravityFlipped": false,
+  "bpm": 128,
+  "objects": [
+    {"id": "FinishLine", "x": 100, "y": 0}
+  ]
+}

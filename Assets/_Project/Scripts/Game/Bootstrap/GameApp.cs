@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using DashClone.Core;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -34,6 +35,15 @@ namespace DashClone.Game
         public UIScreen CurrentScreen => _ui.Current;
         public int Attempts => _attempt;
         public bool LastRunCompleted { get; private set; }
+
+        static readonly ProfilerMarker MarkerFrame = new ProfilerMarker("DashClone.Frame");
+        static readonly ProfilerMarker MarkerSim = new ProfilerMarker("DashClone.Simulation");
+        static readonly ProfilerMarker MarkerHud = new ProfilerMarker("DashClone.Hud");
+        static readonly ProfilerMarker MarkerAudio = new ProfilerMarker("DashClone.Audio");
+        static readonly ProfilerMarker MarkerPlayers = new ProfilerMarker("DashClone.PlayerViews");
+        static readonly ProfilerMarker MarkerCamera = new ProfilerMarker("DashClone.Camera");
+        static readonly ProfilerMarker MarkerWorld = new ProfilerMarker("DashClone.WorldView");
+        static readonly ProfilerMarker MarkerLevel = new ProfilerMarker("DashClone.LevelView");
 
         SpriteFactory _sprites;
         ObjectVisuals _visuals;
@@ -243,7 +253,7 @@ namespace DashClone.Game
             _autoplay = autoplay != null ? new Replay.Player(autoplay) : null;
             LastRunCompleted = false;
 
-            _levelView.Bind(baked);
+            _levelView.Bind(baked, _cam.HalfWidth * 2f);
             _hitboxes.Bind(_sim, _cam.Camera);
             var bg = Palette.Hex(level.BackgroundColor);
             _cam.Camera.backgroundColor = Color.Lerp(bg, Color.black, 0.1f);
@@ -370,12 +380,12 @@ namespace DashClone.Game
 
         void Update()
         {
-            if (!ManualStepping) Tick(Time.unscaledDeltaTime);
+            if (!ManualStepping) using (MarkerFrame.Auto()) Tick(Time.unscaledDeltaTime);
         }
 
         void LateUpdate()
         {
-            if (!ManualStepping) Render(Time.unscaledDeltaTime);
+            if (!ManualStepping) using (MarkerFrame.Auto()) Render(Time.unscaledDeltaTime);
         }
 
         /// <summary>Khi bật, frame chỉ chạy qua <see cref="AdvanceFrame"/> (test và công cụ chụp hình).</summary>
@@ -384,8 +394,11 @@ namespace DashClone.Game
         /// <summary>Chạy một frame với thời gian cho trước, tất định, không phụ thuộc đồng hồ thật.</summary>
         public void AdvanceFrame(float dt)
         {
-            Tick(dt);
-            Render(dt);
+            using (MarkerFrame.Auto())
+            {
+                Tick(dt);
+                Render(dt);
+            }
         }
 
         void Tick(float dt)
@@ -419,7 +432,7 @@ namespace DashClone.Game
             switch (_sim.Status)
             {
                 case SimStatus.Running:
-                    RunTicks(dt);
+                    using (MarkerSim.Auto()) RunTicks(dt);
                     break;
                 case SimStatus.Dead:
                     _deathTimer += dt;
@@ -433,8 +446,8 @@ namespace DashClone.Game
                     break;
             }
 
-            _ui.SetProgress(_sim.Progress, _attempt, _practice);
-            _audio.SyncMusic(MusicTime());
+            using (MarkerHud.Auto()) _ui.SetProgress(_sim.Progress, _attempt, _practice);
+            using (MarkerAudio.Auto()) _audio.SyncMusic(MusicTime());
         }
 
         void RunTicks(float dt)
@@ -509,6 +522,7 @@ namespace DashClone.Game
             if (_sim == null) return;
             float alpha = _sim.Status == SimStatus.Running && !_paused ? _runner.Alpha : 1f;
 
+            MarkerPlayers.Begin();
             for (int i = 0; i < GameSimulation.MaxPlayers; i++)
             {
                 if (i >= _sim.PlayerCount)
@@ -518,14 +532,18 @@ namespace DashClone.Game
                 }
                 _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, _paused ? 0f : dt, _config);
             }
+            MarkerPlayers.End();
 
             var main = _sim.Players[0];
             var rp = _playerViews[0].Position;
             float camX = main.Alive ? rp.x : main.X;
-            _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
-            _world.Render(_cam, main, dt, false);
-            _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
-            _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
+            using (MarkerCamera.Auto()) _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
+            using (MarkerWorld.Auto()) _world.Render(_cam, main, dt, false);
+            using (MarkerLevel.Auto())
+            {
+                _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
+                _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
+            }
         }
 
         // ------------------------------------------------------------------ Chơi thử từ editor
