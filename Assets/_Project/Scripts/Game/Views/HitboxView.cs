@@ -52,6 +52,15 @@ namespace DashClone.Game
                 ref readonly var o = ref objs[i];
                 if (o.Shape.Bounds.MaxX < minX || o.Shape.Bounds.MinX > maxX)
                     continue;
+                if (o.Category == ObjectCategory.Slope)
+                {
+                    o.Slope.Vertices(out var a, out var b, out var cc);
+                    GL.Color(SolidColor);
+                    Line(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y));
+                    Line(new Vector2(b.X, b.Y), new Vector2(cc.X, cc.Y));
+                    Line(new Vector2(cc.X, cc.Y), new Vector2(a.X, a.Y));
+                    continue;
+                }
                 Color c = o.Category switch
                 {
                     ObjectCategory.Solid => SolidColor,

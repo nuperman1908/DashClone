@@ -13,6 +13,10 @@ namespace DashClone.Core
         Spike = 3,
         SpikeSmall = 4,
         Saw = 5,
+        /// <summary>Dốc tam giác vuông 1×1 (45°). Mặc định mặt dốc đi lên sang phải, khối nằm dưới.</summary>
+        Slope = 6,
+        /// <summary>Dốc 2×1 (≈26.57°).</summary>
+        SlopeWide = 7,
         FinishLine = 9,
 
         // Portal đổi form (GDD 5.2)
@@ -86,6 +90,7 @@ namespace DashClone.Core
     {
         None,
         Solid,
+        Slope,
         Hazard,
         Trigger,
         Zone,

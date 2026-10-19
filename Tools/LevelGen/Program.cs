@@ -148,11 +148,15 @@ namespace DashClone.Tools
             b.Column(190, 0, 2);
             b.Spike(193);
             b.Column(196, 0, 2);
-            // Bậc lên xuống
-            b.Row(208, 0, 4);
-            b.Row(214, 0, 4, height: 2);
-            b.Row(220, 0, 4);
-            b.Spikes(225, 2);
+            // Dốc lên, bục, dốc xuống; rồi dốc thoải 2×1
+            b.Slope(208, 0);
+            b.Row(209, 0, 4);
+            b.Slope(213, 0, flipX: true);
+            b.Slope(218, 0, wide: true);
+            b.Row(220, 0, 3);
+            b.Spike(221, 1);
+            b.Slope(223, 0, wide: true, flipX: true);
+            b.Spikes(229, 2);
             // Đoạn kết: nhịp gai đều
             for (int i = 0; i < 6; i++)
                 b.Spike(238 + i * 9);
@@ -284,6 +288,13 @@ namespace DashClone.Tools
 
             public void Block(int x, int y) => Add(ObjectType.Block, x + 0.5f, y + 0.5f);
             public void Slab(int x, int y) => Add(ObjectType.Slab, x + 0.5f, y + 0.5f);
+
+            /// <summary>Dốc có ô trái ở x (dốc thoải chiếm 2 ô). Mặc định đi lên; flipX đi xuống.</summary>
+            public void Slope(int x, int y, bool wide = false, bool flipX = false)
+            {
+                var o = Add(wide ? ObjectType.SlopeWide : ObjectType.Slope, x + (wide ? 1f : 0.5f), y + 0.5f);
+                o.FlipX = flipX;
+            }
             public void Spike(int x, int y = 0) => Add(ObjectType.Spike, x + 0.5f, y + 0.5f);
 
             public void Spikes(int x, int count, int y = 0)

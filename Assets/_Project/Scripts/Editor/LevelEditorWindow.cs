@@ -136,7 +136,7 @@ namespace DashClone.EditorTools
             scroll.Add(_brushLabel);
 
             scroll.Add(Header("Palette"));
-            AddPalette(scroll, "Khối và hazard", ObjectType.Block, ObjectType.Slab, ObjectType.Spike, ObjectType.SpikeSmall, ObjectType.Saw, ObjectType.FinishLine);
+            AddPalette(scroll, "Khối và hazard", ObjectType.Block, ObjectType.Slab, ObjectType.Slope, ObjectType.SlopeWide, ObjectType.Spike, ObjectType.SpikeSmall, ObjectType.Saw, ObjectType.FinishLine);
             AddPalette(scroll, "Portal form", ObjectType.PortalCube, ObjectType.PortalShip, ObjectType.PortalBall, ObjectType.PortalUfo,
                 ObjectType.PortalWave, ObjectType.PortalRobot, ObjectType.PortalSpider, ObjectType.PortalSwing);
             AddPalette(scroll, "Portal trạng thái", ObjectType.PortalGravityNormal, ObjectType.PortalGravityFlip, ObjectType.PortalGravityToggle,
@@ -521,7 +521,8 @@ namespace DashClone.EditorTools
         {
             switch (ObjectRegistry.CategoryOf(t))
             {
-                case ObjectCategory.Solid: return new Color(0.85f, 0.9f, 1f, 1f);
+                case ObjectCategory.Solid:
+                case ObjectCategory.Slope: return new Color(0.85f, 0.9f, 1f, 1f);
                 case ObjectCategory.Hazard: return new Color(1f, 0.35f, 0.35f, 1f);
                 case ObjectCategory.Zone: return new Color(1f, 0.9f, 0.2f, 1f);
                 case ObjectCategory.Finish: return Color.white;
@@ -560,6 +561,17 @@ namespace DashClone.EditorTools
                 Handles.DrawAAConvexPolygon(pos + shapeRot * b0, pos + shapeRot * b1, pos + shapeRot * top);
                 Handles.color = line;
                 Handles.DrawAAPolyLine(2f, pos + shapeRot * b0, pos + shapeRot * b1, pos + shapeRot * top, pos + shapeRot * b0);
+            }
+
+            if (o.Type == ObjectType.Slope || o.Type == ObjectType.SlopeWide)
+            {
+                LevelBaker.SlopeOf(o).Vertices(out var va, out var vb, out var vc);
+                Vector3 pa = new Vector3(va.X, va.Y), pb = new Vector3(vb.X, vb.Y), pc = new Vector3(vc.X, vc.Y);
+                Handles.color = fill;
+                Handles.DrawAAConvexPolygon(pa, pb, pc);
+                Handles.color = line;
+                Handles.DrawAAPolyLine(2f, pa, pb, pc, pa);
+                return;
             }
 
             var shape = LevelBaker.WorldShape(o, ObjectRegistry.HitboxOf(o.Type, cfg.hitboxes));

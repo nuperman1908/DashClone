@@ -14,6 +14,7 @@ namespace DashClone.Game
         public Sprite White { get; }
         public Sprite Block { get; }
         public Sprite Spike { get; }
+        public Sprite Slope { get; }
         public Sprite Saw { get; }
         public Sprite Circle { get; }
         public Sprite Ring { get; }
@@ -28,6 +29,7 @@ namespace DashClone.Game
             White = Make("White", Res, Res, (x, y) => Color.white);
             Block = Make("Block", Res, Res, BlockPixel);
             Spike = Make("Spike", Res, Res, SpikePixel);
+            Slope = Make("Slope", Res, Res, SlopePixel);
             Saw = Make("Saw", Res * 2, Res * 2, SawPixel);
             Circle = Make("Circle", Res, Res, (x, y) => Disc(x, y, 0.5f));
             Ring = Make("Ring", Res, Res, (x, y) => RingPixel(x, y, 0.5f, 0.12f));
@@ -109,6 +111,16 @@ namespace DashClone.Game
             if (dx > half) return Color.clear;
             bool edge = half - dx < 0.07f || v < 0.06f;
             return edge ? Color.white : new Color(0.1f, 0.1f, 0.12f, 1f);
+        }
+
+        static Color SlopePixel(float u, float v)
+        {
+            // Tam giác vuông: cạnh huyền từ góc dưới trái lên góc trên phải, khối nằm dưới.
+            if (v > u) return Color.clear;
+            bool edge = u - v < 0.07f * 1.414f || v < 0.07f || u > 0.93f;
+            if (edge) return Color.white;
+            float g = 0.08f + 0.06f * v;
+            return new Color(g, g, g * 1.3f, 1f);
         }
 
         static Color SawPixel(float u, float v)

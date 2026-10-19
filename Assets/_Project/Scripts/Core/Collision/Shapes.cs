@@ -111,3 +111,68 @@ namespace DashClone.Core
         }
     }
 }
+
+namespace DashClone.Core
+{
+    /// <summary>
+    /// Dốc tam giác vuông có hai cạnh góc vuông song song trục (GDD 5.1). Mặt dốc là cạnh huyền.
+    /// </summary>
+    [System.Serializable]
+    public struct SlopeTriangle
+    {
+        public float Left;
+        public float Right;
+        public float Bottom;
+        public float Top;
+        /// <summary>Mặt dốc đi lên khi x tăng.</summary>
+        public bool Rising;
+        /// <summary>Khối nằm dưới mặt dốc (dốc sàn); false là dốc trần, khối nằm trên.</summary>
+        public bool SolidBelow;
+
+        public float Width => Right - Left;
+        public float Height => Top - Bottom;
+
+        /// <summary>dy/dx của mặt dốc.</summary>
+        public float Gradient => (Rising ? 1f : -1f) * Height / Width;
+
+        public bool ContainsX(float x) => x >= Left && x <= Right;
+
+        /// <summary>Độ cao mặt dốc tại x (kẹp trong khoảng của dốc).</summary>
+        public float SurfaceY(float x)
+        {
+            float t = (x - Left) / Width;
+            if (t < 0f) t = 0f;
+            else if (t > 1f) t = 1f;
+            return Rising ? Bottom + t * Height : Top - t * Height;
+        }
+
+        public Aabb Bounds => new Aabb(Left, Bottom, Right, Top);
+
+        /// <summary>Ba đỉnh: hai đầu cạnh huyền rồi đỉnh góc vuông.</summary>
+        public void Vertices(out Vec2 a, out Vec2 b, out Vec2 corner)
+        {
+            a = new Vec2(Left, Rising ? Bottom : Top);
+            b = new Vec2(Right, Rising ? Top : Bottom);
+            bool cornerRight = Rising == SolidBelow;
+            corner = new Vec2(cornerRight ? Right : Left, SolidBelow ? Bottom : Top);
+        }
+
+        /// <summary>Giao nhau thật sự với AABB (SAT: hai trục tọa độ và pháp tuyến cạnh huyền).</summary>
+        public bool Overlaps(in Aabb box, float epsilon = 0f)
+        {
+            if (!Bounds.Overlaps(box, epsilon))
+                return false;
+            Vertices(out var a, out var b, out var c);
+            // Pháp tuyến cạnh huyền, hướng về phía đỉnh góc vuông.
+            var n = new Vec2(-(b.Y - a.Y), b.X - a.X);
+            if (Vec2.Dot(n, c - a) < 0f) n = new Vec2(-n.X, -n.Y);
+            float len = (float)Math.Sqrt(n.X * n.X + n.Y * n.Y);
+            n = new Vec2(n.X / len, n.Y / len);
+            float triMin = Vec2.Dot(n, a);
+            // Điểm của hộp xa nhất về phía tam giác (ngược pháp tuyến... tức theo n).
+            float boxMax = Math.Max(Math.Max(Vec2.Dot(n, new Vec2(box.MinX, box.MinY)), Vec2.Dot(n, new Vec2(box.MaxX, box.MinY))),
+                                    Math.Max(Vec2.Dot(n, new Vec2(box.MinX, box.MaxY)), Vec2.Dot(n, new Vec2(box.MaxX, box.MaxY))));
+            return boxMax > triMin + epsilon;
+        }
+    }
+}

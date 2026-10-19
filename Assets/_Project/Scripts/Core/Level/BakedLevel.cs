@@ -23,6 +23,8 @@ namespace DashClone.Core
         public float TeleportDy;
         /// <summary>Portal form: đáy vùng chơi đặt tay (NaN = tự tính).</summary>
         public float CorridorBottom;
+        /// <summary>Dữ liệu dốc (chỉ dùng khi Category = Slope).</summary>
+        public SlopeTriangle Slope;
     }
 
     /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>
@@ -31,6 +33,7 @@ namespace DashClone.Core
         public readonly LevelData Source;
         public readonly BakedObject[] Objects;
         public readonly SpatialGrid Solids;
+        public readonly SpatialGrid Slopes;
         public readonly SpatialGrid Hazards;
         public readonly SpatialGrid Triggers;
         public readonly SpatialGrid Zones;
@@ -50,6 +53,7 @@ namespace DashClone.Core
             for (int i = 0; i < objects.Length; i++)
                 bounds[i] = objects[i].Shape.Bounds;
             Solids = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Solid);
+            Slopes = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Slope);
             Hazards = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Hazard);
             Triggers = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Trigger);
             Zones = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Zone);

@@ -209,6 +209,7 @@ namespace DashClone.Core
             int s = p.Gravity;
             float ly = p.Y * s;
             float lv = p.VelY * s;
+            bool wasGround = p.OnGround;
             p.OnGround = false;
             p.OnCeiling = false;
 
@@ -219,6 +220,8 @@ namespace DashClone.Core
             float localCeil = s > 0 ? ceilWorld : -floorWorld;
 
             float groundSurface = float.NegativeInfinity;
+            // Mặt block cao nhất ngay dưới tâm người chơi (dùng để quyết định ưu tiên dốc).
+            float centeredGround = float.NegativeInfinity;
             float ceilSurface = float.PositiveInfinity;
             bool flipFromF = false;
 
@@ -241,6 +244,7 @@ namespace DashClone.Core
                     if (lv <= 0f && pen >= -Eps && pen <= Config.ySnap)
                     {
                         if (blockTopL > groundSurface) groundSurface = blockTopL;
+                        if (b.MinX <= p.X && p.X <= b.MaxX && blockTopL > centeredGround) centeredGround = blockTopL;
                         continue;
                     }
 
@@ -259,17 +263,67 @@ namespace DashClone.Core
                 }
             }
 
+            // Dốc (GDD 5.1): mặt dốc là sàn/trần thay đổi theo x, xét tại tâm người chơi (hitbox dốc nhỏ).
+            // Khi bám dốc, vận tốc dọc = độ dốc × tốc độ ngang, nên rời đỉnh dốc đi lên là bị bắn lên.
+            bool slopeGround = false, slopeCeil = false;
+            float groundVel = 0f, ceilVel = 0f;
+            {
+                var box = Aabb.FromCenter(p.X, p.Y, h, h);
+                int n = Level.Slopes.Query(box.Expanded(0.05f), _query);
+                float vx = Direction * HorizontalSpeed;
+                for (int k = 0; k < n; k++)
+                {
+                    ref readonly var sl = ref Level.Objects[_query[k]].Slope;
+                    if (!sl.ContainsX(p.X))
+                        continue;
+                    float surfL = s * sl.SurfaceY(p.X);
+                    float velL = s * sl.Gradient * vx;
+                    if (sl.SolidBelow == (s > 0))
+                    {
+                        float pen = surfL - (ly - h);
+                        float step = Math.Abs(velL) * PhysicsConfig.TickDt;
+                        // Bám dốc đi xuống: đang đứng đất từ tick trước và không nhảy thì hạ theo mặt dốc.
+                        bool stick = wasGround && lv <= 0.5f && pen >= -(step + Eps);
+                        bool land = lv <= velL + 0.5f && pen >= -Eps;
+                        if ((stick || land) && pen <= Config.ySnap + step
+                            && (surfL > groundSurface || (stick && surfL >= centeredGround)))
+                        {
+                            groundSurface = surfL;
+                            groundVel = velL;
+                            slopeGround = true;
+                        }
+                    }
+                    else if (form.CanTouchCeiling)
+                    {
+                        float penC = (ly + h) - surfL;
+                        if (penC >= -Eps && penC <= Config.ySnap && lv >= velL - 0.5f && surfL < ceilSurface)
+                        {
+                            ceilSurface = surfL;
+                            ceilVel = velL;
+                            slopeCeil = true;
+                        }
+                    }
+                }
+            }
+
             if (localFloor > groundSurface && ly - h <= localFloor + Eps)
+            {
                 groundSurface = localFloor;
+                slopeGround = false;
+            }
             if (localCeil < ceilSurface && ly + h >= localCeil - Eps)
+            {
                 ceilSurface = localCeil;
+                slopeCeil = false;
+            }
 
             bool grounded = !float.IsNegativeInfinity(groundSurface);
             bool ceiled = !float.IsPositiveInfinity(ceilSurface);
             if (grounded)
             {
                 ly = groundSurface + h;
-                if (lv < 0f) lv = 0f;
+                if (slopeGround) lv = groundVel;
+                else if (lv < 0f) lv = 0f;
                 p.OnGround = true;
             }
             if (ceiled)
@@ -281,7 +335,8 @@ namespace DashClone.Core
                 }
                 if (ly + h > ceilSurface)
                     ly = ceilSurface - h;
-                if (lv > 0f) lv = 0f;
+                if (slopeCeil) lv = ceilVel;
+                else if (lv > 0f) lv = 0f;
                 p.OnCeiling = true;
                 p.HoldBoost = false;
                 p.RobotBoosting = false;
@@ -328,6 +383,15 @@ namespace DashClone.Core
                 if (isWave && (ZonesAt(inner) & ZoneFlags.D) != 0)
                     return false; // khối D: wave chạm an toàn (GDD 5.4)
                 return true;
+            }
+            n = Level.Slopes.Query(inner, _query);
+            for (int k = 0; k < n; k++)
+            {
+                if (!Level.Objects[_query[k]].Slope.Overlaps(inner, Eps))
+                    continue;
+                if (isWave && (ZonesAt(inner) & ZoneFlags.D) != 0)
+                    return false;
+                return true; // đâm vào cạnh đứng của dốc, hoặc chui vào trong dốc
             }
             return false;
         }

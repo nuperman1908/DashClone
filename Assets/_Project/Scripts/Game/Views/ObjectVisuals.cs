@@ -51,6 +51,8 @@ namespace DashClone.Game
             var portal = new Vector2(1.2f, 1f);
             Def(ObjectType.Block, s.Block, Color.white, Vector2.one, order: 10);
             Def(ObjectType.Slab, s.Block, Color.white, new Vector2(1f, 0.5f), new Vector2(0f, -0.25f), 10);
+            Def(ObjectType.Slope, s.Slope, Color.white, Vector2.one, order: 10);
+            Def(ObjectType.SlopeWide, s.Slope, Color.white, new Vector2(2f, 1f), order: 10);
             Def(ObjectType.Spike, s.Spike, Color.white, Vector2.one, order: 11);
             Def(ObjectType.SpikeSmall, s.Spike, Color.white, new Vector2(1f, 0.5f), new Vector2(0f, -0.25f), 11);
             Def(ObjectType.Saw, s.Saw, Color.white, Vector2.one, order: 9);

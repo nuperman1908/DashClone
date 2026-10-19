@@ -30,6 +30,9 @@ namespace DashClone.Core
                 case ObjectType.Block:
                 case ObjectType.Slab:
                     return ObjectCategory.Solid;
+                case ObjectType.Slope:
+                case ObjectType.SlopeWide:
+                    return ObjectCategory.Slope;
                 case ObjectType.Spike:
                 case ObjectType.SpikeSmall:
                 case ObjectType.Saw:
@@ -73,6 +76,8 @@ namespace DashClone.Core
             {
                 case ObjectType.Block: return LocalHitbox.Box(0f, 0f, 1f, 1f);
                 case ObjectType.Slab: return LocalHitbox.Box(0f, -0.25f, 1f, 0.5f);
+                case ObjectType.Slope: return LocalHitbox.Box(0f, 0f, 1f, 1f);
+                case ObjectType.SlopeWide: return LocalHitbox.Box(0f, 0f, 2f, 1f);
                 case ObjectType.Spike: return LocalHitbox.Box(0f, -0.5f + h.spikeHeight * 0.5f, h.spikeWidth, h.spikeHeight);
                 case ObjectType.SpikeSmall: return LocalHitbox.Box(0f, -0.5f + h.smallSpikeHeight * 0.5f, h.smallSpikeWidth, h.smallSpikeHeight);
                 case ObjectType.Saw: return LocalHitbox.Circle(0.5f * h.sawRadiusRatio);
