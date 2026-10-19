@@ -1,81 +1,85 @@
+using System;
 using DashClone.Core;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace DashClone.Game
 {
     /// <summary>
-    /// Đọc một nút duy nhất (chuột trái, Space, W, mũi tên lên, chạm màn hình — GDD 1) và chia
-    /// thành input cho từng tick. Lần bấm trong frame được giao cho tick đầu tiên chạy sau đó;
-    /// nếu frame không có tick nào thì giữ lại cho frame sau, không bị mất.
+    /// Đọc một nút duy nhất (chuột trái, Space, W, mũi tên lên, chạm màn hình — GDD 1) qua InputAction.
+    /// Mỗi lần bấm/thả mang timestamp của Input System và được gán vào tick có thời điểm kết thúc
+    /// sau timestamp đó (GDD 12: xử lý trong tick vật lý kế tiếp), thay vì gom theo frame.
+    /// Ở 60 FPS một frame có 4 tick, nên độ chính xác tăng từ ≈16.7 ms lên ≈4.2 ms.
     /// </summary>
-    public sealed class InputReader
+    public sealed class InputReader : IDisposable
     {
-        bool _pendingPress;
-        bool _held;
-        bool _pointerHeld;
+        readonly InputAction _jump;
+        readonly InputTimeline _timeline = new InputTimeline();
+        bool _ignoreRelease;
 
-        /// <summary>Gọi một lần mỗi frame trước khi chạy tick.</summary>
-        public void Poll()
+        public InputReader()
         {
-            bool pressed = false;
-            bool held = false;
-
-            var kb = Keyboard.current;
-            if (kb != null)
-            {
-                pressed |= kb.spaceKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame;
-                held |= kb.spaceKey.isPressed || kb.wKey.isPressed || kb.upArrowKey.isPressed;
-            }
-
-            // Chuột/chạm trên nút UI không tính là nhảy.
-            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            var mouse = Mouse.current;
-            if (mouse != null)
-            {
-                if (mouse.leftButton.wasPressedThisFrame && !overUi)
-                {
-                    pressed = true;
-                    _pointerHeld = true;
-                }
-                if (!mouse.leftButton.isPressed)
-                    _pointerHeld = false;
-            }
-            var touch = Touchscreen.current;
-            if (touch != null)
-            {
-                var t = touch.primaryTouch;
-                if (t.press.wasPressedThisFrame && !IsTouchOverUi(t.touchId.ReadValue()))
-                {
-                    pressed = true;
-                    _pointerHeld = true;
-                }
-                if (t.press.isPressed && _pointerHeld)
-                    held = true;
-            }
-            held |= _pointerHeld;
-
-            if (pressed)
-                _pendingPress = true;
-            _held = held;
+            _jump = new InputAction("Jump", InputActionType.Button);
+            _jump.AddBinding("<Keyboard>/space");
+            _jump.AddBinding("<Keyboard>/w");
+            _jump.AddBinding("<Keyboard>/upArrow");
+            _jump.AddBinding("<Mouse>/leftButton");
+            _jump.AddBinding("<Touchscreen>/primaryTouch/press");
+            _jump.started += OnPress;
+            _jump.canceled += OnRelease;
+            _jump.Enable();
         }
 
-        static bool IsTouchOverUi(int touchId)
-            => EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touchId);
-
-        /// <summary>Input cho tick kế tiếp. Lần bấm chưa giao chỉ được giao một lần.</summary>
-        public TickInput NextTick()
+        public void Dispose()
         {
-            bool pressed = _pendingPress;
-            _pendingPress = false;
-            return new TickInput { Held = _held || pressed, Pressed = pressed };
+            _jump.started -= OnPress;
+            _jump.canceled -= OnRelease;
+            _jump.Disable();
+            _jump.Dispose();
         }
 
-        /// <summary>Bỏ lần bấm đang chờ (ví dụ lúc bắt đầu lượt mới sau khi bấm nút menu).</summary>
+        void OnPress(InputAction.CallbackContext ctx)
+        {
+            // Bấm chuột/chạm lên nút UI không tính là nhảy (và lần thả tương ứng cũng bỏ qua).
+            var device = ctx.control?.device;
+            if ((device is Mouse || device is Touchscreen) && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            {
+                _ignoreRelease = true;
+                return;
+            }
+            _timeline.Push(ctx.time, true);
+        }
+
+        void OnRelease(InputAction.CallbackContext ctx)
+        {
+            if (_ignoreRelease)
+            {
+                _ignoreRelease = false;
+                return;
+            }
+            _timeline.Push(ctx.time, false);
+        }
+
+        /// <summary>
+        /// Gọi mỗi frame trước khi chạy tick: <paramref name="ticks"/> tick sẽ chạy, mỗi tick dài
+        /// <paramref name="tickRealSeconds"/> giây thật, còn dư <paramref name="leftoverRealSeconds"/> chưa thành tick.
+        /// </summary>
+        public void BeginFrame(int ticks, double tickRealSeconds, double leftoverRealSeconds)
+            => _timeline.BeginFrame(InputState.currentTime, ticks, tickRealSeconds, leftoverRealSeconds);
+
+        /// <summary>Như trên nhưng với thời điểm "bây giờ" cho trước (test).</summary>
+        public void BeginFrame(int ticks, double tickRealSeconds, double leftoverRealSeconds, double now)
+            => _timeline.BeginFrame(now, ticks, tickRealSeconds, leftoverRealSeconds);
+
+        /// <summary>Input cho tick kế tiếp trong frame: nhận mọi cạnh có timestamp ≤ thời điểm kết thúc tick.</summary>
+        public TickInput NextTick() => _timeline.NextTick();
+
+        /// <summary>Bỏ mọi cạnh đang chờ (bắt đầu lượt mới, tiếp tục sau tạm dừng).</summary>
         public void Clear()
         {
-            _pendingPress = false;
-            _pointerHeld = false;
+            _timeline.Clear(_jump.IsPressed());
+            _ignoreRelease = false;
         }
 
         public static bool PausePressed()

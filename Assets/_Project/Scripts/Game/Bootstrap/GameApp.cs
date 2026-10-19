@@ -123,6 +123,7 @@ namespace DashClone.Game
         void OnDestroy()
         {
             _hitboxes?.Dispose();
+            _input.Dispose();
             GameSettings.Save();
             if (Instance == this) Instance = null;
         }
@@ -465,8 +466,10 @@ namespace DashClone.Game
 
         void RunTicks(float dt)
         {
-            _input.Poll();
             int ticks = _runner.Advance(dt * SimSpeedMultiplier);
+            // Gán từng lần bấm/thả vào đúng tick theo timestamp (thời gian thật của một tick chia cho hệ số tốc độ).
+            double tickReal = PhysicsConfig.TickDt / Math.Max(0.01f, SimSpeedMultiplier);
+            _input.BeginFrame(ticks, tickReal, _runner.Alpha * tickReal);
             for (int i = 0; i < ticks && _sim.Status == SimStatus.Running; i++)
             {
                 var input = _autoplay != null ? _autoplay.Next(_sim.Tick + 1) : _input.NextTick();

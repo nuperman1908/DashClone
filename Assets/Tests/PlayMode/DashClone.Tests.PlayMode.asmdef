@@ -4,6 +4,8 @@
     "references": [
         "DashClone.Core",
         "DashClone.Game",
+        "Unity.InputSystem",
+        "Unity.InputSystem.TestFramework",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
