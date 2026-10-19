@@ -10,7 +10,8 @@ namespace DashClone.Tests
     /// </summary>
     public class LevelPlayabilityTests
     {
-        static readonly string[] Levels = { "level_01", "level_02", "level_03" };
+        static readonly string[] Levels = { "level_01", "level_02", "level_03", "level_04" };
+        static readonly string[] MvpLevels = { "level_01", "level_02", "level_03" };
 
         static GameSimulation Load(string name)
         {
@@ -27,6 +28,28 @@ namespace DashClone.Tests
             var sim = Load(name);
             var status = Replay.Run(sim, LoadReplay(name), 10);
             Assert.That(status, Is.EqualTo(SimStatus.Completed), $"Dừng ở x = {sim.Players[0].X:0.0}");
+        }
+
+        [Test]
+        public void Level4_Sandbox_Uses_All_Eight_Forms_And_Dual()
+        {
+            var sim = Load("level_04");
+            var replay = LoadReplay("level_04");
+            var player = new Replay.Player(replay);
+            var seen = new bool[8];
+            bool dual = false, mirror = false, mini = false;
+            for (int t = 1; t <= replay.Length + 10 && sim.Status == SimStatus.Running; t++)
+            {
+                sim.Step(player.Next(t));
+                seen[(int)sim.Players[0].Form] = true;
+                dual |= sim.Dual;
+                mirror |= sim.Mirrored;
+                mini |= sim.Players[0].Mini;
+            }
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Completed));
+            for (int f = 0; f < 8; f++)
+                Assert.That(seen[f], Is.True, $"Không đi qua form {(FormKind)f}");
+            Assert.That(dual && mirror && mini, Is.True, "Đi qua dual, mirror và mini");
         }
 
         [Test]
@@ -70,7 +93,7 @@ namespace DashClone.Tests
             Assert.That(sim.Status, Is.EqualTo(SimStatus.Dead));
         }
 
-        [TestCaseSource(nameof(Levels))]
+        [TestCaseSource(nameof(MvpLevels))]
         public void Level_Length_About_300_Blocks(string name)
         {
             var sim = Load(name);

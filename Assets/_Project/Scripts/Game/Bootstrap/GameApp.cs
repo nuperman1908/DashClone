@@ -27,11 +27,14 @@ namespace DashClone.Game
         /// <summary>Editor gắn hàm mở cửa sổ Level Editor vào đây (runtime không tham chiếu được UnityEditor).</summary>
         public static Action OpenLevelEditorHook;
         public static GameApp Instance { get; private set; }
+        /// <summary>Tắt để test không tạo EventSystem (module UI xung đột với InputTestFixture).</summary>
+        public static bool CreateEventSystem = true;
 
         /// <summary>Nhân tốc độ mô phỏng (chỉ dùng cho test tự động).</summary>
         public float SimSpeedMultiplier { get; set; } = 1f;
         public GameSimulation Simulation => _sim;
         public LevelCatalog Catalog => catalog;
+        public InputReader Input => _input;
         public UIScreen CurrentScreen => _ui.Current;
         public int Attempts => _attempt;
         public bool LastRunCompleted { get; private set; }
@@ -55,7 +58,7 @@ namespace DashClone.Game
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
         GameUI _ui;
         AudioSystem _audio;
-        readonly InputReader _input = new InputReader();
+        InputReader _input;
         readonly FixedStepRunner _runner = new FixedStepRunner();
 
         readonly List<LevelData> _levels = new List<LevelData>();
@@ -104,7 +107,10 @@ namespace DashClone.Game
             _hitboxes = new HitboxView(spriteMaterial);
             _audio = new AudioSystem(gameObject);
 
-            EnsureEventSystem();
+            if (CreateEventSystem) EnsureEventSystem();
+            // Tạo trong Awake (không phải field initializer): constructor của MonoBehaviour có thể chạy
+            // trước khi Input System sẵn sàng hoặc trong chu kỳ vào/ra Play mode, làm action bị tắt.
+            _input = new InputReader();
             _ui = new GameUI(transform, new UIFactory(_sprites.White), Application.isEditor);
             WireUi();
 
@@ -120,10 +126,13 @@ namespace DashClone.Game
 #endif
         }
 
+        void OnEnable() => _input?.SetEnabled(true);
+        void OnDisable() => _input?.SetEnabled(false);
+
         void OnDestroy()
         {
             _hitboxes?.Dispose();
-            _input.Dispose();
+            _input?.Dispose();
             GameSettings.Save();
             if (Instance == this) Instance = null;
         }

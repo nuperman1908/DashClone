@@ -14,6 +14,8 @@ namespace DashClone.Core
         public int MaxNodes = 3_000_000;
 
         public int NodesExplored { get; private set; }
+        /// <summary>x xa nhất mà một nhánh còn sống đã tới (chẩn đoán khi không giải được).</summary>
+        public float MaxX { get; private set; }
 
         struct Frame
         {
@@ -26,6 +28,7 @@ namespace DashClone.Core
         {
             sim.Reset();
             NodesExplored = 0;
+            MaxX = 0f;
             var visited = new HashSet<long>();
             var frames = new List<Frame>();
             var snaps = new List<SimSnapshot>();
@@ -68,6 +71,7 @@ namespace DashClone.Core
                     choices.Add(held);
                     return BuildReplay(sim.Level.Source.Name, choices, sim.Tick);
                 }
+                if (sim.Players[0].X > MaxX) MaxX = sim.Players[0].X;
                 if (status == SimStatus.Dead)
                     continue;
                 if (!visited.Add(StateKey(sim, held)))

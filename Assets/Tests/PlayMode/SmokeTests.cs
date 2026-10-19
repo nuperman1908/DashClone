@@ -34,7 +34,7 @@ namespace DashClone.Tests
         }
 
         [UnityTest]
-        public IEnumerator Level_Autoplay_Reaches_Finish([Values(0, 1, 2)] int level)
+        public IEnumerator Level_Autoplay_Reaches_Finish([Values(0, 1, 2, 3)] int level)
         {
             yield return LoadMain();
             var app = GameApp.Instance;

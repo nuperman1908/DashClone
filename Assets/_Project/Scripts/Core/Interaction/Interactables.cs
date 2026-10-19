@@ -92,17 +92,9 @@ namespace DashClone.Core
 
         public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
         {
+            // Vùng chơi (trần/sàn của ship...) gắn với portal form, không đi theo teleport;
+            // nếu điểm ra nằm ngoài vùng chơi thì mặt biên kẹp người chơi lại ở tick kế tiếp.
             p.Y += obj.TeleportDy;
-            if (p.HasCorridor)
-            {
-                p.CorridorBottom += obj.TeleportDy;
-                p.CorridorTop += obj.TeleportDy;
-                if (p.CorridorBottom < 0f)
-                {
-                    p.CorridorTop -= p.CorridorBottom;
-                    p.CorridorBottom = 0f;
-                }
-            }
         }
     }
 

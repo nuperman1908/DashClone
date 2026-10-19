@@ -25,6 +25,8 @@ namespace DashClone.Tools
                 ("level_01", Level1, new[] { FormKind.Cube }),
                 ("level_02", Level2, new[] { FormKind.Cube }),
                 ("level_03", Level3, new[] { FormKind.Cube, FormKind.Ship, FormKind.Ball, FormKind.Ufo, FormKind.Wave }),
+                ("level_04", Level4, new[] { FormKind.Cube, FormKind.Ship, FormKind.Ball, FormKind.Ufo, FormKind.Wave,
+                                             FormKind.Robot, FormKind.Spider, FormKind.Swing }),
             };
 
             int failures = 0;
@@ -44,9 +46,7 @@ namespace DashClone.Tools
                 sw.Stop();
                 if (replay == null)
                 {
-                    sim.Reset();
-                    float best = Probe(sim);
-                    Console.WriteLine($"[{file}] KHÔNG GIẢI ĐƯỢC ({solver.NodesExplored} nút, {sw.ElapsedMilliseconds} ms). Xa nhất x ≈ {best:0.0}");
+                    Console.WriteLine($"[{file}] KHÔNG GIẢI ĐƯỢC ({solver.NodesExplored} nút, {sw.ElapsedMilliseconds} ms). Bộ giải tới xa nhất x ≈ {solver.MaxX:0.0}");
                     failures++;
                     continue;
                 }
@@ -56,11 +56,24 @@ namespace DashClone.Tools
                 sim.Reset();
                 var seen = new bool[8];
                 var player = new Replay.Player(replay);
+                var used = new System.Collections.Generic.HashSet<ObjectType>();
                 for (int t = 1; t <= replay.Length + 10 && sim.Status == SimStatus.Running; t++)
                 {
                     sim.Step(player.Next(t));
                     seen[(int)sim.Players[0].Form] = true;
+                    for (int e = 0; e < sim.Events.Count; e++)
+                        if (sim.Events[e].Object >= 0) used.Add(sim.Level.Objects[sim.Events[e].Object].Type);
+                    sim.Events.Clear();
                 }
+                // Loại object có tương tác (portal, pad, orb, trigger) mà đường thắng không chạm tới.
+                var unused = new System.Collections.Generic.SortedSet<string>();
+                foreach (var o in level.Objects)
+                {
+                    var cat = ObjectRegistry.CategoryOf(o.Type);
+                    if ((cat == ObjectCategory.Trigger || cat == ObjectCategory.Script) && !used.Contains(o.Type) && !o.GetBool("spawnOnly", false))
+                        unused.Add(o.Type.ToString());
+                }
+                if (unused.Count > 0) Console.WriteLine($"  [{file}] đường thắng không dùng: {string.Join(", ", unused)}");
                 if (sim.Status != SimStatus.Completed)
                 {
                     Console.WriteLine($"[{file}] replay không hoàn thành khi chạy lại ({sim.Status})");
@@ -282,6 +295,192 @@ namespace DashClone.Tools
             return b.Level;
         }
 
+        // ------------------------------------------------------------------ Level 4: Sân thử (mọi thứ)
+
+        /// <summary>
+        /// Level thử nghiệm: lần lượt đi qua mọi loại object, cả 8 form, mọi portal, pad, orb, khối đặc biệt
+        /// và trigger. Độ khó thấp, mỗi đoạn cách nhau một khoảng trống. Nền đổi màu ở mỗi đoạn để dễ nhận ra.
+        /// </summary>
+        static LevelData Level4()
+        {
+            var b = new Builder("Sân thử (mọi thứ)", "#3A4A5C", "#1E2833", bpm: 120);
+            void Section(int x, string color) => b.Trigger(ObjectType.TriggerColor, x, $"channel=bg; color={color}; duration=0.4");
+
+            // 1. Cube: gai, gai nhỏ, slab, cưa
+            Section(4, "#2B6CE0");
+            b.Spike(14);
+            b.Put(ObjectType.SpikeSmall, 22.5f, 0.5f);
+            b.Slab(28, 0); b.Slab(29, 0); b.Slab(30, 0);
+            b.Saw(40f, 1.1f, 1.6f);
+
+            // 2. Dốc 1×1 và 2×1
+            Section(46, "#2BA0E0");
+            b.Slope(50, 0);
+            b.Row(51, 0, 4);
+            b.Slope(55, 0, flipX: true);
+            b.Slope(60, 0, wide: true);
+            b.Row(62, 0, 2);
+            b.Slope(64, 0, wide: true, flipX: true);
+
+            // 3. Pad hồng (nằm ngay sau trần thấp nên không thể nhảy né), vàng (qua gai), đỏ (lên bục cao)
+            Section(68, "#7A2BE0");
+            b.Row(69, 2, 6);
+            b.Pad(ObjectType.PadPink, 75);
+            for (int x = 76; x < 81; x++) b.Slab(x, 0);
+            b.Spike(83);
+            b.Pad(ObjectType.PadYellow, 88);
+            b.Spikes(90, 3);
+            b.Pad(ObjectType.PadRed, 102);
+            b.Spikes(104, 12);
+            b.Row(107, 3, 8);
+
+            // 4. Orb: vàng và hồng qua hố gai dài (nhảy thường không đủ), đỏ lên bục cao 4,
+            //    dash xanh lá vượt hàng gai rồi dừng ở cột khối S, orb đen (tùy chọn) đẩy xuống nhanh.
+            Section(120, "#C42B7A");
+            b.Spikes(126, 6);
+            b.Orb(ObjectType.OrbYellow, 127.5f, 2.2f);
+            b.Spikes(136, 6);
+            b.Orb(ObjectType.OrbPink, 139f, 2.0f);
+            b.Spikes(148, 13);
+            b.Orb(ObjectType.OrbRed, 149.5f, 1.5f);
+            b.Row(152, 3, 9);
+            b.Spikes(161, 9);
+            b.Put(ObjectType.OrbDashGreen, 162.5f, 4.5f, -10f);
+            for (int y = 0; y < 8; y++) b.Cell(ObjectType.BlockS, 170, y);
+            b.Orb(ObjectType.OrbBlack, 172.5f, 5f);
+
+            // 5. Năm portal tốc độ
+            Section(176, "#2BC47A");
+            b.Portal(ObjectType.Speed2x, 180, 1.5f); b.Spike(190);
+            b.Portal(ObjectType.Speed3x, 200, 1.5f); b.Spike(214);
+            b.Portal(ObjectType.Speed4x, 226, 1.5f); b.Spike(244);
+            b.Portal(ObjectType.SpeedHalf, 262, 1.5f); b.Spike(268);
+            b.Portal(ObjectType.Speed1x, 276, 1.5f);
+
+            // 6. Mini: đường hầm thấp chỉ icon nhỏ chui qua
+            Section(282, "#E0A02B");
+            b.Portal(ObjectType.PortalSizeMini, 286, 1.5f);
+            for (int x = 292; x < 300; x++) b.Put(ObjectType.Slab, x + 0.5f, 0.85f, 180f); // trần ở y = 0.85
+            b.Spike(305);
+            b.Portal(ObjectType.PortalSizeNormal, 312, 1.5f);
+
+            // 7. Khối đặc biệt: J (giữ nút không tự nhảy), H (đụng đầu không chết), F (đảo trọng lực)
+            Section(318, "#5C6B7A");
+            for (int x = 322; x < 330; x++) b.Cell(ObjectType.BlockJ, x, 0);
+            for (int x = 336; x < 344; x++) { b.Block(x, 2); b.Cell(ObjectType.BlockH, x, 2); }
+            b.Spike(339);
+            for (int x = 350; x < 360; x++) { b.Block(x, 2); b.Cell(ObjectType.BlockF, x, 2); }
+            b.Portal(ObjectType.PortalGravityNormal, 362, 1.5f);
+
+            // 8. Trigger: cổng mở bằng Move, gai biến mất bằng Toggle, Spawn → Pulse, Alpha, Camera
+            Section(368, "#8F2B2B");
+            for (int gy = 0; gy < 3; gy++) b.Block(384, gy, group: 1);
+            b.Trigger(ObjectType.TriggerMove, 374, "target=1; dy=4; duration=0.5; easing=inOut");
+            var vanish = b.Put(ObjectType.Spike, 396.5f, 0.5f); vanish.GroupIds = new[] { 2 };
+            var vanish2 = b.Put(ObjectType.Spike, 397.5f, 0.5f); vanish2.GroupIds = new[] { 2 };
+            b.Trigger(ObjectType.TriggerToggle, 390, "target=2; on=false");
+            b.Trigger(ObjectType.TriggerSpawn, 400, "target=3; delay=0.3");
+            var pulse = b.Put(ObjectType.TriggerPulse, 9000f, 6f);
+            pulse.GroupIds = new[] { 3 };
+            pulse.Params = new System.Collections.Generic.Dictionary<string, object> { ["color"] = "#FFFFFF", ["spawnOnly"] = true, ["fadeOut"] = 0.4 };
+            for (int x = 404; x < 410; x++) b.Block(x, 4, group: 4);
+            b.Trigger(ObjectType.TriggerAlpha, 402, "target=4; opacity=0.2; duration=0.8");
+            b.Trigger(ObjectType.TriggerCamera, 404, "zoom=1.3; duration=0.6");
+            b.Trigger(ObjectType.TriggerCamera, 416, "zoom=1; duration=0.6");
+
+            // 9. Ship: cột, đảo trọng lực, teleport, orb xanh dương
+            Section(420, "#2B8FC4");
+            b.Portal(ObjectType.PortalShip, 424, 1.5f);
+            b.Column(434, 0, 4);
+            b.Column(442, 6, 4);
+            // Phễu: khe y 3..7 trùng portal, ship buộc phải đi qua.
+            b.Column(449, 0, 3); b.Column(449, 7, 3); b.Column(450, 0, 3); b.Column(450, 7, 3);
+            b.Portal(ObjectType.PortalGravityFlip, 450, 5f);
+            b.Column(458, 0, 4);
+            b.Column(465, 0, 3); b.Column(465, 7, 3); b.Column(466, 0, 3); b.Column(466, 7, 3);
+            b.Portal(ObjectType.PortalGravityNormal, 466, 5f);
+            b.Column(471, 4, 6); b.Column(472, 4, 6); // phễu kết thúc trước portal: teleport không đẩy vào block
+            b.Portal(ObjectType.PortalTeleportIn, 474.5f, 2f);
+            b.Portal(ObjectType.PortalTeleportOut, 478, 7f);
+            b.Column(480, 0, 5);
+            b.Orb(ObjectType.OrbBlue, 488f, 5f);
+
+            // 10. Ball: pad xanh dương, portal đảo trọng lực bật/tắt, orb xanh lá
+            b.Funnel(500, 10);
+            b.Portal(ObjectType.PortalBall, 500, 1.5f);
+            Section(500, "#C4562B");
+            b.Spikes(510, 2);
+            b.Pad(ObjectType.PadBlue, 518);
+            b.CeilingSpikes(526, 2, 8);
+            b.CeilingSpikes(532, 5, 8); // trên trần có gai: ball phải lăn trên sàn qua portal
+            b.Portal(ObjectType.PortalGravityToggle, 534, 1.5f);
+            b.Spikes(540, 2);
+            b.Orb(ObjectType.OrbGreen, 548f, 4f);
+
+            // 11. UFO
+            b.Funnel(560, 8);
+            b.Portal(ObjectType.PortalUfo, 560, 1.5f);
+            Section(560, "#C4A02B");
+            b.Column(570, 0, 3);
+            b.Column(580, 0, 4);
+            b.Column(588, 6, 4);
+            b.Spikes(592, 4);
+
+            // 12. Wave: cột thường, cột phủ khối D (chạm an toàn), wave mini dốc gấp
+            b.Funnel(604, 10);
+            b.Portal(ObjectType.PortalWave, 604, 1.5f);
+            Section(604, "#2BC4B4");
+            b.Column(614, 0, 4);
+            b.Column(622, 6, 4);
+            for (int y = 0; y < 3; y++) { b.Block(630, y); b.Cell(ObjectType.BlockD, 630, y); }
+            b.Portal(ObjectType.PortalSizeMini, 638, 5f);
+            b.Column(646, 0, 4);
+            b.Column(652, 6, 4);
+            b.Portal(ObjectType.PortalSizeNormal, 660, 5f);
+
+            // 13. Robot: tường cao 3, phải giữ nút để nhảy cao
+            b.Funnel(668, 10);
+            b.Portal(ObjectType.PortalRobot, 668, 1.5f);
+            Section(668, "#6B2BC4");
+            b.Column(680, 0, 3);
+            b.Spikes(690, 2);
+
+            // 14. Spider: gai sàn và gai trần xen kẽ
+            b.Portal(ObjectType.PortalSpider, 700, 1.5f);
+            Section(700, "#C42B4A");
+            b.Spikes(710, 3);
+            b.CeilingSpikes(718, 3, 9);
+            b.Spikes(726, 3);
+
+            // 15. Swing
+            b.Funnel(738, 9);
+            b.Portal(ObjectType.PortalSwing, 738, 1.5f);
+            Section(738, "#2B4AC4");
+            b.Column(748, 0, 4);
+            b.Column(756, 6, 4);
+            b.Column(764, 0, 4);
+
+            // 16. Dual cube: hai icon đối xứng, gai trên sàn và dưới trần
+            b.Funnel(776, 10);
+            b.Portal(ObjectType.PortalCube, 776, 1.5f);
+            Section(776, "#7A7A2B");
+            b.Portal(ObjectType.PortalDualOn, 786, 1.5f);
+            b.Spike(796);
+            b.CeilingSpikes(806, 1, 9);
+            b.Portal(ObjectType.PortalDualOff, 816, 1.5f);
+
+            // 17. Mirror
+            Section(824, "#2B7A5C");
+            b.Portal(ObjectType.PortalMirrorOn, 828, 1.5f);
+            b.Spike(838);
+            b.Spike(848);
+            b.Portal(ObjectType.PortalMirrorOff, 856, 1.5f);
+
+            Section(862, "#3A4A5C");
+            b.Finish(875);
+            return b.Level;
+        }
+
         /// <summary>Trợ giúp đặt object theo ô.</summary>
         sealed class Builder
         {
@@ -367,6 +566,12 @@ namespace DashClone.Tools
             }
 
             public void Portal(ObjectType t, float x, float y) => Add(t, x, y);
+
+            /// <summary>Đặt object bất kỳ (tọa độ tâm).</summary>
+            public LevelObject Put(ObjectType t, float x, float y, float rot = 0f) => Add(t, x, y, rot);
+
+            /// <summary>Đặt object chiếm ô (x, y), ví dụ khối đặc biệt.</summary>
+            public LevelObject Cell(ObjectType t, int x, int y) => Add(t, x + 0.5f, y + 0.5f);
             public void Pad(ObjectType t, int x) => Add(t, x + 0.5f, 0.5f);
             public void Orb(ObjectType t, float x, float y) => Add(t, x, y);
 
