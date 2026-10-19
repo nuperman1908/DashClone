@@ -23,8 +23,8 @@
 | M4 Portal, pad, orb | Xong | Speed, gravity, size, mirror, teleport; 4 pad; 8 orb gồm dash; ưu tiên orb hơn nhảy |
 | M5 Form | Xong | Cả 8 form: cube, ship, ball, UFO, wave, robot, spider, swing |
 | M6 Dual, practice, editor | Xong | Dual (lưới 9/10 block), checkpoint practice, Level Editor trong Unity Editor |
-| M7 Hoàn thiện | Phần lớn | Âm thanh tự sinh đồng bộ đồng hồ vật lý, hiệu ứng, menu, cài đặt. Chưa đo trên mobile (xem mục 6) |
-| M8 Mở rộng | Chưa làm | Trigger, Platformer mode, slope |
+| M7 Hoàn thiện | Phần lớn | Âm thanh tự sinh đồng bộ đồng hồ vật lý, hiệu ứng, menu, cài đặt. 0 byte GC đã đo bằng Profiler trong Editor; chưa đo trên mobile (xem mục 6) |
+| M8 Mở rộng | Một phần | Slope 1×1 và 2×1; trigger tập con (Move, Toggle, Spawn, Color, Alpha, Pulse, Camera); input theo timestamp. Chưa làm: Platformer mode, mobile |
 
 ## 3. Kiến trúc thực tế
 
@@ -44,8 +44,8 @@ Assets/_Project/Scripts/
     UI/          UIFactory, GameUI (uGUI dựng bằng code)
     Audio/       AudioSystem, MusicSynth
   Editor/      DashClone.Editor — ProjectSetup, LevelEditorWindow, LevelImportValidator, CaptureUtil, TestRunnerBridge
-Assets/Tests/EditMode   DashClone.Tests.EditMode (91 test)
-Assets/Tests/PlayMode   DashClone.Tests.PlayMode (6 smoke test)
+Assets/Tests/EditMode   DashClone.Tests.EditMode (118 test)
+Assets/Tests/PlayMode   DashClone.Tests.PlayMode (15 test: smoke, cấp phát GC, input)
 Tools/CoreTests         harness dotnet: chạy test EditMode ngoài Unity (≈0.2 s)
 Tools/LevelGen          sinh 3 level mẫu, giải bằng LevelSolver, ghi replay
 Tools/UnityCompileCheck kiểm tra biên dịch Game + Editor bằng dotnet với DLL của Unity
@@ -67,8 +67,8 @@ Tools/UnityCompileCheck kiểm tra biên dịch Game + Editor bằng dotnet vớ
 
 | Bộ | Số test | Chạy |
 |---|---|---|
-| EditMode | 91 | Unity Test Runner, menu **DashClone → Run Tests → EditMode**, hoặc `dotnet test Tools/CoreTests` |
-| PlayMode | 6 | Unity Test Runner, hoặc **DashClone → Run Tests → PlayMode** |
+| EditMode | 118 | Unity Test Runner, menu **DashClone → Run Tests → EditMode**, hoặc `dotnet test Tools/CoreTests` |
+| PlayMode | 15 | Unity Test Runner, hoặc **DashClone → Run Tests → PlayMode** |
 
 Các test chính (TECH_PLAN 8.1):
 
@@ -98,8 +98,6 @@ PlayMode chạy frame bằng `GameApp.AdvanceFrame(dt)` nên không phụ thuộ
 | AudioMixer | Hai `AudioSource` (nhạc, hiệu ứng) với âm lượng riêng | Unity không có API công khai để tạo AudioMixer bằng code. Có thể thay sau mà không đổi `AudioSystem` |
 | Nhạc theo level | Vòng nhạc 8 ô nhịp tự sinh theo BPM của level | Chưa có nhạc có giấy phép. Nhạc bám đồng hồ vật lý, lệch quá 40 ms thì chỉnh lại |
 | "Độ trễ input" (GDD 9) | "Bù trễ âm thanh" ±300 ms | Input đã xử lý ở tick kế tiếp. Phần lệch người chơi cảm nhận được là giữa âm thanh và hình |
-| Slope | Chưa làm | Không có trong tiêu chí M2. Để M8 |
-| Trigger (GDD 5.5) | Chưa làm | Đúng phạm vi GDD 1.1 |
 
 Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh được trong `PhysicsConfig` hoặc code tương ứng):
 
@@ -112,8 +110,9 @@ Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh 
 
 ## 6. Việc còn lại và giới hạn đã biết
 
-- **Hiệu năng mobile (GDD 12)** chưa đo trên thiết bị. `Step` đã 0 byte cấp phát. View dùng pool, và HUD lưu sẵn chuỗi số để không cấp phát mỗi frame. Cần chạy Profiler và Project Auditor trên máy thật.
-- **Input** được đọc mỗi frame. Lần bấm được giao cho tick đầu tiên sau frame đó (trễ ≤ 1 frame). Có thể dùng timestamp sự kiện của Input System nếu cần chính xác tới từng tick.
+- **Hiệu năng mobile (GDD 12)** chưa đo trên thiết bị. Trong Editor, vòng chơi đo được 0 byte cấp phát (mục 8). Cần chạy Profiler và Project Auditor trên máy thật.
+- Package `com.unity.2d.animation` (có sẵn trong template, dự án không dùng) cấp phát 32 B mỗi frame trong `DeformationManager.LateUpdate`. Gỡ package này (cùng `2d.psdimporter`, `2d.aseprite` phụ thuộc nó) thì hết; chưa gỡ vì là quyết định về phụ thuộc của dự án.
+- Moving platform không chở người chơi: block do trigger Move dời đi va chạm đúng vị trí mới nhưng không kéo người chơi đứng trên nó.
 - **Bộ giải level** tìm kiếm theo chiều sâu với quyết định mỗi 6 tick. Nó chứng minh level *có* đường thắng, không đánh giá độ khó. Độ khó cần playtest.
 - Số [T] (hitbox hazard, lực pad/orb, gia tốc ship…) vẫn là giá trị khởi điểm của GDD và chưa được playtest để chỉnh.
 - Level Editor chạy trong Unity Editor, chưa có editor trong game (M8 theo TECH_PLAN 11).
@@ -129,3 +128,59 @@ Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh 
 | `dotnet test Tools/CoreTests` | Test Core ngoài Unity |
 | `dotnet run --project Tools/LevelGen -c Release` | Sinh lại 3 level mẫu và replay. Báo lỗi nếu level không giải được hoặc đường thắng bỏ qua form bắt buộc |
 | `dotnet build Tools/UnityCompileCheck` | Kiểm tra biên dịch Game + Editor nhanh (cần Unity đã mở dự án một lần) |
+
+## 8. Bổ sung sau MVP
+
+### 8.1 Slope (GDD 5.1)
+
+`Slope` (1×1, 45°) và `SlopeWide` (2×1, ≈26.6°). Mặc định mặt dốc đi lên sang phải, khối nằm dưới; `flipX` đổi chiều dốc,
+`flipY` lật thành dốc trần, xoay 180° = flipX + flipY (góc khác bị validator báo).
+
+- Mặt dốc được xét tại **tâm** người chơi (tương đương hitbox dốc nhỏ của GDD 3.1).
+- Khi bám dốc, vận tốc dọc = độ dốc × tốc độ ngang. Rời đỉnh dốc đi lên thì người chơi giữ vận tốc đó và bị bắn lên.
+- Đi xuống dốc thì bám mặt dốc nếu tick trước đang đứng đất và không nhảy. Khi tâm đã vào dốc, dốc được ưu tiên hơn block mà tâm không còn đứng trên.
+- Đâm vào cạnh đứng của dốc thì chết (hitbox solid chồng lên tam giác, kiểm tra bằng SAT).
+- Ship, ball, UFO, swing trượt được trên dốc trần. Wave đi được trên dốc.
+
+### 8.2 Trigger (GDD 5.5, tập con)
+
+Trigger chạy khi icon chính đi qua x của nó, theo thứ tự x. Trigger có `spawnOnly=true` chỉ chạy khi một Spawn gọi.
+Object gắn group bằng `groupIds`. Tham số đặt trong `params` (Level Editor: công cụ **Chọn**).
+
+| Trigger | Tham số | Tác động |
+|---|---|---|
+| Move | `target, dx, dy, duration, easing=linear\|inOut` | Dời group. **Có va chạm**: object trong group bị Move là object động |
+| Toggle | `target, on` | Ẩn/hiện group. **Có va chạm**. Object có `hidden=true` bắt đầu ẩn |
+| Spawn | `target, delay` | Sau `delay` giây, chạy mọi trigger trong group đích |
+| Color | `channel=bg\|ground, color, duration` | Đổi màu nền hoặc sàn (chỉ hình ảnh) |
+| Alpha | `target, opacity, duration` | Độ trong suốt của group (chỉ hình ảnh) |
+| Pulse | `channel, color, fadeIn, hold, fadeOut` | Nhịp sáng màu nền hoặc sàn (chỉ hình ảnh) |
+| Camera | `zoom, offsetY, duration` | Zoom (nhân độ rộng khung nhìn) và lệch dọc camera (chỉ hình ảnh) |
+
+- Move, Toggle, Spawn là trạng thái mô phỏng: độ dời, cờ ẩn và các tác vụ đang chạy nằm trong snapshot, nên checkpoint và bộ giải level vẫn tất định.
+- Object bị Move nằm ngoài lưới không gian tĩnh và được duyệt riêng. Mỗi tick vẫn 0 byte cấp phát.
+- Bốn trigger hình ảnh đi qua sự kiện `Script`. Khi hồi sinh tại checkpoint, `TriggerEffects.CatchUp` áp lại ngay trạng thái cuối của các trigger đã đi qua.
+- "Test từ đây" bỏ qua các trigger nằm trước điểm bắt đầu.
+- Level 2 dùng cổng mở bằng Move. Test `Level2_Gate_Needs_Move_Trigger` chứng minh replay sẽ chết ở cổng nếu bỏ trigger.
+
+### 8.3 Input theo timestamp
+
+`InputReader` dùng một `InputAction` gồm Space, W, ↑, chuột trái và chạm. Mỗi cạnh bấm/thả mang timestamp của Input System.
+`InputTimeline` (Core) gán cạnh vào tick đầu tiên kết thúc sau thời điểm đó:
+
+- Cạnh rơi vào phần thời gian dư chưa đủ một tick được giữ lại cho frame sau.
+- Độ chính xác là một tick (4.2 ms) thay vì một frame (16.7 ms ở 60 FPS).
+- Hai lần chạm trong cùng một frame không còn bị gộp làm một.
+- Bấm chuột hoặc chạm lên nút UI không tính là nhảy.
+
+### 8.4 Đo cấp phát GC
+
+`GC.GetAllocatedBytesForCurrentThread` luôn trả 0 trên Mono của Unity, nên không dùng được để đo trong Editor.
+Test `AllocationTests` làm như sau:
+
+1. Ghi Profiler trên 600 frame thật cho mỗi level.
+2. Gom các mẫu `GC.Alloc` theo chuỗi gọi.
+3. Chỉ tính những mẫu nằm dưới marker `DashClone.*` (`ProfilerMarker` trong `GameApp`).
+
+Kết quả hiện tại: 0 B ở cả 3 level. Phần cấp phát còn lại thuộc test runner, tác vụ của Editor và package 2D Animation.
+Profiler từng bắt được một lỗi thật: pool của `LevelView` phình ra giữa lượt chơi. Đã sửa bằng cách tạo sẵn renderer cho cửa sổ đông object nhất ngay khi nạp level.
