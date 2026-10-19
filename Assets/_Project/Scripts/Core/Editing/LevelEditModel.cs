@@ -262,8 +262,47 @@ namespace DashClone.Core
             Touch();
         }
 
+        /// <summary>
+        /// Xoay từng object đã chọn thêm <paramref name="degrees"/>. Chọn nhiều thì vị trí cũng xoay quanh tâm
+        /// khung chọn (FDD 4.3). Dốc được quy về lật thay vì nhận góc lạ.
+        /// </summary>
         public void RotateSelection(float degrees)
-            => ModifySelection(o => o.Rot = ((o.Rot + degrees) % 360f + 360f) % 360f);
+        {
+            float cx = 0f, cy = 0f;
+            bool group = _selection.Count > 1;
+            if (group)
+            {
+                float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+                foreach (var o in _selection)
+                {
+                    if (o.Type == ObjectType.FinishLine) continue;
+                    minX = Math.Min(minX, o.X); maxX = Math.Max(maxX, o.X);
+                    minY = Math.Min(minY, o.Y); maxY = Math.Max(maxY, o.Y);
+                }
+                group = minX <= maxX;
+                // Tâm đặt vào giữa ô để nhóm nằm trên tâm ô vẫn nằm trên tâm ô sau khi xoay.
+                cx = (float)Math.Floor((minX + maxX) * 0.5f) + 0.5f;
+                cy = (float)Math.Floor((minY + maxY) * 0.5f) + 0.5f;
+            }
+            double rad = degrees * Math.PI / 180.0;
+            float cos = (float)Math.Round(Math.Cos(rad), 6), sin = (float)Math.Round(Math.Sin(rad), 6);
+            ModifySelection(o =>
+            {
+                if (o.Type == ObjectType.FinishLine) return;
+                o.Rot = ((o.Rot + degrees) % 360f + 360f) % 360f;
+                if (EditorQueries.IsSlope(o.Type))
+                {
+                    float r = o.Rot; bool fx = o.FlipX, fy = o.FlipY;
+                    EditorQueries.NormalizeSlope(ref r, ref fx, ref fy);
+                    o.Rot = r; o.FlipX = fx; o.FlipY = fy;
+                }
+                if (!group) return;
+                // Góc trong level theo chiều kim đồng hồ: (dx, dy) → (dx cos + dy sin, -dx sin + dy cos).
+                float dx = o.X - cx, dy = o.Y - cy;
+                o.X = Math.Min(LevelData.MaxLength, Math.Max(0f, cx + dx * cos + dy * sin));
+                o.Y = Math.Max(0f, cy - dx * sin + dy * cos);
+            });
+        }
 
         public void FlipSelectionX() => ModifySelection(o => o.FlipX = !o.FlipX);
         public void FlipSelectionY() => ModifySelection(o => o.FlipY = !o.FlipY);

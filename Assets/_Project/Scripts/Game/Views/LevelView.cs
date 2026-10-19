@@ -171,18 +171,24 @@ namespace DashClone.Game
             sr.color = def.Color;
             sr.sortingOrder = def.Order;
 
+            Vector2 world = Pose(sr.transform, def, src);
+            _baseX[i] = world.x;
+            _baseY[i] = world.y;
+            _active[i] = sr;
+        }
+
+        /// <summary>Đặt vị trí, góc, scale của sprite theo object (dùng chung với bản mờ của cọ trong editor).</summary>
+        public static Vector2 Pose(Transform t, in VisualDef def, LevelObject src)
+        {
             float scale = src.Scale <= 0f ? 1f : src.Scale;
-            var t = sr.transform;
             // Lệch tâm cục bộ xoay cùng object (góc trong level theo chiều kim đồng hồ).
             var off = new Vector2(src.FlipX ? -def.Offset.x : def.Offset.x, src.FlipY ? -def.Offset.y : def.Offset.y) * scale;
             var rot = Quaternion.Euler(0f, 0f, -src.Rot);
             Vector2 world = new Vector2(src.X, src.Y) + (Vector2)(rot * off);
             t.localPosition = new Vector3(world.x, world.y, 0f);
-            _baseX[i] = world.x;
-            _baseY[i] = world.y;
             t.localRotation = rot;
             t.localScale = new Vector3(def.Size.x * scale * (src.FlipX ? -1f : 1f), def.Size.y * scale * (src.FlipY ? -1f : 1f), 1f);
-            _active[i] = sr;
+            return world;
         }
 
         SpriteRenderer Create()

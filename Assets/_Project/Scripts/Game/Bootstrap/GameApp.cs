@@ -58,6 +58,7 @@ namespace DashClone.Game
         HitboxView _hitboxes;
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
         GameUI _ui;
+        EditorController _editor;
         AudioSystem _audio;
         InputReader _input;
         readonly FixedStepRunner _runner = new FixedStepRunner();
@@ -114,6 +115,12 @@ namespace DashClone.Game
             _input = new InputReader();
             _ui = new GameUI(transform, new UIFactory(_sprites.White), Application.isEditor);
             WireUi();
+            _editor = new EditorController(transform, _cam, _world, _levelView, _visuals, spriteMaterial, new UIFactory(_sprites.White),
+                () => physics != null ? physics.CreateRuntimeCopy() : new PhysicsConfig(), msg => _ui.Toast(msg))
+            {
+                SaveHandler = SaveUserLevel,
+            };
+            _editor.Closed += OnEditorClosed;
 
             LoadCatalog();
             ApplyMenuLook();
@@ -133,6 +140,7 @@ namespace DashClone.Game
         void OnDestroy()
         {
             _hitboxes?.Dispose();
+            _editor?.Dispose();
             _input?.Dispose();
             GameSettings.Save();
             if (Instance == this) Instance = null;
@@ -280,9 +288,50 @@ namespace DashClone.Game
             UserLevelAction(() => { UserStore.Save(copy); _ui.Toast("Đã sao chép vào Level của tôi"); });
         }
 
-        void OpenInGameEditor(string id)
+        /// <summary>Editor trong game (FDD E3).</summary>
+        public EditorController Editor => _editor;
+
+        /// <summary>Mở level người dùng trong editor trong game. Level lỗi chỉ hiện thông báo.</summary>
+        public void OpenInGameEditor(string id)
         {
-            _ui.Toast("Trình sửa level trong game chưa có (milestone E3)");
+            LevelData level;
+            try { level = UserStore.Load(id); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException || e is ArgumentException)
+            {
+                Debug.LogError("Không mở được level để sửa: " + e.Message);
+                _ui.Toast("Không mở được level: " + e.Message);
+                ShowMyLevels();
+                return;
+            }
+            EndSession();
+            _levelIndex = -1;
+            _customLevel = null;
+            _userLevelId = null;
+            // Click đặt block không được sinh lần nhảy nào (FDD 6.2): tắt hẳn input của lúc chơi.
+            _input.SetEnabled(false);
+            _ui.Show(UIScreen.Editor);
+            _editor.Open(level);
+        }
+
+        string SaveUserLevel(LevelData level)
+        {
+            try
+            {
+                UserStore.Save(level);
+                return null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                Debug.LogError("Không lưu được level: " + e.Message);
+                return e.Message;
+            }
+        }
+
+        void OnEditorClosed()
+        {
+            _input.SetEnabled(true);
+            _input.Clear();
+            ApplyMenuLook();
             ShowMyLevels();
         }
 
@@ -523,6 +572,12 @@ namespace DashClone.Game
             _visualTime += dt;
             _ui.Tick(dt);
 
+            if (_editor.IsOpen)
+            {
+                _editor.Tick(dt);
+                return;
+            }
+
             if (_sim == null)
             {
                 if (_ui.Current == UIScreen.Settings || _ui.Current == UIScreen.LevelSelect || _ui.Current == UIScreen.MyLevels || _ui.Current == UIScreen.Menu)
@@ -641,6 +696,11 @@ namespace DashClone.Game
 
         void Render(float dt)
         {
+            if (_editor.IsOpen)
+            {
+                _editor.Render(dt, _visualTime);
+                return;
+            }
             if (_sim == null) return;
             float alpha = _sim.Status == SimStatus.Running && !_paused ? _runner.Alpha : 1f;
 

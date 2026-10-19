@@ -29,6 +29,20 @@ namespace DashClone.Core
             return Math.Abs(x - o.X) <= half && Math.Abs(y - o.Y) <= half;
         }
 
+        public static bool IsSlope(ObjectType t) => t == ObjectType.Slope || t == ObjectType.SlopeWide;
+
+        /// <summary>
+        /// Dốc chỉ nhận góc 0°; góc bội 90° được quy về lật (FDD 4.3). Mặc định góc vuông ở dưới-phải:
+        /// xoay 90° (chiều kim đồng hồ) = lật X, 180° = lật X + Y, 270° = lật Y.
+        /// </summary>
+        public static void NormalizeSlope(ref float rot, ref bool flipX, ref bool flipY)
+        {
+            int quarter = (int)Math.Round((((rot % 360f) + 360f) % 360f) / 90f) % 4;
+            if (quarter == 1 || quarter == 2) flipX = !flipX;
+            if (quarter == 2 || quarter == 3) flipY = !flipY;
+            rot = 0f;
+        }
+
         /// <summary>Object trên cùng (thêm sau cùng) tại điểm, hoặc null.</summary>
         public static LevelObject HitTest(LevelData level, float x, float y)
         {

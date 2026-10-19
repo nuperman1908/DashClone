@@ -16,6 +16,8 @@ namespace DashClone.Game
         Hud,
         Pause,
         Results,
+        /// <summary>Editor trong game đang mở; GameUI ẩn hết, EditorUI vẽ giao diện riêng.</summary>
+        Editor,
     }
 
     /// <summary>Thông tin một level trên màn chọn level.</summary>

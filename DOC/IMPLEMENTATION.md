@@ -36,13 +36,15 @@ Assets/_Project/Scripts/
     Collision/   Vec2, Aabb, Shape (AABB/OBB/tròn, SAT), SpatialGrid (ô 4×4)
     Interaction/ IInteractable: portal, pad, orb, dash orb
     Level/       ObjectType, LevelData, MiniJson, LevelSerializer, LevelBaker, LevelValidator, ObjectRegistry
-    Editing/     LevelEditModel, EditHistory, EditCommand (+ các lệnh), ParamSchema, EditorQueries — dùng chung cho cửa sổ Unity Editor và editor trong game
+    Editing/     LevelEditModel, EditHistory, EditCommand (+ các lệnh), ParamSchema, EditorQueries — dùng chung cho cửa sổ Unity Editor và editor trong game;
+                 UserLevelStore (level người dùng), EditorToolController + EditorViewport + EditorPalette (công cụ, camera của editor trong game)
   Game/        DashClone.Game — MonoBehaviour và view
     Bootstrap/   GameApp (điểm vào), PhysicsConfigAsset, LevelCatalog, GameSettings
     CameraRig/   CameraRig            (xem mục 5: không đặt tên thư mục là "Camera")
     Input/       InputReader
     Views/       SpriteFactory, ObjectVisuals, LevelView (pool), PlayerView, WorldView, HitboxView
     UI/          UIFactory, GameUI (uGUI dựng bằng code)
+    LevelEditing/ EditorController, EditorInput, EditorCamera, EditorCanvasView, EditorUI (editor trong game; không đặt tên "Editor" vì đó là thư mục đặc biệt của Unity)
     Audio/       AudioSystem, MusicSynth
   Editor/      DashClone.Editor — ProjectSetup, LevelEditorWindow, LevelImportValidator, CaptureUtil, TestRunnerBridge
 Assets/Tests/EditMode   DashClone.Tests.EditMode (143 test, gồm 22 test mô hình chỉnh sửa)
@@ -116,7 +118,7 @@ Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh 
 - Moving platform không chở người chơi: block do trigger Move dời đi va chạm đúng vị trí mới nhưng không kéo người chơi đứng trên nó.
 - **Bộ giải level** tìm kiếm theo chiều sâu với quyết định mỗi 6 tick. Nó chứng minh level *có* đường thắng, không đánh giá độ khó. Độ khó cần playtest.
 - Số [T] (hitbox hazard, lực pad/orb, gia tốc ship…) vẫn là giá trị khởi điểm của GDD và chưa được playtest để chỉnh.
-- Level Editor chạy trong Unity Editor, chưa có editor trong game (M8 theo TECH_PLAN 11).
+- Editor trong game mới tới mốc E3 của `FDD_InGameLevelEditor.md` (mục 8.5): đặt, xóa, chọn, kéo, zoom. Chưa có palette, inspector, chơi thử, tự lưu, xuất/nhập.
 
 ## 7. Công cụ
 
@@ -186,3 +188,32 @@ Test `AllocationTests` làm như sau:
 
 Kết quả hiện tại: 0 B ở cả 3 level. Phần cấp phát còn lại thuộc test runner, tác vụ của Editor và package 2D Animation.
 Profiler từng bắt được một lỗi thật: pool của `LevelView` phình ra giữa lượt chơi. Đã sửa bằng cách tạo sẵn renderer cho cửa sổ đông object nhất ngay khi nạp level.
+
+### 8.5 Editor trong game (FDD E1–E3)
+
+Mở từ **Level của tôi → Sửa** hoặc **+ Level mới**. `GameApp.OpenInGameEditor(id)` nạp level từ `UserLevelStore`, tắt `InputReader` (click đặt block không sinh lần nhảy), rồi giao `Tick`/`Render` cho `EditorController`. Thoát thì bật lại input và về màn Level của tôi.
+
+| Thao tác | Phím / chuột |
+|---|---|
+| Đặt (kéo để vẽ liên tục, một bước hoàn tác) | Chuột trái, công cụ Đặt (phím 1) |
+| Xóa | Chuột phải, Shift + chuột trái, hoặc công cụ Xóa (phím 2) |
+| Chọn, kéo khung, Shift/Ctrl để cộng thêm, kéo để di chuyển | Công cụ Chọn (phím 3) |
+| Di chuyển camera | Chuột giữa kéo, Space + kéo, phím mũi tên (Shift: nhanh) |
+| Zoom quanh con trỏ | Lăn chuột (6–160 block) |
+| Xoay 90° / lật X / lật Y | R / F / G (vùng chọn khi ở công cụ Chọn, nếu không thì cọ) |
+| Đổi cọ / snap | Q, E hoặc [ ] / N (1, 0.5, 0.25) |
+| Hoàn tác, làm lại, sao chép, cắt, dán, chọn hết, lưu | Ctrl+Z, Ctrl+Shift+Z hoặc Ctrl+Y, Ctrl+C, Ctrl+X, Ctrl+V (tại con trỏ), Ctrl+A, Ctrl+S |
+| Về đầu / cuối level | Home / End |
+| Hủy thao tác → bỏ chọn → thoát (hỏi Lưu / Bỏ / Hủy nếu chưa lưu) | Esc |
+
+Quyết định:
+
+- Mọi quy tắc nằm trong `Core` (`EditorToolController`, `EditorViewport`) và có test dotnet (`EditorToolTests`). Lớp Game chỉ đổi input Unity sang tọa độ thế giới và vẽ.
+- Vẽ nhanh không bỏ ô: giữa hai frame, nét vẽ được lấy mẫu dọc đoạn đường con trỏ đi qua.
+- Chỉ đặt trong `0 ≤ x ≤ 5000` (FDD 8). Ngoài khoảng đó thì bỏ qua, không kẹp về mép.
+- Dốc không nhận góc lạ: xoay 90° = lật X, 180° = lật X + Y, 270° = lật Y (khớp `LevelBaker.SlopeOf`).
+- Xoay nhóm: vị trí xoay quanh tâm ô gần tâm khung chọn, nên nhóm đang nằm trên tâm ô vẫn nằm trên tâm ô. Thay đổi này áp dụng cho cả cửa sổ Unity Editor (dùng chung model).
+- Đọc chuột/phím theo frame. Click trúng UI được xác định bằng raycast tại vị trí click (chỉ tính phần tử của EditorUI), không dùng `IsPointerOverGameObject`.
+- Level được bake lại mỗi khi `Revision` đổi (kể cả khi đổi vùng chọn). Đủ nhanh với level cỡ level 4. Cần đo lại ở 20.000 object (A3) trước E4.
+
+Chưa làm ở E3: palette có hình, inspector, group, lớp phủ đầy đủ (E4); chơi thử (E5); tự lưu (E6); chọn xoay vòng giữa các object chồng nhau (FDD 4.3); cảm ứng (E8).
