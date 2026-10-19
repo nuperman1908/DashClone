@@ -99,6 +99,17 @@ namespace DashClone.Core
             Events.Clear();
         }
 
+        /// <summary>
+        /// Bắt đầu lại tại vị trí x (nút "Test từ đây" của editor). Dùng thiết lập đầu level;
+        /// object phía trước x không được kích hoạt.
+        /// </summary>
+        public void ResetAt(float startX)
+        {
+            Reset();
+            Players[0].X = startX;
+            PreviousPlayers[0] = Players[0];
+        }
+
         // ------------------------------------------------------------------ Step
 
         public void Step(in TickInput rawInput)

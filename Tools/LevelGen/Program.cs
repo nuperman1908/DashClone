@@ -19,15 +19,16 @@ namespace DashClone.Tools
             string replayDir = Path.Combine(outDir, "Replays");
             Directory.CreateDirectory(replayDir);
 
-            var levels = new (string file, Func<LevelData> build)[]
+            // Form mà đường thắng phải đi qua: chặn trường hợp level bị "đi tắt" bỏ qua portal.
+            var levels = new (string file, Func<LevelData> build, FormKind[] forms)[]
             {
-                ("level_01", Level1),
-                ("level_02", Level2),
-                ("level_03", Level3),
+                ("level_01", Level1, new[] { FormKind.Cube }),
+                ("level_02", Level2, new[] { FormKind.Cube }),
+                ("level_03", Level3, new[] { FormKind.Cube, FormKind.Ship, FormKind.Ball, FormKind.Ufo, FormKind.Wave }),
             };
 
             int failures = 0;
-            foreach (var (file, build) in levels)
+            foreach (var (file, build, forms) in levels)
             {
                 if (args.Length > 0 && Array.IndexOf(args, file) < 0)
                     continue;
@@ -51,12 +52,25 @@ namespace DashClone.Tools
                 }
                 replay.Level = file;
 
-                // Kiểm tra lại replay từ đầu.
+                // Kiểm tra lại replay từ đầu và ghi lại các form đã đi qua.
                 sim.Reset();
-                var status = Replay.Run(sim, replay, 10);
-                if (status != SimStatus.Completed)
+                var seen = new bool[8];
+                var player = new Replay.Player(replay);
+                for (int t = 1; t <= replay.Length + 10 && sim.Status == SimStatus.Running; t++)
                 {
-                    Console.WriteLine($"[{file}] replay không hoàn thành khi chạy lại ({status})");
+                    sim.Step(player.Next(t));
+                    seen[(int)sim.Players[0].Form] = true;
+                }
+                if (sim.Status != SimStatus.Completed)
+                {
+                    Console.WriteLine($"[{file}] replay không hoàn thành khi chạy lại ({sim.Status})");
+                    failures++;
+                    continue;
+                }
+                var missing = Array.FindAll(forms, f => !seen[(int)f]);
+                if (missing.Length > 0)
+                {
+                    Console.WriteLine($"[{file}] đường thắng bỏ qua form: {string.Join(", ", missing)} — cần chặn lối tắt");
                     failures++;
                     continue;
                 }
@@ -218,6 +232,7 @@ namespace DashClone.Tools
             b.Spikes(80, 8);
             b.Column(90, 4, 2);
             // Ball: vùng 0..8
+            b.Funnel(100, 10);
             b.Portal(ObjectType.PortalBall, 100, 1.5f);
             b.Spikes(112, 2);
             b.CeilingSpikes(122, 2, 8);
@@ -225,6 +240,7 @@ namespace DashClone.Tools
             b.CeilingSpikes(142, 2, 8);
             b.Spikes(152, 3);
             // UFO: vùng 0..10
+            b.Funnel(164, 8);
             b.Portal(ObjectType.PortalUfo, 164, 1.5f);
             b.Column(174, 0, 3);
             b.Column(184, 0, 4);
@@ -232,6 +248,7 @@ namespace DashClone.Tools
             b.Column(202, 0, 3);
             b.Spikes(196, 6);
             // Wave: vùng 0..10
+            b.Funnel(214, 10);
             b.Portal(ObjectType.PortalWave, 214, 1.5f);
             b.Column(226, 0, 4);
             b.Column(236, 6, 4);
@@ -240,6 +257,7 @@ namespace DashClone.Tools
             b.Column(264, 0, 3);
             b.Column(264, 7, 3);
             // Cube về đích
+            b.Funnel(276, 10);
             b.Portal(ObjectType.PortalCube, 276, 1.5f);
             b.Spike(290);
             b.Spikes(302, 2);
@@ -291,6 +309,13 @@ namespace DashClone.Tools
                     else
                         Block(x + i, y + k);
                 }
+            }
+
+            /// <summary>Tường chắn phía trên portal ở x (ô x-1 và x, từ y = 3 tới trần) để buộc đi qua portal.</summary>
+            public void Funnel(int x, int ceiling)
+            {
+                Column(x - 1, 3, ceiling - 3);
+                Column(x, 3, ceiling - 3);
             }
 
             public void Column(int x, int y, int height)

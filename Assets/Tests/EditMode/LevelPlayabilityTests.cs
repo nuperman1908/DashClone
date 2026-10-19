@@ -29,6 +29,24 @@ namespace DashClone.Tests
             Assert.That(status, Is.EqualTo(SimStatus.Completed), $"Dừng ở x = {sim.Players[0].X:0.0}");
         }
 
+        [Test]
+        public void Level3_Replay_Uses_Every_Form_Section()
+        {
+            // GDD 8.3: Level 3 dạy ship, ball, UFO, wave — đường thắng không được đi tắt qua portal.
+            var sim = Load("level_03");
+            var replay = LoadReplay("level_03");
+            var player = new Replay.Player(replay);
+            var seen = new bool[8];
+            for (int t = 1; t <= replay.Length + 10 && sim.Status == SimStatus.Running; t++)
+            {
+                sim.Step(player.Next(t));
+                seen[(int)sim.Players[0].Form] = true;
+            }
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Completed));
+            foreach (var f in new[] { FormKind.Ship, FormKind.Ball, FormKind.Ufo, FormKind.Wave })
+                Assert.That(seen[(int)f], Is.True, $"Không đi qua đoạn {f}");
+        }
+
         [TestCaseSource(nameof(Levels))]
         public void Level_Is_Not_Trivial(string name)
         {

@@ -1,0 +1,559 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using DashClone.Core;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+
+namespace DashClone.Game
+{
+    /// <summary>
+    /// Điểm vào của game: dựng Presentation, chạy vòng lặp tick cố định (TECH_PLAN 3) và luồng
+    /// Menu → Chọn level → Chơi → (Chết → hồi sinh) / (Thắng → kết quả) → Menu (GDD 6).
+    /// Mọi luật chơi nằm trong <see cref="GameSimulation"/>; lớp này chỉ nối input, hình, tiếng, UI.
+    /// </summary>
+    [DefaultExecutionOrder(-100)]
+    public sealed class GameApp : MonoBehaviour
+    {
+        [SerializeField] PhysicsConfigAsset physics;
+        [SerializeField] LevelCatalog catalog;
+        [Tooltip("Material sprite unlit dùng cho mọi renderer và vẽ hitbox.")]
+        [SerializeField] Material spriteMaterial;
+        [SerializeField] float viewWidth = 20f;
+
+        /// <summary>Editor gắn hàm mở cửa sổ Level Editor vào đây (runtime không tham chiếu được UnityEditor).</summary>
+        public static Action OpenLevelEditorHook;
+        public static GameApp Instance { get; private set; }
+
+        /// <summary>Nhân tốc độ mô phỏng (chỉ dùng cho test tự động).</summary>
+        public float SimSpeedMultiplier { get; set; } = 1f;
+        public GameSimulation Simulation => _sim;
+        public LevelCatalog Catalog => catalog;
+        public UIScreen CurrentScreen => _ui.Current;
+        public int Attempts => _attempt;
+        public bool LastRunCompleted { get; private set; }
+
+        SpriteFactory _sprites;
+        ObjectVisuals _visuals;
+        CameraRig _cam;
+        LevelView _levelView;
+        WorldView _world;
+        HitboxView _hitboxes;
+        readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
+        GameUI _ui;
+        AudioSystem _audio;
+        readonly InputReader _input = new InputReader();
+        readonly FixedStepRunner _runner = new FixedStepRunner();
+
+        readonly List<LevelData> _levels = new List<LevelData>();
+        readonly List<string> _levelIds = new List<string>();
+        PhysicsConfig _config;
+        GameSimulation _sim;
+        int _levelIndex = -1;
+        LevelData _customLevel;
+        float _startX;
+        int _attempt;
+        bool _practice;
+        readonly List<SimSnapshot> _checkpoints = new List<SimSnapshot>();
+        float _deathTimer;
+        float _completeTimer;
+        bool _paused;
+        Replay.Player _autoplay;
+        float _visualTime;
+
+        // ------------------------------------------------------------------ Khởi tạo
+
+        void Awake()
+        {
+            Instance = this;
+            Application.targetFrameRate = Mathf.Max(60, (int)Math.Round(UnityEngine.Screen.currentResolution.refreshRateRatio.value));
+            QualitySettings.vSyncCount = 0;
+
+            _sprites = new SpriteFactory();
+            _visuals = new ObjectVisuals(_sprites);
+
+            var camera = Camera.main;
+            if (camera == null)
+            {
+                var go = new GameObject("Main Camera") { tag = "MainCamera" };
+                camera = go.AddComponent<Camera>();
+            }
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            _cam = new CameraRig(camera) { ViewWidth = viewWidth };
+
+            _world = new WorldView(transform, _sprites, spriteMaterial);
+            _levelView = new LevelView(transform, _visuals, spriteMaterial);
+            _playerViews[0] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerPrimary, "Player");
+            _playerViews[1] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerSecondary, "Player2");
+            _playerViews[0].SetVisible(false);
+            _playerViews[1].SetVisible(false);
+            _hitboxes = new HitboxView(spriteMaterial);
+            _audio = new AudioSystem(gameObject);
+
+            EnsureEventSystem();
+            _ui = new GameUI(transform, new UIFactory(_sprites.White), Application.isEditor);
+            WireUi();
+
+            LoadCatalog();
+            ApplyMenuLook();
+            ShowMenu();
+        }
+
+        void Start()
+        {
+#if UNITY_EDITOR
+            TryStartEditorPlaytest();
+#endif
+        }
+
+        void OnDestroy()
+        {
+            _hitboxes?.Dispose();
+            GameSettings.Save();
+            if (Instance == this) Instance = null;
+        }
+
+        static void EnsureEventSystem()
+        {
+            if (EventSystem.current != null) return;
+            var go = new GameObject("EventSystem");
+            go.AddComponent<EventSystem>();
+            go.AddComponent<InputSystemUIInputModule>();
+        }
+
+        void LoadCatalog()
+        {
+            _levels.Clear();
+            _levelIds.Clear();
+            if (catalog == null) return;
+            foreach (var asset in catalog.levels)
+            {
+                if (asset == null) continue;
+                try
+                {
+                    _levels.Add(LevelSerializer.FromJson(asset.text));
+                    _levelIds.Add(asset.name);
+                }
+                catch (FormatException e)
+                {
+                    Debug.LogError($"Level '{asset.name}' lỗi định dạng: {e.Message}", asset);
+                }
+            }
+        }
+
+        void WireUi()
+        {
+            _ui.PlayClicked += () => { _audio.Click(); ShowLevelSelect(); };
+            _ui.SettingsClicked += () => { _audio.Click(); _ui.Show(UIScreen.Settings); };
+            _ui.EditorClicked += () =>
+            {
+                _audio.Click();
+                if (OpenLevelEditorHook != null) OpenLevelEditorHook();
+                else _ui.Toast("Mở Level Editor từ menu DashClone trong Unity Editor");
+            };
+            _ui.QuitClicked += Quit;
+            _ui.BackClicked += () => { _audio.Click(); ShowMenu(); };
+            _ui.LevelChosen += (i, practice) => StartLevel(i, practice);
+            _ui.PauseClicked += Pause;
+            _ui.ResumeClicked += Resume;
+            _ui.RestartClicked += () => { _audio.Click(); _attempt = 0; _checkpoints.Clear(); Restart(); };
+            _ui.PracticeToggleClicked += TogglePractice;
+            _ui.ExitClicked += ExitToMenu;
+            _ui.CheckpointClicked += PlaceCheckpoint;
+            _ui.RemoveCheckpointClicked += RemoveCheckpoint;
+            _ui.SettingsChanged += () =>
+            {
+                _audio.ApplyVolumes();
+                _hitboxes.Enabled = GameSettings.ShowHitboxes;
+            };
+            _hitboxes.Enabled = GameSettings.ShowHitboxes;
+        }
+
+        void Quit()
+        {
+            GameSettings.Save();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        // ------------------------------------------------------------------ Luồng màn hình
+
+        void ShowMenu()
+        {
+            EndSession();
+            _ui.Show(UIScreen.Menu);
+        }
+
+        void ShowLevelSelect()
+        {
+            var entries = new List<LevelEntry>();
+            for (int i = 0; i < _levels.Count; i++)
+                entries.Add(new LevelEntry
+                {
+                    Id = _levelIds[i],
+                    Name = _levels[i].Name,
+                    BestNormal = GameSettings.BestPercent(_levelIds[i], false),
+                    BestPractice = GameSettings.BestPercent(_levelIds[i], true),
+                });
+            _ui.SetLevels(entries);
+            _ui.Show(UIScreen.LevelSelect);
+        }
+
+        void ApplyMenuLook()
+        {
+            _cam.Camera.backgroundColor = Palette.Hex("#1B2A55");
+            _world.SetColors(Palette.Hex("#1B2A55"), Palette.Hex("#10183A"));
+            var dummy = new PlayerState { X = 0f, Y = 0.5f, Gravity = 1 };
+            _cam.Snap(dummy, false);
+            _world.Render(_cam, dummy, 0f, true);
+        }
+
+        /// <summary>Bắt đầu một level trong danh mục. <paramref name="autoplay"/> phát replay thay cho người chơi.</summary>
+        public void StartLevel(int index, bool practice, Replay autoplay = null)
+        {
+            if (index < 0 || index >= _levels.Count) return;
+            _levelIndex = index;
+            _customLevel = null;
+            _startX = 0f;
+            BeginSession(_levels[index], practice, autoplay);
+        }
+
+        /// <summary>Chơi thử một level bất kỳ (từ Level Editor), bắt đầu tại x cho trước.</summary>
+        public void StartCustomLevel(LevelData level, float startX, bool practice)
+        {
+            _levelIndex = -1;
+            _customLevel = level;
+            _startX = Mathf.Max(0f, startX);
+            BeginSession(level, practice, null);
+        }
+
+        void BeginSession(LevelData level, bool practice, Replay autoplay)
+        {
+            _config = physics != null ? physics.CreateRuntimeCopy() : new PhysicsConfig();
+            var baked = LevelBaker.Bake(level, _config);
+            _sim = new GameSimulation(baked, _config);
+            _practice = practice;
+            _checkpoints.Clear();
+            _attempt = 0;
+            _autoplay = autoplay != null ? new Replay.Player(autoplay) : null;
+            LastRunCompleted = false;
+
+            _levelView.Bind(baked);
+            _hitboxes.Bind(_sim, _cam.Camera);
+            var bg = Palette.Hex(level.BackgroundColor);
+            _cam.Camera.backgroundColor = Color.Lerp(bg, Color.black, 0.1f);
+            _world.SetColors(bg, Palette.Hex(level.GroundColor));
+            _audio.PrepareMusic(level.Bpm, level.Name);
+            _ui.SetPracticeLabel(_practice);
+            Restart();
+        }
+
+        void EndSession()
+        {
+            _sim = null;
+            _autoplay = null;
+            _paused = false;
+            _audio.StopMusic();
+            _levelView.ReleaseAll();
+            _world.ClearEffects();
+            _playerViews[0].SetVisible(false);
+            _playerViews[1].SetVisible(false);
+            _hitboxes.Bind(null, null);
+        }
+
+        /// <summary>Lượt mới: từ checkpoint gần nhất (practice) hoặc từ đầu.</summary>
+        void Restart()
+        {
+            if (_sim == null) return;
+            _attempt++;
+            _deathTimer = 0f;
+            _completeTimer = 0f;
+            _paused = false;
+            _runner.Reset();
+            _input.Clear();
+            _world.ClearEffects();
+
+            if (_practice && _checkpoints.Count > 0)
+            {
+                _sim.Restore(_checkpoints[_checkpoints.Count - 1]);
+            }
+            else
+            {
+                if (_startX > 0f) _sim.ResetAt(_startX);
+                else _sim.Reset();
+            }
+
+            for (int i = 0; i < GameSimulation.MaxPlayers; i++)
+            {
+                bool on = i < _sim.PlayerCount;
+                _playerViews[i].SetVisible(on);
+                if (on) _playerViews[i].Snap(_sim.Players[i]);
+            }
+            _cam.Snap(_sim.Players[0], _sim.Mirrored);
+            _world.Render(_cam, _sim.Players[0], 0f, true);
+            _levelView.ReleaseAll();
+            _audio.PlayMusicAt(MusicTime());
+            _ui.Show(UIScreen.Hud);
+        }
+
+        float MusicTime() => _sim.ElapsedSeconds + _startX / _config.Speed(_sim.Level.Source.StartSpeed);
+
+        void Pause()
+        {
+            if (_sim == null || _ui.Current != UIScreen.Hud) return;
+            _audio.Click();
+            _paused = true;
+            _audio.PauseMusic();
+            _ui.Show(UIScreen.Pause);
+        }
+
+        void Resume()
+        {
+            if (_sim == null) return;
+            _audio.Click();
+            _paused = false;
+            _runner.Reset();
+            _input.Clear();
+            if (_sim.Status == SimStatus.Running) _audio.PlayMusicAt(MusicTime());
+            _ui.Show(UIScreen.Hud);
+        }
+
+        void TogglePractice()
+        {
+            _audio.Click();
+            _practice = !_practice;
+            _checkpoints.Clear();
+            _ui.SetPracticeLabel(_practice);
+            _ui.Toast(_practice ? "Practice: bật — Z đặt checkpoint, X xóa" : "Practice: tắt");
+        }
+
+        void ExitToMenu()
+        {
+            _audio.Click();
+            ReportProgress();
+            if (_customLevel != null) _ui.Toast("Kết thúc chơi thử");
+            ShowMenu();
+        }
+
+        /// <summary>Đặt checkpoint tại trạng thái hiện tại (chỉ trong practice).</summary>
+        public void PlaceCheckpoint()
+        {
+            if (!_practice || _sim == null || _sim.Status != SimStatus.Running) return;
+            _checkpoints.Add(_sim.Capture());
+            _audio.Checkpoint();
+            _world.Pulse(new Vector2(_sim.Players[0].X, _sim.Players[0].Y), UIFactory.Accent, 2f);
+        }
+
+        /// <summary>Ngừng phát replay, trả quyền điều khiển cho người chơi.</summary>
+        public void StopAutoplay() => _autoplay = null;
+
+        void RemoveCheckpoint()
+        {
+            if (!_practice || _checkpoints.Count == 0) return;
+            _checkpoints.RemoveAt(_checkpoints.Count - 1);
+            _audio.Click();
+        }
+
+        void ReportProgress()
+        {
+            if (_sim == null || _levelIndex < 0 || _autoplay != null) return;
+            int pct = Mathf.FloorToInt(_sim.Progress * 100f);
+            GameSettings.ReportPercent(_levelIds[_levelIndex], _practice, pct);
+        }
+
+        // ------------------------------------------------------------------ Vòng lặp
+
+        void Update()
+        {
+            if (!ManualStepping) Tick(Time.unscaledDeltaTime);
+        }
+
+        void LateUpdate()
+        {
+            if (!ManualStepping) Render(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>Khi bật, frame chỉ chạy qua <see cref="AdvanceFrame"/> (test và công cụ chụp hình).</summary>
+        public bool ManualStepping { get; set; }
+
+        /// <summary>Chạy một frame với thời gian cho trước, tất định, không phụ thuộc đồng hồ thật.</summary>
+        public void AdvanceFrame(float dt)
+        {
+            Tick(dt);
+            Render(dt);
+        }
+
+        void Tick(float dt)
+        {
+            _visualTime += dt;
+            _ui.Tick(dt);
+
+            if (_sim == null)
+            {
+                if (_ui.Current == UIScreen.Settings || _ui.Current == UIScreen.LevelSelect || _ui.Current == UIScreen.Menu)
+                {
+                    if (InputReader.PausePressed() && _ui.Current != UIScreen.Menu) ShowMenu();
+                }
+                return;
+            }
+
+            if (_ui.Current == UIScreen.Results)
+                return;
+
+            if (InputReader.PausePressed())
+            {
+                if (_paused) Resume();
+                else Pause();
+            }
+            if (_paused)
+                return;
+
+            if (InputReader.KeyPressed(Key.Z)) PlaceCheckpoint();
+            if (InputReader.KeyPressed(Key.X)) RemoveCheckpoint();
+
+            switch (_sim.Status)
+            {
+                case SimStatus.Running:
+                    RunTicks(dt);
+                    break;
+                case SimStatus.Dead:
+                    _deathTimer += dt;
+                    if (_deathTimer >= _config.respawnDelay)
+                        Restart();
+                    break;
+                case SimStatus.Completed:
+                    _completeTimer += dt;
+                    if (_completeTimer >= 1.2f)
+                        ShowResults();
+                    break;
+            }
+
+            _ui.SetProgress(_sim.Progress, _attempt, _practice);
+            _audio.SyncMusic(MusicTime());
+        }
+
+        void RunTicks(float dt)
+        {
+            _input.Poll();
+            int ticks = _runner.Advance(dt * SimSpeedMultiplier);
+            for (int i = 0; i < ticks && _sim.Status == SimStatus.Running; i++)
+            {
+                var input = _autoplay != null ? _autoplay.Next(_sim.Tick + 1) : _input.NextTick();
+                _sim.Step(input);
+                HandleEvents();
+            }
+        }
+
+        void HandleEvents()
+        {
+            var events = _sim.Events;
+            for (int i = 0; i < events.Count; i++)
+            {
+                var e = events[i];
+                var p = _sim.Players[Mathf.Clamp(e.Player, 0, GameSimulation.MaxPlayers - 1)];
+                var pos = new Vector2(p.X, p.Y);
+                switch (e.Type)
+                {
+                    case SimEventType.Died:
+                        _audio.StopMusic();
+                        _audio.Death();
+                        _world.DeathBurst(pos, e.Player == 0 ? Palette.PlayerPrimary : Palette.PlayerSecondary);
+                        ReportProgress();
+                        break;
+                    case SimEventType.Completed:
+                        LastRunCompleted = true;
+                        _audio.Win();
+                        _world.Pulse(pos, Color.white, 6f);
+                        break;
+                    case SimEventType.Orb:
+                        _audio.Orb();
+                        _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color);
+                        break;
+                    case SimEventType.Pad:
+                        _audio.Pad();
+                        _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 1.6f);
+                        break;
+                    case SimEventType.Portal:
+                    case SimEventType.Teleport:
+                        if (e.Object >= 0)
+                        {
+                            _audio.Portal();
+                            _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 3.5f);
+                        }
+                        break;
+                }
+            }
+            events.Clear();
+        }
+
+        Vector2 ObjectPos(int index)
+        {
+            ref readonly var o = ref _sim.Level.Objects[index];
+            return new Vector2(o.X, o.Y);
+        }
+
+        void ShowResults()
+        {
+            ReportProgress();
+            _audio.StopMusic();
+            _ui.ShowResults(_sim.Level.Source.Name, Mathf.FloorToInt(_sim.Progress * 100f), _sim.ElapsedSeconds, _attempt, _practice);
+        }
+
+        void Render(float dt)
+        {
+            if (_sim == null) return;
+            float alpha = _sim.Status == SimStatus.Running && !_paused ? _runner.Alpha : 1f;
+
+            for (int i = 0; i < GameSimulation.MaxPlayers; i++)
+            {
+                if (i >= _sim.PlayerCount)
+                {
+                    if (_sim.Status == SimStatus.Running) _playerViews[i].SetVisible(false);
+                    continue;
+                }
+                _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, _paused ? 0f : dt, _config);
+            }
+
+            var main = _sim.Players[0];
+            var rp = _playerViews[0].Position;
+            float camX = main.Alive ? rp.x : main.X;
+            _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
+            _world.Render(_cam, main, dt, false);
+            _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
+            _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
+        }
+
+        // ------------------------------------------------------------------ Chơi thử từ editor
+
+#if UNITY_EDITOR
+        /// <summary>File do Level Editor ghi trước khi vào Play mode ("Test từ đây").</summary>
+        public static string PlaytestPath => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp", "dashclone_playtest.json"));
+
+        void TryStartEditorPlaytest()
+        {
+            string path = PlaytestPath;
+            if (!File.Exists(path)) return;
+            try
+            {
+                var root = MiniJson.Parse(File.ReadAllText(path)) as Dictionary<string, object>;
+                File.Delete(path);
+                if (root == null) return;
+                var level = LevelSerializer.FromJson((string)root["level"]);
+                float x = root.TryGetValue("startX", out var sx) && sx is double d ? (float)d : 0f;
+                bool practice = root.TryGetValue("practice", out var pr) && pr is bool b && b;
+                StartCustomLevel(level, x, practice);
+                _ui.Toast($"Chơi thử \"{level.Name}\" từ x = {x:0.#}");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Không đọc được level chơi thử: " + e.Message);
+            }
+        }
+#endif
+    }
+}

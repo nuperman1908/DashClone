@@ -32,6 +32,8 @@ crashlytics-build.properties
 /Tools/CoreTests/obj/
 /Tools/LevelGen/bin/
 /Tools/LevelGen/obj/
+/Tools/UnityCompileCheck/bin/
+/Tools/UnityCompileCheck/obj/
 
 # Local Claude settings
 .claude/settings.local.json

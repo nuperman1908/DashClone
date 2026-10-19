@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using DashClone.Core;
+using UnityEngine;
+
+namespace DashClone.Game
+{
+    /// <summary>
+    /// Vẽ object của level theo cửa sổ camera, dùng pool SpriteRenderer (TECH_PLAN 6, 7):
+    /// không Instantiate/Destroy lúc chơi, chỉ object trong vùng nhìn thấy mới có renderer.
+    /// </summary>
+    public sealed class LevelView
+    {
+        const float Margin = 4f;
+
+        readonly Transform _root;
+        readonly ObjectVisuals _visuals;
+        readonly Material _material;
+        readonly Stack<SpriteRenderer> _free = new Stack<SpriteRenderer>();
+
+        BakedLevel _level;
+        float[] _minX = Array.Empty<float>();
+        SpriteRenderer[] _active = Array.Empty<SpriteRenderer>();
+        int _lo, _hi; // [lo, hi) đang có renderer
+        bool _showEditorOnly;
+
+        public LevelView(Transform parent, ObjectVisuals visuals, Material material)
+        {
+            _root = new GameObject("LevelObjects").transform;
+            _root.SetParent(parent, false);
+            _visuals = visuals;
+            _material = material;
+        }
+
+        public int ActiveCount => _hi - _lo;
+
+        public void Bind(BakedLevel level)
+        {
+            ReleaseAll();
+            _level = level;
+            int n = level.Count;
+            _active = new SpriteRenderer[n];
+            _minX = new float[n];
+            // Object sắp theo x tâm; cửa sổ dùng x tâm cộng lề đủ lớn cho object to (cưa, portal).
+            for (int i = 0; i < n; i++)
+                _minX[i] = level.Objects[i].X;
+            _lo = _hi = 0;
+        }
+
+        /// <summary>Hiện khối đặc biệt (chế độ hitbox/debug).</summary>
+        public bool ShowEditorOnly
+        {
+            get => _showEditorOnly;
+            set
+            {
+                if (_showEditorOnly == value) return;
+                _showEditorOnly = value;
+                ReleaseAll();
+            }
+        }
+
+        public void UpdateWindow(float viewMinX, float viewMaxX, GameSimulation sim, float time)
+        {
+            if (_level == null) return;
+            float scaleMargin = Margin + 2f;
+            int lo = LowerBound(viewMinX - scaleMargin);
+            int hi = LowerBound(viewMaxX + scaleMargin);
+
+            if (lo >= _hi || hi <= _lo)
+            {
+                ReleaseRange(_lo, _hi);
+                _lo = _hi = lo;
+            }
+            else
+            {
+                if (lo > _lo) ReleaseRange(_lo, lo);
+                if (hi < _hi) ReleaseRange(hi, _hi);
+            }
+            for (int i = lo; i < hi; i++)
+                if (_active[i] == null)
+                    Acquire(i);
+            _lo = lo;
+            _hi = Math.Max(lo, hi);
+
+            Animate(sim, time);
+        }
+
+        int LowerBound(float x)
+        {
+            int a = 0, b = _minX.Length;
+            while (a < b)
+            {
+                int m = (a + b) >> 1;
+                if (_minX[m] < x) a = m + 1;
+                else b = m;
+            }
+            return a;
+        }
+
+        void Acquire(int i)
+        {
+            ref readonly var obj = ref _level.Objects[i];
+            if (!_visuals.Has(obj.Type)) return;
+            ref readonly var def = ref _visuals.Get(obj.Type);
+            if (def.EditorOnly && !_showEditorOnly) return;
+
+            var src = _level.Source.Objects[obj.SourceIndex];
+            var sr = _free.Count > 0 ? _free.Pop() : Create();
+            sr.gameObject.SetActive(true);
+            sr.sprite = def.Sprite;
+            sr.color = def.Color;
+            sr.sortingOrder = def.Order;
+
+            float scale = src.Scale <= 0f ? 1f : src.Scale;
+            var t = sr.transform;
+            // Lệch tâm cục bộ xoay cùng object (góc trong level theo chiều kim đồng hồ).
+            var off = new Vector2(src.FlipX ? -def.Offset.x : def.Offset.x, src.FlipY ? -def.Offset.y : def.Offset.y) * scale;
+            var rot = Quaternion.Euler(0f, 0f, -src.Rot);
+            Vector2 world = new Vector2(src.X, src.Y) + (Vector2)(rot * off);
+            t.localPosition = new Vector3(world.x, world.y, 0f);
+            t.localRotation = rot;
+            t.localScale = new Vector3(def.Size.x * scale * (src.FlipX ? -1f : 1f), def.Size.y * scale * (src.FlipY ? -1f : 1f), 1f);
+            _active[i] = sr;
+        }
+
+        SpriteRenderer Create()
+        {
+            var go = new GameObject("Obj");
+            go.transform.SetParent(_root, false);
+            var sr = go.AddComponent<SpriteRenderer>();
+            if (_material != null) sr.sharedMaterial = _material;
+            return sr;
+        }
+
+        void Animate(GameSimulation sim, float time)
+        {
+            float pulse = 1f + 0.08f * Mathf.Sin(time * 6f);
+            for (int i = _lo; i < _hi; i++)
+            {
+                var sr = _active[i];
+                if (sr == null) continue;
+                var type = _level.Objects[i].Type;
+                ref readonly var def = ref _visuals.Get(type);
+                if (def.SpinDegPerSec != 0f)
+                    sr.transform.localRotation = Quaternion.Euler(0f, 0f, def.SpinDegPerSec * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
+                if (def.Pulse)
+                {
+                    bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;
+                    float s = (used ? 0.7f : pulse) * def.Size.x;
+                    sr.transform.localScale = new Vector3(s, s, 1f);
+                    sr.color = used ? def.Color.WithAlpha(0.3f) : def.Color;
+                }
+            }
+        }
+
+        void ReleaseRange(int from, int to)
+        {
+            for (int i = from; i < to; i++)
+            {
+                var sr = _active[i];
+                if (sr == null) continue;
+                sr.gameObject.SetActive(false);
+                _free.Push(sr);
+                _active[i] = null;
+            }
+        }
+
+        public void ReleaseAll()
+        {
+            ReleaseRange(0, _active.Length);
+            _lo = _hi = 0;
+        }
+    }
+}
