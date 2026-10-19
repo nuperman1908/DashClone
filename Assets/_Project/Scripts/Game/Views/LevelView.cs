@@ -20,6 +20,9 @@ namespace DashClone.Game
 
         BakedLevel _level;
         float[] _minX = Array.Empty<float>();
+        float[] _baseX = Array.Empty<float>();
+        float[] _baseY = Array.Empty<float>();
+        float[] _alpha = Array.Empty<float>();
         SpriteRenderer[] _active = Array.Empty<SpriteRenderer>();
         int _lo, _hi; // [lo, hi) đang có renderer
         bool _showEditorOnly;
@@ -42,6 +45,10 @@ namespace DashClone.Game
             int n = level.Count;
             _active = new SpriteRenderer[n];
             _minX = new float[n];
+            _baseX = new float[n];
+            _baseY = new float[n];
+            _alpha = new float[n];
+            for (int i = 0; i < n; i++) _alpha[i] = 1f;
             // Object sắp theo x tâm; cửa sổ dùng x tâm cộng lề đủ lớn cho object to (cưa, portal).
             for (int i = 0; i < n; i++)
                 _minX[i] = level.Objects[i].X;
@@ -54,6 +61,7 @@ namespace DashClone.Game
                 while (b < n && _minX[b] <= _minX[a] + window) b++;
                 peak = Math.Max(peak, b - a);
             }
+            foreach (var dyn in level.DynamicByCategory) peak += dyn.Length;
             for (int i = _free.Count; i < peak; i++)
             {
                 var sr = Create();
@@ -92,12 +100,49 @@ namespace DashClone.Game
                 if (hi < _hi) ReleaseRange(hi, _hi);
             }
             for (int i = lo; i < hi; i++)
-                if (_active[i] == null)
-                    Acquire(i);
+            {
+                if (_level.IsDynamic[i]) continue; // object động được xử lý riêng bên dưới
+                bool hidden = sim != null && sim.IsHidden(i);
+                if (hidden) Release(i);
+                else if (_active[i] == null) Acquire(i);
+            }
             _lo = lo;
             _hi = Math.Max(lo, hi);
 
+            // Object bị trigger Move: vị trí thay đổi, nên xét cửa sổ theo vị trí hiện tại.
+            for (int c = 0; c < _level.DynamicByCategory.Length; c++)
+            {
+                var dyn = _level.DynamicByCategory[c];
+                for (int d = 0; d < dyn.Length; d++)
+                {
+                    int i = dyn[d];
+                    float x = _minX[i] + (sim != null ? sim.OffsetX(i) : 0f);
+                    bool visible = x >= viewMinX - scaleMargin && x <= viewMaxX + scaleMargin && !(sim != null && sim.IsHidden(i));
+                    if (!visible) Release(i);
+                    else if (_active[i] == null) Acquire(i);
+                    if (_active[i] != null && sim != null)
+                        _active[i].transform.localPosition = new Vector3(_baseX[i] + sim.OffsetX(i), _baseY[i] + sim.OffsetY(i), 0f);
+                }
+            }
+
             Animate(sim, time);
+        }
+
+        /// <summary>Độ trong suốt của object (trigger Alpha), 1 = bình thường.</summary>
+        public void SetAlpha(int index, float alpha)
+        {
+            if (index >= 0 && index < _alpha.Length) _alpha[index] = Mathf.Clamp01(alpha);
+        }
+
+        public float GetAlpha(int index) => index >= 0 && index < _alpha.Length ? _alpha[index] : 1f;
+
+        void Release(int i)
+        {
+            var sr = _active[i];
+            if (sr == null) return;
+            sr.gameObject.SetActive(false);
+            _free.Push(sr);
+            _active[i] = null;
         }
 
         int LowerBound(float x)
@@ -133,6 +178,8 @@ namespace DashClone.Game
             var rot = Quaternion.Euler(0f, 0f, -src.Rot);
             Vector2 world = new Vector2(src.X, src.Y) + (Vector2)(rot * off);
             t.localPosition = new Vector3(world.x, world.y, 0f);
+            _baseX[i] = world.x;
+            _baseY[i] = world.y;
             t.localRotation = rot;
             t.localScale = new Vector3(def.Size.x * scale * (src.FlipX ? -1f : 1f), def.Size.y * scale * (src.FlipY ? -1f : 1f), 1f);
             _active[i] = sr;
@@ -156,6 +203,8 @@ namespace DashClone.Game
                 if (sr == null) continue;
                 var type = _level.Objects[i].Type;
                 ref readonly var def = ref _visuals.Get(type);
+                float a = _alpha[i];
+                if (!def.Pulse) sr.color = a >= 1f ? def.Color : def.Color.WithAlpha(def.Color.a * a);
                 if (def.SpinDegPerSec != 0f)
                     sr.transform.localRotation = Quaternion.Euler(0f, 0f, def.SpinDegPerSec * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
                 if (def.Pulse)
@@ -163,7 +212,7 @@ namespace DashClone.Game
                     bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;
                     float s = (used ? 0.7f : pulse) * def.Size.x;
                     sr.transform.localScale = new Vector3(s, s, 1f);
-                    sr.color = used ? def.Color.WithAlpha(0.3f) : def.Color;
+                    sr.color = def.Color.WithAlpha((used ? 0.3f : def.Color.a) * a);
                 }
             }
         }

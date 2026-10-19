@@ -62,7 +62,16 @@ namespace DashClone.Core
                 // Góc xoay trong level theo chiều kim đồng hồ (như editor gốc); dash bay theo mũi tên.
                 DashAngle = (float)(-src.Rot * Math.PI / 180.0),
                 CorridorBottom = src.HasParam("corridorBottom") ? src.GetFloat("corridorBottom", 0f) : float.NaN,
-                TeleportDy = src.GetFloat("dy", float.NaN),
+                TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
+                TargetGroup = (int)src.GetFloat("target", 0f),
+                MoveX = src.GetFloat("dx", 0f),
+                MoveY = src.GetFloat("dy", 0f),
+                Duration = Math.Max(0f, src.GetFloat("duration", 0f)),
+                Delay = Math.Max(0f, src.GetFloat("delay", 0f)),
+                Easing = (byte)(src.GetString("easing", "linear") == "inOut" ? 1 : 0),
+                On = src.GetBool("on", false),
+                SpawnOnly = src.GetBool("spawnOnly", false),
+                StartHidden = src.GetBool("hidden", false),
             };
             o.Shape = WorldShape(src, ObjectRegistry.HitboxOf(src.Type, hb));
             if (o.Category == ObjectCategory.Slope)
@@ -178,11 +187,28 @@ namespace DashClone.Core
                     issues.Add($"Object #{i} ({o.Type}) xoay {o.Rot}°: dốc chỉ hỗ trợ 0° hoặc 180° (dùng flipX/flipY)");
                 if (o.Scale <= 0f)
                     issues.Add($"Object #{i} ({o.Type}) có scale {o.Scale}");
-                // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa.
+                // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa. Trigger thì được chồng
+                // (mỗi cái mang tham số riêng, ví dụ đổi màu nền và màu sàn cùng lúc).
+                if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script) continue;
                 var key = (o.Type, (int)Math.Round(o.X * 100), (int)Math.Round(o.Y * 100), (int)Math.Round(o.Rot));
                 if (!seen.Add(key))
                     issues.Add($"Object #{i} ({o.Type}) trùng vị trí ({o.X}, {o.Y}) với object khác");
             }
+            // Trigger cần group đích có thật (trừ Color, Pulse, Camera vốn tác động lên nền/camera).
+            var groups = new HashSet<int>();
+            foreach (var o in level.Objects)
+                if (o.GroupIds != null) foreach (int g in o.GroupIds) groups.Add(g);
+            for (int i = 0; i < level.Objects.Count; i++)
+            {
+                var o = level.Objects[i];
+                bool needsGroup = o.Type == ObjectType.TriggerMove || o.Type == ObjectType.TriggerToggle
+                    || o.Type == ObjectType.TriggerSpawn || o.Type == ObjectType.TriggerAlpha;
+                if (!needsGroup) continue;
+                int target = (int)o.GetFloat("target", 0f);
+                if (target <= 0) issues.Add($"Object #{i} ({o.Type}) thiếu tham số target (group đích)");
+                else if (!groups.Contains(target)) issues.Add($"Object #{i} ({o.Type}) trỏ tới group {target} không có object nào");
+            }
+
             if (finishCount == 0)
                 issues.Add("Level không có cột kết thúc (FinishLine)");
             else if (finishCount > 1)

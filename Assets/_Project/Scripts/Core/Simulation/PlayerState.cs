@@ -74,6 +74,8 @@ namespace DashClone.Core
         GravityFlip,
         Teleport,
         FormChanged,
+        /// <summary>Trigger theo x vừa chạy (Object = chỉ số trigger).</summary>
+        Script,
     }
 
     public struct SimEvent

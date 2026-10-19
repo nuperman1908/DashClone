@@ -173,6 +173,8 @@ namespace DashClone.Tools
             b.Spike(14);
             // 2x
             b.Portal(ObjectType.Speed2x, 22, 1.5f);
+            b.Trigger(ObjectType.TriggerColor, 22, "channel=bg; color=#3A3AE6; duration=0.6");
+            b.Trigger(ObjectType.TriggerPulse, 22, "color=#FFFFFF; fadeIn=0.02; hold=0.03; fadeOut=0.3");
             b.Spike(32);
             b.Spikes(44, 2);
             // Pad vàng vượt tường gai
@@ -190,7 +192,13 @@ namespace DashClone.Tools
             b.Orb(ObjectType.OrbYellow, 98.5f, 2.2f);
             // 3x
             b.Portal(ObjectType.Speed3x, 118, 1.5f);
+            b.Trigger(ObjectType.TriggerColor, 118, "channel=bg; color=#C42B7A; duration=0.4");
+            b.Trigger(ObjectType.TriggerColor, 118, "channel=ground; color=#5E1238; duration=0.4");
+            b.Trigger(ObjectType.TriggerPulse, 118, "color=#FFFFFF; fadeIn=0.02; hold=0.03; fadeOut=0.3");
             b.Spike(130);
+            // Cổng cao 3 chắn đường, trigger Move nâng cổng lên khi người chơi tới x = 128.
+            for (int gy = 0; gy < 3; gy++) b.Block(138, gy, group: 1);
+            b.Trigger(ObjectType.TriggerMove, 128, "target=1; dy=4; duration=0.4; easing=inOut");
             b.Spikes(146, 2);
             // Pad hồng lên bục thấp
             b.Pad(ObjectType.PadPink, 158);
@@ -205,12 +213,17 @@ namespace DashClone.Tools
             b.Spike(201, 4);
             // 0.5x với cưa
             b.Portal(ObjectType.SpeedHalf, 214, 1.5f);
+            b.Trigger(ObjectType.TriggerCamera, 214, "zoom=0.85; duration=0.8");
+            b.Trigger(ObjectType.TriggerColor, 214, "channel=bg; color=#2B8FC4; duration=0.8");
             b.Saw(224, 1.2f, 1.6f);
             b.Saw(234, 1.2f, 1.6f);
             b.Orb(ObjectType.OrbRed, 243f, 1.2f);
             b.Spikes(242, 6);
             // 4x chạy nước rút
             b.Portal(ObjectType.Speed4x, 256, 1.5f);
+            b.Trigger(ObjectType.TriggerCamera, 256, "zoom=1.15; duration=0.5");
+            b.Trigger(ObjectType.TriggerColor, 256, "channel=bg; color=#D93B2B; duration=0.3");
+            b.Trigger(ObjectType.TriggerColor, 256, "channel=ground; color=#5C140D; duration=0.3");
             b.Spike(272);
             b.Spikes(290, 2);
             b.Spike(312);
@@ -286,7 +299,26 @@ namespace DashClone.Tools
                 return o;
             }
 
-            public void Block(int x, int y) => Add(ObjectType.Block, x + 0.5f, y + 0.5f);
+            public void Block(int x, int y, int group = 0)
+            {
+                var o = Add(ObjectType.Block, x + 0.5f, y + 0.5f);
+                if (group > 0) o.GroupIds = new[] { group };
+            }
+
+            /// <summary>Trigger tại x với tham số dạng "khóa=giá trị; ...".</summary>
+            public void Trigger(ObjectType t, float x, string parameters)
+            {
+                var o = Add(t, x, 6f);
+                o.Params = new System.Collections.Generic.Dictionary<string, object>();
+                foreach (var part in parameters.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = part.Split('=');
+                    string k = kv[0].Trim(), v = kv[1].Trim();
+                    if (bool.TryParse(v, out bool bv)) o.Params[k] = bv;
+                    else if (double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)) o.Params[k] = d;
+                    else o.Params[k] = v;
+                }
+            }
             public void Slab(int x, int y) => Add(ObjectType.Slab, x + 0.5f, y + 0.5f);
 
             /// <summary>Dốc có ô trái ở x (dốc thoải chiếm 2 ô). Mặc định đi lên; flipX đi xuống.</summary>

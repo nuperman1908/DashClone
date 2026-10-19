@@ -109,6 +109,15 @@ namespace DashClone.Game
             Zone(ObjectType.BlockS, s, Palette.Orange);
             Zone(ObjectType.BlockH, s, Palette.Green);
             Zone(ObjectType.BlockF, s, Palette.Purple);
+
+            // Trigger: chỉ hiện khi bật hitbox, như khối đặc biệt.
+            Zone(ObjectType.TriggerMove, s, Palette.Cyan);
+            Zone(ObjectType.TriggerToggle, s, Palette.Red);
+            Zone(ObjectType.TriggerColor, s, Palette.Pink);
+            Zone(ObjectType.TriggerAlpha, s, Palette.White);
+            Zone(ObjectType.TriggerPulse, s, Palette.Yellow);
+            Zone(ObjectType.TriggerSpawn, s, Palette.Green);
+            Zone(ObjectType.TriggerCamera, s, Palette.Orange);
         }
 
         VisualDef Def(ObjectType t, Sprite sprite, Color c, Vector2 size, Vector2 offset = default, int order = 10)

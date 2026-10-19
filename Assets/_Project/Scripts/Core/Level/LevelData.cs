@@ -48,6 +48,9 @@ namespace DashClone.Core
             return fallback;
         }
 
+        public string GetString(string key, string fallback)
+            => Params != null && Params.TryGetValue(key, out var v) && v is string s ? s : fallback;
+
         public bool HasParam(string key) => Params != null && Params.ContainsKey(key);
 
         public LevelObject Clone()

@@ -47,6 +47,20 @@ namespace DashClone.Tests
                 Assert.That(seen[(int)f], Is.True, $"Không đi qua đoạn {f}");
         }
 
+        [Test]
+        public void Level2_Gate_Needs_Move_Trigger()
+        {
+            // Cùng replay thắng, nhưng bỏ trigger Move: cổng không mở và người chơi đâm vào cổng.
+            var json = File.ReadAllText(Path.Combine(TestUtil.LevelsDir(), "level_02.json"));
+            var level = LevelSerializer.FromJson(json);
+            Assert.That(level.Objects.Exists(o => o.Type == ObjectType.TriggerMove), Is.True);
+            level.Objects.RemoveAll(o => o.Type == ObjectType.TriggerMove);
+            var sim = TestUtil.Sim(level);
+            var status = Replay.Run(sim, LoadReplay("level_02"), 10);
+            Assert.That(status, Is.EqualTo(SimStatus.Dead));
+            Assert.That(sim.Players[0].X, Is.InRange(136f, 139f), "Chết ở cổng x = 138");
+        }
+
         [TestCaseSource(nameof(Levels))]
         public void Level_Is_Not_Trivial(string name)
         {

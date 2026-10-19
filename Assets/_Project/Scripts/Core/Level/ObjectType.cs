@@ -71,6 +71,15 @@ namespace DashClone.Core
         BlockS = 62,
         BlockH = 63,
         BlockF = 64,
+
+        // Trigger (GDD 5.5, tập con). Kích hoạt khi icon chính đi qua x của trigger, ẩn khi chơi.
+        TriggerMove = 70,
+        TriggerToggle = 71,
+        TriggerColor = 72,
+        TriggerAlpha = 73,
+        TriggerPulse = 74,
+        TriggerSpawn = 75,
+        TriggerCamera = 76,
     }
 
     public enum FormKind : byte
@@ -95,6 +104,8 @@ namespace DashClone.Core
         Trigger,
         Zone,
         Finish,
+        /// <summary>Trigger theo vị trí x (Move, Toggle, Color...).</summary>
+        Script,
     }
 
     /// <summary>Cờ của khối đặc biệt (Zone).</summary>

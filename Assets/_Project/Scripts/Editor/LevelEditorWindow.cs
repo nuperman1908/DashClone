@@ -22,7 +22,7 @@ namespace DashClone.EditorTools
         const string LevelsDir = "Assets/_Project/Data/Levels";
         const int MaxUndo = 100;
 
-        enum Tool { Place, Erase }
+        enum Tool { Place, Erase, Select }
 
         LevelData _level = NewLevel();
         string _path;
@@ -112,8 +112,8 @@ namespace DashClone.EditorTools
             var editing = new Toggle("Chỉnh sửa trong Scene view") { value = _editing };
             editing.RegisterValueChangedCallback(e => { _editing = e.newValue; SceneView.RepaintAll(); });
             scroll.Add(editing);
-            var tool = new RadioButtonGroup("Chế độ", new List<string> { "Đặt (chuột trái)", "Xóa" }) { value = (int)_tool };
-            tool.RegisterValueChangedCallback(e => _tool = (Tool)e.newValue);
+            var tool = new RadioButtonGroup("Chế độ", new List<string> { "Đặt (chuột trái)", "Xóa", "Chọn (sửa group, tham số)" }) { value = (int)_tool };
+            tool.RegisterValueChangedCallback(e => { _tool = (Tool)e.newValue; SceneView.RepaintAll(); });
             scroll.Add(tool);
             var snaps = new List<string> { "1", "0.5", "0.25" };
             var snap = new DropdownField("Snap (block)", snaps, snaps.IndexOf(_snap.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -135,6 +135,11 @@ namespace DashClone.EditorTools
             _brushLabel = new Label();
             scroll.Add(_brushLabel);
 
+            scroll.Add(Header("Object đang chọn"));
+            _inspector = new VisualElement();
+            scroll.Add(_inspector);
+            RefreshInspector();
+
             scroll.Add(Header("Palette"));
             AddPalette(scroll, "Khối và hazard", ObjectType.Block, ObjectType.Slab, ObjectType.Slope, ObjectType.SlopeWide, ObjectType.Spike, ObjectType.SpikeSmall, ObjectType.Saw, ObjectType.FinishLine);
             AddPalette(scroll, "Portal form", ObjectType.PortalCube, ObjectType.PortalShip, ObjectType.PortalBall, ObjectType.PortalUfo,
@@ -147,6 +152,8 @@ namespace DashClone.EditorTools
                 ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
                 ObjectType.OrbDashGreen, ObjectType.OrbDashPink);
             AddPalette(scroll, "Khối đặc biệt (ẩn khi chơi)", ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF);
+            AddPalette(scroll, "Trigger (ẩn khi chơi)", ObjectType.TriggerMove, ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
+                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera);
 
             scroll.Add(Header("Chơi thử"));
             var pr = new Toggle("Practice") { value = _practice };
@@ -231,6 +238,7 @@ namespace DashClone.EditorTools
             _metaBox.Add(form);
             _metaBox.Add(mini);
             _metaBox.Add(bpm);
+            RefreshInspector();
             RefreshBrush();
             UpdateStatus();
             SceneView.RepaintAll();
@@ -255,6 +263,7 @@ namespace DashClone.EditorTools
         {
             try
             {
+                _selected = -1;
                 _level = LevelSerializer.FromJson(File.ReadAllText(path));
                 _path = path;
                 _dirty = false;
@@ -410,6 +419,12 @@ namespace DashClone.EditorTools
                 foreach (var o in _level.Objects)
                     if (o.X >= minX && o.X <= maxX)
                         DrawObject(o, cfg, 1f);
+                if (_selected >= 0 && _selected < _level.Objects.Count)
+                {
+                    var so = _level.Objects[_selected];
+                    Handles.color = Color.yellow;
+                    Handles.DrawWireCube(new Vector3(so.X, so.Y), Vector3.one * 1.15f * Mathf.Max(1f, so.Scale));
+                }
                 if (_hoverValid && _tool == Tool.Place)
                     DrawObject(new LevelObject(_brush, _hover.x, _hover.y, _rotation) { FlipX = _flipX, FlipY = _flipY, Scale = _scale }, cfg, 0.45f);
             }
@@ -431,7 +446,8 @@ namespace DashClone.EditorTools
                     break;
                 case EventType.MouseDown when e.button == 0:
                 case EventType.MouseDrag when e.button == 0:
-                    if (e.shift || _tool == Tool.Erase) EraseAt(world);
+                    if (_tool == Tool.Select) { if (e.type == EventType.MouseDown) SelectAt(world); }
+                    else if (e.shift || _tool == Tool.Erase) EraseAt(world);
                     else PlaceAt(_hover, e.type == EventType.MouseDown);
                     e.Use();
                     break;
@@ -480,10 +496,129 @@ namespace DashClone.EditorTools
             {
                 if (recordUndo || _undo.Count == 0) Record();
                 else _dirty = true;
-                _level.Objects.Add(new LevelObject(_brush, p.x, p.y, _rotation) { FlipX = _flipX, FlipY = _flipY, Scale = _scale });
+                var placed = new LevelObject(_brush, p.x, p.y, _rotation) { FlipX = _flipX, FlipY = _flipY, Scale = _scale };
+                placed.Params = DefaultParams(_brush);
+                _level.Objects.Add(placed);
             }
             UpdateStatus();
             SceneView.RepaintAll();
+        }
+
+        // ------------------------------------------------------------------ Chọn và sửa object
+
+        int _selected = -1;
+        VisualElement _inspector;
+
+        void SelectAt(Vector2 w)
+        {
+            _selected = -1;
+            for (int i = _level.Objects.Count - 1; i >= 0; i--)
+            {
+                var o = _level.Objects[i];
+                float half = 0.5f * Mathf.Max(1f, o.Scale);
+                if (Mathf.Abs(w.x - o.X) <= half && Mathf.Abs(w.y - o.Y) <= half) { _selected = i; break; }
+            }
+            RefreshInspector();
+            SceneView.RepaintAll();
+        }
+
+        void RefreshInspector()
+        {
+            if (_inspector == null) return;
+            _inspector.Clear();
+            if (_selected < 0 || _selected >= _level.Objects.Count)
+            {
+                _inspector.Add(new Label("Dùng chế độ \"Chọn\" rồi bấm vào một object trong Scene view.") { style = { whiteSpace = WhiteSpace.Normal } });
+                return;
+            }
+            var o = _level.Objects[_selected];
+            _inspector.Add(new Label($"{o.Type} tại ({o.X:0.##}, {o.Y:0.##})") { style = { unityFontStyleAndWeight = FontStyle.Bold } });
+            var x = new FloatField("x") { value = o.X };
+            var y = new FloatField("y") { value = o.Y };
+            var rot = new FloatField("Góc xoay") { value = o.Rot };
+            var scale = new FloatField("Scale") { value = o.Scale };
+            var fx = new Toggle("Lật X") { value = o.FlipX };
+            var fy = new Toggle("Lật Y") { value = o.FlipY };
+            var groups = new TextField("Group IDs") { value = string.Join(", ", o.GroupIds ?? new int[0]) };
+            var pars = new TextField("Tham số") { value = FormatParams(o.Params), multiline = true };
+            foreach (var el in new VisualElement[] { x, y, rot, scale, fx, fy, groups, pars }) _inspector.Add(el);
+            _inspector.Add(new HelpBox(ParamHelp(o.Type), HelpBoxMessageType.None));
+            _inspector.Add(Row(
+                Btn("Áp dụng", () =>
+                {
+                    Record();
+                    o.X = x.value; o.Y = y.value; o.Rot = rot.value; o.Scale = Mathf.Max(0.1f, scale.value);
+                    o.FlipX = fx.value; o.FlipY = fy.value;
+                    o.GroupIds = groups.value.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(s => int.TryParse(s, out int g) ? g : 0).Where(g => g > 0).ToArray();
+                    o.Params = ParseParams(pars.value);
+                    RefreshInspector();
+                    SceneView.RepaintAll();
+                }),
+                Btn("Xóa object", () =>
+                {
+                    Record();
+                    _level.Objects.RemoveAt(_selected);
+                    _selected = -1;
+                    RefreshInspector();
+                    UpdateStatus();
+                    SceneView.RepaintAll();
+                })));
+        }
+
+        /// <summary>Tham số dạng "khóa=giá trị; ...". Số → double, true/false → bool, còn lại là chuỗi.</summary>
+        static Dictionary<string, object> ParseParams(string text)
+        {
+            var d = new Dictionary<string, object>();
+            foreach (var part in text.Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = part.Substring(0, eq).Trim();
+                string v = part.Substring(eq + 1).Trim();
+                if (bool.TryParse(v, out bool b)) d[k] = b;
+                else if (double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n)) d[k] = n;
+                else d[k] = v;
+            }
+            return d.Count > 0 ? d : null;
+        }
+
+        static string FormatParams(Dictionary<string, object> p)
+        {
+            if (p == null) return "";
+            return string.Join("; ", p.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
+                kv.Key + "=" + (kv.Value is double d ? d.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : kv.Value is bool b ? (b ? "true" : "false") : kv.Value?.ToString())));
+        }
+
+        static Dictionary<string, object> DefaultParams(ObjectType t)
+        {
+            switch (t)
+            {
+                case ObjectType.TriggerMove: return ParseParams("target=1; dx=0; dy=2; duration=0.5; easing=inOut");
+                case ObjectType.TriggerToggle: return ParseParams("target=1; on=false");
+                case ObjectType.TriggerSpawn: return ParseParams("target=2; delay=0.5");
+                case ObjectType.TriggerColor: return ParseParams("channel=bg; color=#FF3366; duration=0.5");
+                case ObjectType.TriggerAlpha: return ParseParams("target=1; opacity=0.3; duration=0.5");
+                case ObjectType.TriggerPulse: return ParseParams("channel=bg; color=#FFFFFF; fadeIn=0.05; hold=0.05; fadeOut=0.3");
+                case ObjectType.TriggerCamera: return ParseParams("zoom=1.3; offsetY=0; duration=1");
+                default: return null;
+            }
+        }
+
+        static string ParamHelp(ObjectType t)
+        {
+            switch (t)
+            {
+                case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut. Group bị Move trở thành object động.";
+                case ObjectType.TriggerToggle: return "target, on=true|false. Object có hidden=true bắt đầu ẩn.";
+                case ObjectType.TriggerSpawn: return "target (group chứa trigger spawnOnly=true), delay (s).";
+                case ObjectType.TriggerColor: return "channel=bg|ground, color=#RRGGBB, duration (s).";
+                case ObjectType.TriggerAlpha: return "target, opacity 0..1, duration (s). Chỉ ảnh hưởng hình ảnh.";
+                case ObjectType.TriggerPulse: return "channel=bg|ground, color, fadeIn, hold, fadeOut (s).";
+                case ObjectType.TriggerCamera: return "zoom (nhân độ rộng khung nhìn), offsetY (block), duration (s).";
+                default: return "Tham số chung: multi=true (orb dùng lặp), reverse=true, hidden=true, opacity, corridorBottom (portal form).";
+            }
         }
 
         void EraseAt(Vector2 w)
@@ -526,6 +661,7 @@ namespace DashClone.EditorTools
                 case ObjectCategory.Hazard: return new Color(1f, 0.35f, 0.35f, 1f);
                 case ObjectCategory.Zone: return new Color(1f, 0.9f, 0.2f, 1f);
                 case ObjectCategory.Finish: return Color.white;
+                case ObjectCategory.Script: return new Color(1f, 0.55f, 0.95f, 1f);
             }
             if (ObjectRegistry.IsOrb(t)) return new Color(1f, 0.85f, 0.3f, 1f);
             if (ObjectRegistry.IsPad(t)) return new Color(1f, 0.5f, 0.9f, 1f);
@@ -545,6 +681,16 @@ namespace DashClone.EditorTools
                 Handles.color = line;
                 Handles.DrawAAPolyLine(4f, new Vector3(o.X, 0f), new Vector3(o.X, 30f));
                 Handles.Label(new Vector3(o.X, 1f), "  FINISH");
+                return;
+            }
+
+            if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script)
+            {
+                // Trigger chạy khi icon chính đi qua x: vẽ đường dọc tại x.
+                Handles.color = new Color(c.r, c.g, c.b, 0.5f * alpha);
+                Handles.DrawDottedLine(new Vector3(o.X, 0f), new Vector3(o.X, 12f), 3f);
+                Handles.DrawSolidRectangleWithOutline(new Rect(o.X - 0.35f, o.Y - 0.35f, 0.7f, 0.7f), fill, line);
+                Handles.Label(new Vector3(o.X - 0.45f, o.Y + 0.6f), Short(o.Type).Replace("Trigger", "T:"), EditorStyles.miniLabel);
                 return;
             }
 

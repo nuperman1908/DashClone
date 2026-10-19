@@ -49,6 +49,7 @@ namespace DashClone.Game
         ObjectVisuals _visuals;
         CameraRig _cam;
         LevelView _levelView;
+        TriggerEffects _fx;
         WorldView _world;
         HitboxView _hitboxes;
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
@@ -95,6 +96,7 @@ namespace DashClone.Game
 
             _world = new WorldView(transform, _sprites, spriteMaterial);
             _levelView = new LevelView(transform, _visuals, spriteMaterial);
+            _fx = new TriggerEffects(_levelView, _cam);
             _playerViews[0] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerPrimary, "Player");
             _playerViews[1] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerSecondary, "Player2");
             _playerViews[0].SetVisible(false);
@@ -216,6 +218,8 @@ namespace DashClone.Game
 
         void ApplyMenuLook()
         {
+            _cam.ViewWidth = viewWidth;
+            _cam.ExtraOffsetY = 0f;
             _cam.Camera.backgroundColor = Palette.Hex("#1B2A55");
             _world.SetColors(Palette.Hex("#1B2A55"), Palette.Hex("#10183A"));
             var dummy = new PlayerState { X = 0f, Y = 0.5f, Gravity = 1 };
@@ -291,12 +295,15 @@ namespace DashClone.Game
             if (_practice && _checkpoints.Count > 0)
             {
                 _sim.Restore(_checkpoints[_checkpoints.Count - 1]);
+                _fx.CatchUp(_sim);
             }
             else
             {
                 if (_startX > 0f) _sim.ResetAt(_startX);
                 else _sim.Reset();
+                _fx.Reset(_sim.Level);
             }
+            ApplyLevelLook();
 
             for (int i = 0; i < GameSimulation.MaxPlayers; i++)
             {
@@ -309,6 +316,12 @@ namespace DashClone.Game
             _levelView.ReleaseAll();
             _audio.PlayMusicAt(MusicTime());
             _ui.Show(UIScreen.Hud);
+        }
+
+        void ApplyLevelLook()
+        {
+            _cam.Camera.backgroundColor = Color.Lerp(_fx.Background, Color.black, 0.1f);
+            _world.SetColors(_fx.Background, _fx.Ground);
         }
 
         float MusicTime() => _sim.ElapsedSeconds + _startX / _config.Speed(_sim.Level.Source.StartSpeed);
@@ -483,6 +496,9 @@ namespace DashClone.Game
                         _audio.Win();
                         _world.Pulse(pos, Color.white, 6f);
                         break;
+                    case SimEventType.Script:
+                        _fx.OnTrigger(e.Object);
+                        break;
                     case SimEventType.Orb:
                         _audio.Orb();
                         _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color);
@@ -533,6 +549,8 @@ namespace DashClone.Game
                 _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, _paused ? 0f : dt, _config);
             }
             MarkerPlayers.End();
+
+            if (_fx.Update(_paused ? 0f : dt)) ApplyLevelLook();
 
             var main = _sim.Players[0];
             var rp = _playerViews[0].Position;

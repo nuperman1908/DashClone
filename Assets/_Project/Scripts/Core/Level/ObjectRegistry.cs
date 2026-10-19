@@ -45,6 +45,14 @@ namespace DashClone.Core
                 case ObjectType.BlockH:
                 case ObjectType.BlockF:
                     return ObjectCategory.Zone;
+                case ObjectType.TriggerMove:
+                case ObjectType.TriggerToggle:
+                case ObjectType.TriggerColor:
+                case ObjectType.TriggerAlpha:
+                case ObjectType.TriggerPulse:
+                case ObjectType.TriggerSpawn:
+                case ObjectType.TriggerCamera:
+                    return ObjectCategory.Script;
                 case ObjectType.None:
                 case ObjectType.PortalTeleportOut: // chỉ là điểm đến của teleport
                     return ObjectCategory.None;
