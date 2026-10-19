@@ -95,6 +95,34 @@ namespace DashClone.Game
 
         public static void SetButtonLabel(Button b, string label) => b.GetComponentInChildren<Text>().text = label;
 
+        /// <summary>Danh sách cuộn dọc cao cố định; trả về content để thêm hàng vào.</summary>
+        public RectTransform ScrollList(Transform parent, float height, float spacing)
+        {
+            var view = Rect("Scroll", parent);
+            view.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
+            var hit = view.gameObject.AddComponent<Image>();
+            hit.sprite = Sprite;
+            hit.color = new Color(0f, 0f, 0f, 0.002f);
+            view.gameObject.AddComponent<RectMask2D>();
+
+            var content = Rect("Content", view);
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.offsetMin = content.offsetMax = Vector2.zero;
+            Column(content, spacing);
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var scroll = view.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content;
+            scroll.viewport = view;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 60f;
+            return content;
+        }
+
         public VerticalLayoutGroup Column(RectTransform rt, float spacing, int padding = 0)
         {
             var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();

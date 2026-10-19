@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DashClone.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -10,6 +11,7 @@ namespace DashClone.Game
         None,
         Menu,
         LevelSelect,
+        MyLevels,
         Settings,
         Hud,
         Pause,
@@ -34,6 +36,13 @@ namespace DashClone.Game
         public event Action QuitClicked;
         public event Action BackClicked;
         public event Action<int, bool> LevelChosen;
+        public event Action<int> BundledLevelCopyClicked;
+        public event Action MyLevelsClicked;
+        public event Action NewUserLevelClicked;
+        public event Action<string> UserLevelPlayClicked;
+        public event Action<string> UserLevelEditClicked;
+        public event Action<string> UserLevelDuplicateClicked;
+        public event Action<string> UserLevelDeleteClicked;
         public event Action PauseClicked;
         public event Action ResumeClicked;
         public event Action RestartClicked;
@@ -48,6 +57,7 @@ namespace DashClone.Game
         readonly Dictionary<UIScreen, RectTransform> _screens = new Dictionary<UIScreen, RectTransform>();
 
         RectTransform _levelList;
+        RectTransform _myLevelList;
         Image _progressFill;
         Text _progressText;
         Text _attemptText;
@@ -79,6 +89,7 @@ namespace DashClone.Game
 
             BuildMenu(editorAvailable);
             BuildLevelSelect();
+            BuildMyLevels();
             BuildSettings();
             BuildHud();
             BuildPause();
@@ -127,6 +138,7 @@ namespace DashClone.Game
             title.color = UIFactory.Accent;
             Title(col, "platformer nhịp điệu một nút", 30).color = new Color(1, 1, 1, 0.7f);
             _f.Button(col, "Chơi", () => PlayClicked?.Invoke());
+            _f.Button(col, "Level của tôi", () => MyLevelsClicked?.Invoke());
             _editorButton = _f.Button(col, editorAvailable ? "Level Editor" : "Level Editor (chỉ trong Unity Editor)", () => EditorClicked?.Invoke());
             _editorButton.interactable = editorAvailable;
             _f.Button(col, "Cài đặt", () => SettingsClicked?.Invoke());
@@ -138,7 +150,7 @@ namespace DashClone.Game
         void BuildLevelSelect()
         {
             var s = NewScreen(UIScreen.LevelSelect, true);
-            var col = CenterColumn(s, 900f);
+            var col = CenterColumn(s, 1100f);
             Title(col, "Chọn level", 64);
             _levelList = UIFactory.Rect("Levels", col);
             _f.Column(_levelList, 14f);
@@ -158,19 +170,80 @@ namespace DashClone.Game
                 row.gameObject.AddComponent<LayoutElement>().preferredHeight = 120f;
                 var name = _f.Label(row.transform, $"{i + 1}. {e.Name}", 40, TextAnchor.MiddleLeft);
                 name.rectTransform.anchorMin = new Vector2(0f, 0.45f);
-                name.rectTransform.anchorMax = new Vector2(0.6f, 1f);
+                name.rectTransform.anchorMax = new Vector2(0.46f, 1f);
                 name.rectTransform.offsetMin = new Vector2(24f, 0f);
                 name.rectTransform.offsetMax = Vector2.zero;
                 var best = _f.Label(row.transform, $"Thường: {e.BestNormal}%   ·   Practice: {e.BestPractice}%", 26, TextAnchor.MiddleLeft, new Color(1, 1, 1, 0.7f));
                 best.rectTransform.anchorMin = new Vector2(0f, 0f);
-                best.rectTransform.anchorMax = new Vector2(0.6f, 0.45f);
+                best.rectTransform.anchorMax = new Vector2(0.46f, 0.45f);
                 best.rectTransform.offsetMin = new Vector2(24f, 0f);
                 best.rectTransform.offsetMax = Vector2.zero;
 
                 var play = _f.Button(row.transform, "Chơi", () => LevelChosen?.Invoke(index, false), 30);
-                UIFactory.Place((RectTransform)play.transform, new Vector2(1f, 0.5f), new Vector2(-200f, 0f), new Vector2(160f, 84f));
+                UIFactory.Place((RectTransform)play.transform, new Vector2(1f, 0.5f), new Vector2(-360f, 0f), new Vector2(160f, 84f));
                 var practice = _f.Button(row.transform, "Practice", () => LevelChosen?.Invoke(index, true), 30);
-                UIFactory.Place((RectTransform)practice.transform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(170f, 84f));
+                UIFactory.Place((RectTransform)practice.transform, new Vector2(1f, 0.5f), new Vector2(-180f, 0f), new Vector2(170f, 84f));
+                var copy = _f.Button(row.transform, "Sao chép", () => BundledLevelCopyClicked?.Invoke(index), 26);
+                UIFactory.Place((RectTransform)copy.transform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(150f, 84f));
+            }
+        }
+
+        void BuildMyLevels()
+        {
+            var s = NewScreen(UIScreen.MyLevels, true);
+            var col = CenterColumn(s, 1100f);
+            Title(col, "Level của tôi", 64);
+            _f.Button(col, "+ Level mới", () => NewUserLevelClicked?.Invoke(), 34);
+            _myLevelList = _f.ScrollList(col, 560f, 14f);
+            _f.Button(col, "Quay lại", () => BackClicked?.Invoke());
+        }
+
+        public void SetUserLevels(IReadOnlyList<UserLevelEntry> levels)
+        {
+            for (int i = _myLevelList.childCount - 1; i >= 0; i--)
+                UnityEngine.Object.Destroy(_myLevelList.GetChild(i).gameObject);
+            if (levels.Count == 0)
+            {
+                var empty = _f.Label(_myLevelList, "Chưa có level nào. Bấm \"Level mới\", hoặc \"Sao chép\" một level có sẵn ở màn Chơi.", 30, TextAnchor.MiddleCenter, new Color(1, 1, 1, 0.7f));
+                empty.gameObject.AddComponent<LayoutElement>().preferredHeight = 120f;
+                return;
+            }
+            foreach (var e in levels)
+            {
+                string id = e.Id;
+                var row = _f.Panel("Level " + e.Name, _myLevelList, UIFactory.ButtonColor);
+                row.gameObject.AddComponent<LayoutElement>().preferredHeight = 120f;
+                var name = _f.Label(row.transform, e.Name, 38, TextAnchor.MiddleLeft);
+                name.rectTransform.anchorMin = new Vector2(0f, 0.45f);
+                name.rectTransform.anchorMax = new Vector2(0.48f, 1f);
+                name.rectTransform.offsetMin = new Vector2(24f, 0f);
+                name.rectTransform.offsetMax = Vector2.zero;
+                string status = e.Verified ? "Đã xác minh" : "Chưa xác minh";
+                var info = _f.Label(row.transform, $"{status}   ·   {e.ObjectCount} object   ·   Tốt nhất: {e.BestPercent}%", 24, TextAnchor.MiddleLeft, new Color(1, 1, 1, e.Verified ? 0.85f : 0.55f));
+                info.rectTransform.anchorMin = new Vector2(0f, 0f);
+                info.rectTransform.anchorMax = new Vector2(0.48f, 0.45f);
+                info.rectTransform.offsetMin = new Vector2(24f, 0f);
+                info.rectTransform.offsetMax = Vector2.zero;
+
+                Button del = null;
+                bool armed = false;
+                del = _f.Button(row.transform, "Xóa", () =>
+                {
+                    if (!armed)
+                    {
+                        armed = true;
+                        UIFactory.SetButtonLabel(del, "Chắc?");
+                        return;
+                    }
+                    UserLevelDeleteClicked?.Invoke(id);
+                }, 26);
+                UIFactory.Place((RectTransform)del.transform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(120f, 84f));
+                var dup = _f.Button(row.transform, "Nhân bản", () => UserLevelDuplicateClicked?.Invoke(id), 26);
+                UIFactory.Place((RectTransform)dup.transform, new Vector2(1f, 0.5f), new Vector2(-150f, 0f), new Vector2(150f, 84f));
+                var edit = _f.Button(row.transform, "Sửa", () => UserLevelEditClicked?.Invoke(id), 26);
+                UIFactory.Place((RectTransform)edit.transform, new Vector2(1f, 0.5f), new Vector2(-310f, 0f), new Vector2(110f, 84f));
+                var play = _f.Button(row.transform, "Chơi", () => UserLevelPlayClicked?.Invoke(id), 26);
+                UIFactory.Place((RectTransform)play.transform, new Vector2(1f, 0.5f), new Vector2(-430f, 0f), new Vector2(110f, 84f));
             }
         }
 

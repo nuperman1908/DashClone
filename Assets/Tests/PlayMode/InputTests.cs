@@ -143,14 +143,12 @@ namespace DashClone.Tests
         {
             Set(_mouse.position, pos);
             Press(_mouse.leftButton);
-            var es = UnityEngine.EventSystems.EventSystem.current;
-            var hits = new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>();
-            es.RaycastAll(new UnityEngine.EventSystems.PointerEventData(es) { position = pos }, hits);
-            UnityEngine.Debug.Log($"[UiProbe] pos={pos} mouse={_mouse.position.ReadValue()} pending={_reader.Pending} hits={string.Join(",", hits.ConvertAll(h => h.gameObject.name))} screen={UnityEngine.Screen.width}x{UnityEngine.Screen.height} now={UnityEngine.InputSystem.LowLevel.InputState.currentTime:F4}");
+            InputSystem.Update();
             _reader.BeginFrame(4, T, 0.0);
             bool pressed = false;
             for (int i = 0; i < 4; i++) pressed |= _reader.NextTick().Pressed;
             Release(_mouse.leftButton);
+            InputSystem.Update();
             _reader.BeginFrame(4, T, 0.0);
             for (int i = 0; i < 4; i++) _reader.NextTick();
             return pressed;

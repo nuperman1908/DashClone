@@ -61,6 +61,13 @@ namespace DashClone.Core
                 o.Params = new Dictionary<string, object>(Params);
             return o;
         }
+
+        public void CopyFrom(LevelObject s)
+        {
+            Type = s.Type; X = s.X; Y = s.Y; Rot = s.Rot; FlipX = s.FlipX; FlipY = s.FlipY; Scale = s.Scale;
+            GroupIds = (int[])s.GroupIds.Clone();
+            Params = s.Params == null ? null : new Dictionary<string, object>(s.Params);
+        }
     }
 
     /// <summary>Level nguồn: metadata và danh sách object (GDD 8.1).</summary>
@@ -71,7 +78,14 @@ namespace DashClone.Core
         public const float MaxLength = 20000f;
 
         public string Name = "Untitled";
+        /// <summary>GUID do game sinh, rỗng với level đi kèm game. Cũng là tên file của level người dùng.</summary>
+        public string Id = "";
+        public string Author = "";
+        /// <summary>Giây Unix (UTC); 0 = chưa biết.</summary>
+        public long CreatedUtc, ModifiedUtc;
         public string Song = "";
+        /// <summary>Giây của bài nhạc tại thời điểm 0 của level: dương = bỏ qua phần đầu bài, âm = trì hoãn nhạc.</summary>
+        public float SongOffset;
         public string BackgroundColor = "#287DFF";
         public string GroundColor = "#0047C2";
         /// <summary>Chỉ số tốc độ ban đầu: 0 = 0.5x, 1 = 1x, 2 = 2x, 3 = 3x, 4 = 4x.</summary>
@@ -90,6 +104,15 @@ namespace DashClone.Core
             for (int i = 0; i < Objects.Count; i++)
                 l.Objects.Add(Objects[i].Clone());
             return l;
+        }
+
+        /// <summary>Chép các trường chỉnh được, trừ danh sách object và định danh (Id, tác giả, thời gian) do kho lưu quản lý.</summary>
+        public void CopyMetaFrom(LevelData s)
+        {
+            Name = s.Name; Song = s.Song; SongOffset = s.SongOffset;
+            BackgroundColor = s.BackgroundColor; GroundColor = s.GroundColor;
+            StartSpeed = s.StartSpeed; StartForm = s.StartForm; StartMini = s.StartMini;
+            StartGravityFlipped = s.StartGravityFlipped; Bpm = s.Bpm;
         }
     }
 }

@@ -5,6 +5,15 @@ using System.Text;
 
 namespace DashClone.Core
 {
+    /// <summary>File level do bản game mới hơn tạo ra: từ chối thay vì nạp sai.</summary>
+    public sealed class LevelVersionException : FormatException
+    {
+        public int Version { get; }
+        public LevelVersionException(int version)
+            : base($"Level dùng định dạng phiên bản {version}, game này chỉ đọc được đến {LevelData.FormatVersion}. Hãy cập nhật game.")
+        { Version = version; }
+    }
+
     /// <summary>
     /// Đọc/ghi level JSON. Mỗi object theo GDD 8.2; <c>id</c> nhận số (giá trị enum) hoặc tên enum.
     /// Khi ghi: mỗi object một dòng, bỏ trường mặc định để dễ diff.
@@ -16,10 +25,19 @@ namespace DashClone.Core
             if (!(MiniJson.Parse(json) is Dictionary<string, object> root))
                 throw new FormatException("Level JSON phải là một object");
 
+            int version = (int)GetNumber(root, "version", 1);
+            if (version > LevelData.FormatVersion)
+                throw new LevelVersionException(version);
+
             var level = new LevelData
             {
                 Name = GetString(root, "name", "Untitled"),
+                Id = GetString(root, "id", ""),
+                Author = GetString(root, "author", ""),
+                CreatedUtc = (long)GetNumber(root, "createdUtc", 0),
+                ModifiedUtc = (long)GetNumber(root, "modifiedUtc", 0),
                 Song = GetString(root, "song", ""),
+                SongOffset = (float)GetNumber(root, "songOffset", 0),
                 BackgroundColor = GetString(root, "bgColor", "#287DFF"),
                 GroundColor = GetString(root, "groundColor", "#0047C2"),
                 StartSpeed = (int)GetNumber(root, "startSpeed", 1),
@@ -87,7 +105,12 @@ namespace DashClone.Core
             sb.Append("{\n");
             Field(sb, "version", LevelData.FormatVersion);
             Field(sb, "name", level.Name);
+            if (!string.IsNullOrEmpty(level.Id)) Field(sb, "id", level.Id);
+            if (!string.IsNullOrEmpty(level.Author)) Field(sb, "author", level.Author);
+            if (level.CreatedUtc != 0) Field(sb, "createdUtc", (double)level.CreatedUtc);
+            if (level.ModifiedUtc != 0) Field(sb, "modifiedUtc", (double)level.ModifiedUtc);
             Field(sb, "song", level.Song);
+            Field(sb, "songOffset", level.SongOffset);
             Field(sb, "bgColor", level.BackgroundColor);
             Field(sb, "groundColor", level.GroundColor);
             Field(sb, "startSpeed", level.StartSpeed);

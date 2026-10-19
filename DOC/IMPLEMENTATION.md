@@ -24,7 +24,7 @@
 | M5 Form | Xong | Cả 8 form: cube, ship, ball, UFO, wave, robot, spider, swing |
 | M6 Dual, practice, editor | Xong | Dual (lưới 9/10 block), checkpoint practice, Level Editor trong Unity Editor |
 | M7 Hoàn thiện | Phần lớn | Âm thanh tự sinh đồng bộ đồng hồ vật lý, hiệu ứng, menu, cài đặt. 0 byte GC đã đo bằng Profiler trong Editor; chưa đo trên mobile (xem mục 6) |
-| M8 Mở rộng | Một phần | Slope 1×1 và 2×1; trigger tập con (Move, Toggle, Spawn, Color, Alpha, Pulse, Camera); input theo timestamp. Chưa làm: Platformer mode, mobile |
+| M8 Mở rộng | Một phần | Slope 1×1 và 2×1; trigger tập con (Move, Toggle, Spawn, Color, Alpha, Pulse, Camera); input theo timestamp. Level 4 "Sân thử" dùng đủ mọi object; nhạc riêng cho từng level (`song`, `songOffset`); mô hình chỉnh sửa dùng chung `Core/Editing` (undo theo lệnh). Chưa làm: Platformer mode, mobile, editor trong game |
 
 ## 3. Kiến trúc thực tế
 
@@ -36,6 +36,7 @@ Assets/_Project/Scripts/
     Collision/   Vec2, Aabb, Shape (AABB/OBB/tròn, SAT), SpatialGrid (ô 4×4)
     Interaction/ IInteractable: portal, pad, orb, dash orb
     Level/       ObjectType, LevelData, MiniJson, LevelSerializer, LevelBaker, LevelValidator, ObjectRegistry
+    Editing/     LevelEditModel, EditHistory, EditCommand (+ các lệnh), ParamSchema, EditorQueries — dùng chung cho cửa sổ Unity Editor và editor trong game
   Game/        DashClone.Game — MonoBehaviour và view
     Bootstrap/   GameApp (điểm vào), PhysicsConfigAsset, LevelCatalog, GameSettings
     CameraRig/   CameraRig            (xem mục 5: không đặt tên thư mục là "Camera")
@@ -44,8 +45,8 @@ Assets/_Project/Scripts/
     UI/          UIFactory, GameUI (uGUI dựng bằng code)
     Audio/       AudioSystem, MusicSynth
   Editor/      DashClone.Editor — ProjectSetup, LevelEditorWindow, LevelImportValidator, CaptureUtil, TestRunnerBridge
-Assets/Tests/EditMode   DashClone.Tests.EditMode (118 test)
-Assets/Tests/PlayMode   DashClone.Tests.PlayMode (15 test: smoke, cấp phát GC, input)
+Assets/Tests/EditMode   DashClone.Tests.EditMode (143 test, gồm 22 test mô hình chỉnh sửa)
+Assets/Tests/PlayMode   DashClone.Tests.PlayMode (21 test: smoke, cấp phát GC, input)
 Tools/CoreTests         harness dotnet: chạy test EditMode ngoài Unity (≈0.2 s)
 Tools/LevelGen          sinh 3 level mẫu, giải bằng LevelSolver, ghi replay
 Tools/UnityCompileCheck kiểm tra biên dịch Game + Editor bằng dotnet với DLL của Unity
@@ -96,7 +97,7 @@ PlayMode chạy frame bằng `GameApp.AdvanceFrame(dt)` nên không phụ thuộ
 | Prefab view cho từng object | Sprite sinh bằng code (`SpriteFactory`, `ObjectVisuals`) | Không dùng art gốc (GDD 11), không cần quản lý prefab |
 | `id` trong JSON là số | Ghi bằng tên enum (`"Block"`), đọc được cả số lẫn tên | Dễ đọc và dễ diff. Giá trị số trong `ObjectType` vẫn cố định |
 | AudioMixer | Hai `AudioSource` (nhạc, hiệu ứng) với âm lượng riêng | Unity không có API công khai để tạo AudioMixer bằng code. Có thể thay sau mà không đổi `AudioSystem` |
-| Nhạc theo level | Vòng nhạc 8 ô nhịp tự sinh theo BPM của level | Chưa có nhạc có giấy phép. Nhạc bám đồng hồ vật lý, lệch quá 40 ms thì chỉnh lại |
+| Nhạc theo level | Mặc định là vòng nhạc 8 ô nhịp tự sinh theo BPM. Level có `song` thì nạp `Resources/Music/<song>` và dùng `songOffset` (giây của bài tại t = 0; dương bỏ đoạn đầu, âm cho nhạc vào trễ). Bài thật không lặp lại khi hết | Chưa có nhạc có giấy phép nên bài thật do người dùng tự nhập (cửa sổ Level Editor). Nhạc bám đồng hồ vật lý, lệch quá 40 ms thì chỉnh lại |
 | "Độ trễ input" (GDD 9) | "Bù trễ âm thanh" ±300 ms | Input đã xử lý ở tick kế tiếp. Phần lệch người chơi cảm nhận được là giữa âm thanh và hình |
 
 Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh được trong `PhysicsConfig` hoặc code tương ứng):
@@ -171,7 +172,8 @@ Object gắn group bằng `groupIds`. Tham số đặt trong `params` (Level Edi
 - Cạnh rơi vào phần thời gian dư chưa đủ một tick được giữ lại cho frame sau.
 - Độ chính xác là một tick (4.2 ms) thay vì một frame (16.7 ms ở 60 FPS).
 - Hai lần chạm trong cùng một frame không còn bị gộp làm một.
-- Bấm chuột hoặc chạm lên nút UI không tính là nhảy.
+- Bấm chuột hoặc chạm lên nút UI không tính là nhảy. `OnPress` raycast tại vị trí bấm (`GetComponentInParent<Selectable>`) thay vì hỏi `IsPointerOverGameObject`, vì hàm này trong callback của Input System trả về trạng thái frame trước.
+- `GameApp.Awake` tạo `InputReader`; `GameAppInputTests` đi qua đúng đường này (phím, chuột, hồi sinh). `InputUiFilterTests` phủ việc lọc nút UI: nhớ gọi `InputSystem.Update()` sau mỗi `Press`/`Release` vì fixture chỉ xử lý sự kiện khi được gọi.
 
 ### 8.4 Đo cấp phát GC
 

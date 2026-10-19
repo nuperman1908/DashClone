@@ -53,6 +53,36 @@ namespace DashClone.Tests
         }
 
         [UnityTest]
+        public IEnumerator User_Level_Plays_And_Bad_Id_Does_Not_Throw()
+        {
+            yield return LoadMain();
+            var app = GameApp.Instance;
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dashclone_ui_" + System.Guid.NewGuid().ToString("N"));
+            var store = new UserLevelStore(dir);
+            app.UseUserStore(store);
+            try
+            {
+                var level = store.Create("test");
+                level.Objects.Add(new LevelObject(ObjectType.Spike, 12.5f, 0.5f));
+                store.Save(level);
+
+                app.StartUserLevel(level.Id, false);
+                Assert.That(app.CurrentScreen, Is.EqualTo(UIScreen.Hud));
+                for (int f = 0; f < 60 * 3 && app.Attempts < 2; f++) app.AdvanceFrame(Frame);
+                Assert.That(app.Attempts, Is.GreaterThanOrEqualTo(2), "Chết ở gai rồi hồi sinh");
+
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("Không nạp được level"));
+                app.StartUserLevel("khong-hop-le", false);
+                Assert.That(app.CurrentScreen, Is.EqualTo(UIScreen.Hud), "Level lỗi không đổi màn hình");
+            }
+            finally
+            {
+                app.UseUserStore(null);
+                if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator Death_Respawns_And_Counts_Attempt()
         {
             yield return LoadMain();

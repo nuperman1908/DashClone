@@ -20,13 +20,12 @@ namespace DashClone.EditorTools
     public sealed class LevelEditorWindow : EditorWindow
     {
         const string LevelsDir = "Assets/_Project/Data/Levels";
-        const int MaxUndo = 100;
 
         enum Tool { Place, Erase, Select }
 
-        LevelData _level = NewLevel();
+        readonly LevelEditModel _model = new LevelEditModel(LevelEditModel.NewLevel());
+        LevelData _level => _model.Level;
         string _path;
-        bool _dirty;
         Tool _tool = Tool.Place;
         ObjectType _brush = ObjectType.Block;
         float _snap = 1f;
@@ -35,8 +34,6 @@ namespace DashClone.EditorTools
         float _scale = 1f;
         bool _practice;
         bool _editing = true;
-        readonly List<string> _undo = new List<string>();
-        readonly List<string> _redo = new List<string>();
         Vector2 _hover;
         bool _hoverValid;
 
@@ -55,16 +52,10 @@ namespace DashClone.EditorTools
             w.Show();
         }
 
-        static LevelData NewLevel()
-        {
-            var l = new LevelData { Name = "Level mới" };
-            l.Objects.Add(new LevelObject(ObjectType.FinishLine, 100f, 0f));
-            return l;
-        }
-
         void OnEnable()
         {
             SceneView.duringSceneGui += OnSceneGUI;
+            _model.Changed += OnModelChanged;
             if (string.IsNullOrEmpty(_path))
             {
                 var first = LevelFiles().FirstOrDefault();
@@ -72,7 +63,20 @@ namespace DashClone.EditorTools
             }
         }
 
-        void OnDisable() => SceneView.duringSceneGui -= OnSceneGUI;
+        void OnDisable()
+        {
+            SceneView.duringSceneGui -= OnSceneGUI;
+            _model.Changed -= OnModelChanged;
+        }
+
+        int _inspectorRevision = -1;
+
+        void OnModelChanged()
+        {
+            UpdateStatus();
+            if (_model.Revision != _inspectorRevision && !_model.IsStroking) RefreshInspector();
+            SceneView.RepaintAll();
+        }
 
         static string[] LevelFiles()
             => Directory.Exists(LevelsDir)
@@ -99,7 +103,7 @@ namespace DashClone.EditorTools
             });
             scroll.Add(_fileField);
             scroll.Add(Row(
-                Btn("Mới", () => { if (ConfirmDiscard()) { _level = NewLevel(); _path = null; _dirty = true; ClearHistory(); RefreshAll(); } }),
+                Btn("Mới", () => { if (ConfirmDiscard()) { _model.Load(LevelEditModel.NewLevel()); _path = null; RefreshAll(); } }),
                 Btn("Lưu", Save),
                 Btn("Lưu thành...", SaveAs)));
             scroll.Add(Row(Btn("Hoàn tác (Ctrl+Z)", Undo), Btn("Làm lại", Redo)));
@@ -217,21 +221,32 @@ namespace DashClone.EditorTools
             if (_metaBox == null) return;
             _metaBox.Clear();
             var name = new TextField("Tên") { value = _level.Name };
-            name.RegisterValueChangedCallback(e => { Record(); _level.Name = e.newValue; });
+            name.RegisterValueChangedCallback(e => _model.SetMeta("name", l => l.Name = e.newValue));
             var bg = new ColorField("Màu nền") { value = Palette.Hex(_level.BackgroundColor), showAlpha = false };
-            bg.RegisterValueChangedCallback(e => { Record(); _level.BackgroundColor = "#" + ColorUtility.ToHtmlStringRGB(e.newValue); });
+            bg.RegisterValueChangedCallback(e => _model.SetMeta("bg", l => l.BackgroundColor = "#" + ColorUtility.ToHtmlStringRGB(e.newValue)));
             var gr = new ColorField("Màu sàn") { value = Palette.Hex(_level.GroundColor), showAlpha = false };
-            gr.RegisterValueChangedCallback(e => { Record(); _level.GroundColor = "#" + ColorUtility.ToHtmlStringRGB(e.newValue); });
+            gr.RegisterValueChangedCallback(e => _model.SetMeta("ground", l => l.GroundColor = "#" + ColorUtility.ToHtmlStringRGB(e.newValue)));
             var speeds = new List<string> { "0.5x", "1x", "2x", "3x", "4x" };
             var sp = new DropdownField("Tốc độ đầu", speeds, Mathf.Clamp(_level.StartSpeed, 0, 4));
-            sp.RegisterValueChangedCallback(e => { Record(); _level.StartSpeed = speeds.IndexOf(e.newValue); });
+            sp.RegisterValueChangedCallback(e => _model.SetMeta("speed", l => l.StartSpeed = speeds.IndexOf(e.newValue)));
             var form = new EnumField("Form đầu", _level.StartForm);
-            form.RegisterValueChangedCallback(e => { Record(); _level.StartForm = (FormKind)e.newValue; });
+            form.RegisterValueChangedCallback(e => _model.SetMeta("form", l => l.StartForm = (FormKind)e.newValue));
             var mini = new Toggle("Bắt đầu mini") { value = _level.StartMini };
-            mini.RegisterValueChangedCallback(e => { Record(); _level.StartMini = e.newValue; });
+            mini.RegisterValueChangedCallback(e => _model.SetMeta("mini", l => l.StartMini = e.newValue));
             var bpm = new FloatField("BPM nhạc") { value = _level.Bpm };
-            bpm.RegisterValueChangedCallback(e => { Record(); _level.Bpm = Mathf.Clamp(e.newValue, 60f, 220f); });
+            bpm.RegisterValueChangedCallback(e => _model.SetMeta("bpm", l => l.Bpm = Mathf.Clamp(e.newValue, 60f, 220f)));
+            var current = string.IsNullOrEmpty(_level.Song) ? null : Resources.Load<AudioClip>(GameApp.MusicFolder + _level.Song);
+            var song = new ObjectField("Nhạc") { objectType = typeof(AudioClip), allowSceneObjects = false, value = current };
+            song.RegisterValueChangedCallback(e =>
+            {
+                string imported = ImportSong(e.newValue as AudioClip);
+                _model.SetMeta("song", l => l.Song = imported);
+            });
+            var songOffset = new FloatField("Lệch nhạc (giây)") { value = _level.SongOffset, tooltip = "Giây của bài tại thời điểm 0 của level. Dương: bỏ qua đoạn đầu bài. Âm: nhạc vào trễ." };
+            songOffset.RegisterValueChangedCallback(e => _model.SetMeta("songOffset", l => l.SongOffset = e.newValue));
             _metaBox.Add(name);
+            _metaBox.Add(song);
+            _metaBox.Add(songOffset);
             _metaBox.Add(bg);
             _metaBox.Add(gr);
             _metaBox.Add(sp);
@@ -244,6 +259,27 @@ namespace DashClone.EditorTools
             SceneView.RepaintAll();
         }
 
+        // Game nạp nhạc bằng Resources.Load, nên clip phải nằm trong Resources/Music; ở nơi khác thì chép vào.
+        static string ImportSong(AudioClip clip)
+        {
+            if (clip == null) return "";
+            const string dir = "Assets/_Project/Resources/Music";
+            string src = AssetDatabase.GetAssetPath(clip);
+            if (Path.GetDirectoryName(src).Replace('\\', '/') != dir)
+            {
+                if (!AssetDatabase.IsValidFolder(dir))
+                {
+                    if (!AssetDatabase.IsValidFolder("Assets/_Project/Resources"))
+                        AssetDatabase.CreateFolder("Assets/_Project", "Resources");
+                    AssetDatabase.CreateFolder("Assets/_Project/Resources", "Music");
+                }
+                string dst = dir + "/" + Path.GetFileName(src);
+                if (!File.Exists(dst) && !AssetDatabase.CopyAsset(src, dst))
+                    Debug.LogError("Không chép được nhạc vào " + dst);
+            }
+            return Path.GetFileNameWithoutExtension(src);
+        }
+
         void RefreshBrush()
         {
             if (_brushLabel != null) _brushLabel.text = "Đang chọn: " + _brush;
@@ -253,8 +289,8 @@ namespace DashClone.EditorTools
         {
             if (_status == null) return;
             string file = string.IsNullOrEmpty(_path) ? "(chưa lưu)" : Path.GetFileName(_path);
-            _status.text = $"{file}{(_dirty ? " *" : "")} · {_level.Objects.Count} object";
-            titleContent = new GUIContent("Level Editor" + (_dirty ? " *" : ""));
+            _status.text = $"{file}{(_model.Dirty ? " *" : "")} · {_level.Objects.Count} object";
+            titleContent = new GUIContent("Level Editor" + (_model.Dirty ? " *" : ""));
         }
 
         // ------------------------------------------------------------------ File
@@ -263,11 +299,8 @@ namespace DashClone.EditorTools
         {
             try
             {
-                _selected = -1;
-                _level = LevelSerializer.FromJson(File.ReadAllText(path));
+                _model.Load(LevelSerializer.FromJson(File.ReadAllText(path)));
                 _path = path;
-                _dirty = false;
-                ClearHistory();
                 RefreshAll();
                 FrameStart();
             }
@@ -286,8 +319,7 @@ namespace DashClone.EditorTools
                 return;
             File.WriteAllText(_path, LevelSerializer.ToJson(_level));
             AssetDatabase.ImportAsset(_path);
-            _dirty = false;
-            UpdateStatus();
+            _model.MarkSaved();
         }
 
         void SaveAs()
@@ -304,44 +336,13 @@ namespace DashClone.EditorTools
         }
 
         bool ConfirmDiscard()
-            => !_dirty || EditorUtility.DisplayDialog("Bỏ thay đổi?", "Level hiện tại có thay đổi chưa lưu.", "Bỏ", "Hủy");
+            => !_model.Dirty || EditorUtility.DisplayDialog("Bỏ thay đổi?", "Level hiện tại có thay đổi chưa lưu.", "Bỏ", "Hủy");
 
         // ------------------------------------------------------------------ Hoàn tác
 
-        void Record()
-        {
-            _undo.Add(LevelSerializer.ToJson(_level));
-            if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
-            _redo.Clear();
-            _dirty = true;
-            UpdateStatus();
-        }
+        void Undo() { if (_model.Undo()) RefreshAll(); }
 
-        void Undo()
-        {
-            if (_undo.Count == 0) return;
-            _redo.Add(LevelSerializer.ToJson(_level));
-            _level = LevelSerializer.FromJson(_undo[_undo.Count - 1]);
-            _undo.RemoveAt(_undo.Count - 1);
-            _dirty = true;
-            RefreshAll();
-        }
-
-        void Redo()
-        {
-            if (_redo.Count == 0) return;
-            _undo.Add(LevelSerializer.ToJson(_level));
-            _level = LevelSerializer.FromJson(_redo[_redo.Count - 1]);
-            _redo.RemoveAt(_redo.Count - 1);
-            _dirty = true;
-            RefreshAll();
-        }
-
-        void ClearHistory()
-        {
-            _undo.Clear();
-            _redo.Clear();
-        }
+        void Redo() { if (_model.Redo()) RefreshAll(); }
 
         // ------------------------------------------------------------------ Kiểm tra, chơi thử
 
@@ -419,12 +420,9 @@ namespace DashClone.EditorTools
                 foreach (var o in _level.Objects)
                     if (o.X >= minX && o.X <= maxX)
                         DrawObject(o, cfg, 1f);
-                if (_selected >= 0 && _selected < _level.Objects.Count)
-                {
-                    var so = _level.Objects[_selected];
-                    Handles.color = Color.yellow;
+                Handles.color = Color.yellow;
+                foreach (var so in _model.Selection)
                     Handles.DrawWireCube(new Vector3(so.X, so.Y), Vector3.one * 1.15f * Mathf.Max(1f, so.Scale));
-                }
                 if (_hoverValid && _tool == Tool.Place)
                     DrawObject(new LevelObject(_brush, _hover.x, _hover.y, _rotation) { FlipX = _flipX, FlipY = _flipY, Scale = _scale }, cfg, 0.45f);
             }
@@ -436,8 +434,10 @@ namespace DashClone.EditorTools
                 HandleUtility.AddDefaultControl(id);
 
             Vector2 world = HandleUtility.GUIPointToWorldRay(e.mousePosition).origin;
-            _hover = Snap(world);
+            EditorQueries.Snap(world.x, world.y, _snap, out float hx, out float hy);
+            _hover = new Vector2(hx, hy);
             _hoverValid = true;
+            bool ctrl = e.control || e.command;
 
             switch (e.type)
             {
@@ -445,21 +445,74 @@ namespace DashClone.EditorTools
                     sv.Repaint();
                     break;
                 case EventType.MouseDown when e.button == 0:
-                case EventType.MouseDrag when e.button == 0:
-                    if (_tool == Tool.Select) { if (e.type == EventType.MouseDown) SelectAt(world); }
-                    else if (e.shift || _tool == Tool.Erase) EraseAt(world);
-                    else PlaceAt(_hover, e.type == EventType.MouseDown);
+                    GUIUtility.hotControl = id;
+                    _dragOrigin = world;
+                    if (_tool == Tool.Select)
+                    {
+                        var hit = EditorQueries.HitTest(_level, world.x, world.y);
+                        if (hit != null && _model.Selection.Contains(hit) && !e.shift) _model.BeginDrag();
+                        else { _model.SelectAt(world.x, world.y, e.shift); _model.BeginDrag(); }
+                    }
+                    else
+                    {
+                        _model.BeginStroke();
+                        PaintAt(world, e.shift);
+                    }
+                    e.Use();
+                    break;
+                case EventType.MouseDrag when e.button == 0 && GUIUtility.hotControl == id:
+                    if (_tool == Tool.Select) _model.UpdateDrag(world.x - _dragOrigin.x, world.y - _dragOrigin.y, _snap);
+                    else PaintAt(world, e.shift);
+                    e.Use();
+                    break;
+                case EventType.MouseUp when e.button == 0 && GUIUtility.hotControl == id:
+                    GUIUtility.hotControl = 0;
+                    _model.EndDrag();
+                    _model.EndStroke();
                     e.Use();
                     break;
                 case EventType.KeyDown when e.keyCode == KeyCode.R:
-                    _rotation = (_rotation + 90f) % 360f;
+                    if (_model.Selection.Count > 0) _model.RotateSelection(90f);
+                    else _rotation = (_rotation + 90f) % 360f;
                     e.Use();
                     break;
-                case EventType.KeyDown when e.keyCode == KeyCode.Z && (e.control || e.command):
+                case EventType.KeyDown when e.keyCode == KeyCode.Z && ctrl:
                     if (e.shift) Redo(); else Undo();
                     e.Use();
                     break;
+                case EventType.KeyDown when e.keyCode == KeyCode.Y && ctrl:
+                    Redo();
+                    e.Use();
+                    break;
+                case EventType.KeyDown when e.keyCode == KeyCode.A && ctrl:
+                    _model.SelectAll();
+                    e.Use();
+                    break;
+                case EventType.KeyDown when e.keyCode == KeyCode.C && ctrl:
+                    _model.Copy();
+                    e.Use();
+                    break;
+                case EventType.KeyDown when e.keyCode == KeyCode.X && ctrl:
+                    _model.Cut();
+                    e.Use();
+                    break;
+                case EventType.KeyDown when e.keyCode == KeyCode.V && ctrl:
+                    _model.Paste(_hover.x, _hover.y);
+                    e.Use();
+                    break;
+                case EventType.KeyDown when e.keyCode == KeyCode.Delete || e.keyCode == KeyCode.Backspace:
+                    _model.DeleteSelection();
+                    e.Use();
+                    break;
             }
+        }
+
+        Vector2 _dragOrigin;
+
+        void PaintAt(Vector2 world, bool erase)
+        {
+            if (erase || _tool == Tool.Erase) _model.EraseAt(world.x, world.y);
+            else _model.Place(_brush, _hover.x, _hover.y, _rotation, _flipX, _flipY, _scale);
         }
 
         PhysicsConfig _cfgCache;
@@ -475,63 +528,28 @@ namespace DashClone.EditorTools
             return _cfgCache;
         }
 
-        Vector2 Snap(Vector2 w)
-        {
-            if (_snap >= 1f)
-                return new Vector2(Mathf.Floor(w.x) + 0.5f, Mathf.Max(0.5f, Mathf.Floor(w.y) + 0.5f));
-            return new Vector2(Mathf.Round(w.x / _snap) * _snap, Mathf.Max(0f, Mathf.Round(w.y / _snap) * _snap));
-        }
-
-        void PlaceAt(Vector2 p, bool recordUndo)
-        {
-            bool exists = _level.Objects.Any(o => o.Type == _brush && Mathf.Approximately(o.X, p.x) && Mathf.Approximately(o.Y, p.y));
-            if (exists) return;
-            if (_brush == ObjectType.FinishLine)
-            {
-                Record();
-                _level.Objects.RemoveAll(o => o.Type == ObjectType.FinishLine);
-                _level.Objects.Add(new LevelObject(ObjectType.FinishLine, Mathf.Round(p.x), 0f));
-            }
-            else
-            {
-                if (recordUndo || _undo.Count == 0) Record();
-                else _dirty = true;
-                var placed = new LevelObject(_brush, p.x, p.y, _rotation) { FlipX = _flipX, FlipY = _flipY, Scale = _scale };
-                placed.Params = DefaultParams(_brush);
-                _level.Objects.Add(placed);
-            }
-            UpdateStatus();
-            SceneView.RepaintAll();
-        }
-
         // ------------------------------------------------------------------ Chọn và sửa object
 
-        int _selected = -1;
         VisualElement _inspector;
-
-        void SelectAt(Vector2 w)
-        {
-            _selected = -1;
-            for (int i = _level.Objects.Count - 1; i >= 0; i--)
-            {
-                var o = _level.Objects[i];
-                float half = 0.5f * Mathf.Max(1f, o.Scale);
-                if (Mathf.Abs(w.x - o.X) <= half && Mathf.Abs(w.y - o.Y) <= half) { _selected = i; break; }
-            }
-            RefreshInspector();
-            SceneView.RepaintAll();
-        }
 
         void RefreshInspector()
         {
             if (_inspector == null) return;
+            _inspectorRevision = _model.Revision;
             _inspector.Clear();
-            if (_selected < 0 || _selected >= _level.Objects.Count)
+            var sel = _model.Selection;
+            if (sel.Count == 0)
             {
                 _inspector.Add(new Label("Dùng chế độ \"Chọn\" rồi bấm vào một object trong Scene view.") { style = { whiteSpace = WhiteSpace.Normal } });
                 return;
             }
-            var o = _level.Objects[_selected];
+            if (sel.Count > 1)
+            {
+                _inspector.Add(new Label($"Đã chọn {sel.Count} object") { style = { unityFontStyleAndWeight = FontStyle.Bold } });
+                _inspector.Add(Btn("Xóa các object đã chọn", _model.DeleteSelection));
+                return;
+            }
+            var o = sel[0];
             _inspector.Add(new Label($"{o.Type} tại ({o.X:0.##}, {o.Y:0.##})") { style = { unityFontStyleAndWeight = FontStyle.Bold } });
             var x = new FloatField("x") { value = o.X };
             var y = new FloatField("y") { value = o.Y };
@@ -540,103 +558,19 @@ namespace DashClone.EditorTools
             var fx = new Toggle("Lật X") { value = o.FlipX };
             var fy = new Toggle("Lật Y") { value = o.FlipY };
             var groups = new TextField("Group IDs") { value = string.Join(", ", o.GroupIds ?? new int[0]) };
-            var pars = new TextField("Tham số") { value = FormatParams(o.Params), multiline = true };
+            var pars = new TextField("Tham số") { value = ParamSchema.Format(o.Params), multiline = true };
             foreach (var el in new VisualElement[] { x, y, rot, scale, fx, fy, groups, pars }) _inspector.Add(el);
-            _inspector.Add(new HelpBox(ParamHelp(o.Type), HelpBoxMessageType.None));
+            _inspector.Add(new HelpBox(ParamSchema.Help(o.Type), HelpBoxMessageType.None));
             _inspector.Add(Row(
-                Btn("Áp dụng", () =>
+                Btn("Áp dụng", () => _model.Modify(o, t =>
                 {
-                    Record();
-                    o.X = x.value; o.Y = y.value; o.Rot = rot.value; o.Scale = Mathf.Max(0.1f, scale.value);
-                    o.FlipX = fx.value; o.FlipY = fy.value;
-                    o.GroupIds = groups.value.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(s => int.TryParse(s, out int g) ? g : 0).Where(g => g > 0).ToArray();
-                    o.Params = ParseParams(pars.value);
-                    RefreshInspector();
-                    SceneView.RepaintAll();
-                }),
-                Btn("Xóa object", () =>
-                {
-                    Record();
-                    _level.Objects.RemoveAt(_selected);
-                    _selected = -1;
-                    RefreshInspector();
-                    UpdateStatus();
-                    SceneView.RepaintAll();
-                })));
-        }
-
-        /// <summary>Tham số dạng "khóa=giá trị; ...". Số → double, true/false → bool, còn lại là chuỗi.</summary>
-        static Dictionary<string, object> ParseParams(string text)
-        {
-            var d = new Dictionary<string, object>();
-            foreach (var part in text.Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                int eq = part.IndexOf('=');
-                if (eq <= 0) continue;
-                string k = part.Substring(0, eq).Trim();
-                string v = part.Substring(eq + 1).Trim();
-                if (bool.TryParse(v, out bool b)) d[k] = b;
-                else if (double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n)) d[k] = n;
-                else d[k] = v;
-            }
-            return d.Count > 0 ? d : null;
-        }
-
-        static string FormatParams(Dictionary<string, object> p)
-        {
-            if (p == null) return "";
-            return string.Join("; ", p.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
-                kv.Key + "=" + (kv.Value is double d ? d.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    : kv.Value is bool b ? (b ? "true" : "false") : kv.Value?.ToString())));
-        }
-
-        static Dictionary<string, object> DefaultParams(ObjectType t)
-        {
-            switch (t)
-            {
-                case ObjectType.TriggerMove: return ParseParams("target=1; dx=0; dy=2; duration=0.5; easing=inOut");
-                case ObjectType.TriggerToggle: return ParseParams("target=1; on=false");
-                case ObjectType.TriggerSpawn: return ParseParams("target=2; delay=0.5");
-                case ObjectType.TriggerColor: return ParseParams("channel=bg; color=#FF3366; duration=0.5");
-                case ObjectType.TriggerAlpha: return ParseParams("target=1; opacity=0.3; duration=0.5");
-                case ObjectType.TriggerPulse: return ParseParams("channel=bg; color=#FFFFFF; fadeIn=0.05; hold=0.05; fadeOut=0.3");
-                case ObjectType.TriggerCamera: return ParseParams("zoom=1.3; offsetY=0; duration=1");
-                default: return null;
-            }
-        }
-
-        static string ParamHelp(ObjectType t)
-        {
-            switch (t)
-            {
-                case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut. Group bị Move trở thành object động.";
-                case ObjectType.TriggerToggle: return "target, on=true|false. Object có hidden=true bắt đầu ẩn.";
-                case ObjectType.TriggerSpawn: return "target (group chứa trigger spawnOnly=true), delay (s).";
-                case ObjectType.TriggerColor: return "channel=bg|ground, color=#RRGGBB, duration (s).";
-                case ObjectType.TriggerAlpha: return "target, opacity 0..1, duration (s). Chỉ ảnh hưởng hình ảnh.";
-                case ObjectType.TriggerPulse: return "channel=bg|ground, color, fadeIn, hold, fadeOut (s).";
-                case ObjectType.TriggerCamera: return "zoom (nhân độ rộng khung nhìn), offsetY (block), duration (s).";
-                default: return "Tham số chung: multi=true (orb dùng lặp), reverse=true, hidden=true, opacity, corridorBottom (portal form).";
-            }
-        }
-
-        void EraseAt(Vector2 w)
-        {
-            for (int i = _level.Objects.Count - 1; i >= 0; i--)
-            {
-                var o = _level.Objects[i];
-                float half = 0.5f * Mathf.Max(1f, o.Scale);
-                if (o.Type == ObjectType.FinishLine ? Mathf.Abs(w.x - o.X) < 0.5f
-                    : Mathf.Abs(w.x - o.X) <= half && Mathf.Abs(w.y - o.Y) <= half)
-                {
-                    Record();
-                    _level.Objects.RemoveAt(i);
-                    UpdateStatus();
-                    SceneView.RepaintAll();
-                    return;
-                }
-            }
+                    t.X = x.value; t.Y = y.value; t.Rot = rot.value; t.Scale = Mathf.Max(0.1f, scale.value);
+                    t.FlipX = fx.value; t.FlipY = fy.value;
+                    t.GroupIds = groups.value.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(s => int.TryParse(s, out int g) ? g : 0).Where(g => g > 0 && g <= ParamSchema.MaxGroupId).ToArray();
+                    t.Params = ParamSchema.Parse(pars.value);
+                })),
+                Btn("Xóa object", _model.DeleteSelection)));
         }
 
         static void DrawGrid(float minX, float maxX, float minY, float maxY)

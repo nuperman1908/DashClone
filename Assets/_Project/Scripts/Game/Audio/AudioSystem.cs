@@ -19,6 +19,8 @@ namespace DashClone.Game
         AudioClip _loop;
         float _loopBpm = -1f;
         int _loopSeed;
+        bool _isSong, _active;
+        float _songOffset;
 
         public AudioSystem(GameObject host)
         {
@@ -61,12 +63,27 @@ namespace DashClone.Game
 
         // ------------------------------------------------------------ Nhạc
 
-        /// <summary>Chuẩn bị vòng nhạc cho level (sinh lại khi BPM hoặc tên đổi).</summary>
-        public void PrepareMusic(float bpm, string seedName)
+        /// <summary>Chuẩn bị nhạc cho level: dùng <paramref name="song"/> nếu có, không thì sinh vòng nhạc theo BPM và tên.</summary>
+        public void PrepareMusic(float bpm, string seedName, AudioClip song = null, float songOffset = 0f)
         {
-            int seed = seedName?.GetHashCode() ?? 0;
-            if (_loop != null && Mathf.Approximately(bpm, _loopBpm) && seed == _loopSeed)
+            _music.Stop();
+            _active = false;
+            _isSong = song != null;
+            _songOffset = songOffset;
+            _music.loop = !_isSong;
+            if (_isSong)
+            {
+                _loop = song;
+                _loopBpm = -1f;
+                _music.clip = _loop;
                 return;
+            }
+            int seed = seedName?.GetHashCode() ?? 0;
+            if (_loop != null && _loopBpm > 0f && Mathf.Approximately(bpm, _loopBpm) && seed == _loopSeed)
+            {
+                _music.clip = _loop;
+                return;
+            }
             _loopBpm = bpm;
             _loopSeed = seed;
             _loop = MusicSynth.Build(Mathf.Clamp(bpm, 60f, 220f), seed, Rate);
@@ -77,6 +94,8 @@ namespace DashClone.Game
         public void PlayMusicAt(float simTime)
         {
             if (_loop == null) return;
+            _active = true;
+            if (_isSong) { SyncSong(simTime, true); return; }
             _music.time = Wrap(simTime + GameSettings.AudioOffsetMs / 1000f);
             if (!_music.isPlaying) _music.Play();
         }
@@ -84,15 +103,35 @@ namespace DashClone.Game
         /// <summary>Giữ nhạc bám đồng hồ vật lý (GDD 13 – đồng bộ nhạc).</summary>
         public void SyncMusic(float simTime)
         {
-            if (_loop == null || !_music.isPlaying) return;
+            if (_loop == null || !_active) return;
+            if (_isSong) { SyncSong(simTime, false); return; }
+            if (!_music.isPlaying) return;
             float expected = Wrap(simTime + GameSettings.AudioOffsetMs / 1000f);
             float diff = Mathf.Abs(_music.time - expected);
             if (diff > ResyncThreshold && diff < _loop.length - ResyncThreshold)
                 _music.time = expected;
         }
 
-        public void StopMusic() => _music.Stop();
-        public void PauseMusic() => _music.Pause();
+        public void StopMusic() { _active = false; _music.Stop(); }
+        public void PauseMusic() { _active = false; _music.Pause(); }
+
+        // Bài thật không lặp: chưa tới đầu bài thì im, hết bài thì dừng.
+        void SyncSong(float simTime, bool force)
+        {
+            float pos = simTime + _songOffset + GameSettings.AudioOffsetMs / 1000f;
+            if (pos < 0f || pos >= _loop.length - 0.02f)
+            {
+                if (_music.isPlaying) _music.Stop();
+                return;
+            }
+            if (!_music.isPlaying)
+            {
+                _music.time = pos;
+                _music.Play();
+            }
+            else if (force || Mathf.Abs(_music.time - pos) > ResyncThreshold)
+                _music.time = pos;
+        }
 
         float Wrap(float t) => _loop == null ? 0f : Mathf.Repeat(Mathf.Max(0f, t), _loop.length - 0.001f);
 

@@ -25,6 +25,7 @@ namespace DashClone.Game
         [SerializeField] float viewWidth = 20f;
 
         /// <summary>Editor gắn hàm mở cửa sổ Level Editor vào đây (runtime không tham chiếu được UnityEditor).</summary>
+        public const string MusicFolder = "Music/";
         public static Action OpenLevelEditorHook;
         public static GameApp Instance { get; private set; }
         /// <summary>Tắt để test không tạo EventSystem (module UI xung đột với InputTestFixture).</summary>
@@ -178,6 +179,13 @@ namespace DashClone.Game
             _ui.QuitClicked += Quit;
             _ui.BackClicked += () => { _audio.Click(); ShowMenu(); };
             _ui.LevelChosen += (i, practice) => StartLevel(i, practice);
+            _ui.BundledLevelCopyClicked += CopyBundledLevel;
+            _ui.MyLevelsClicked += () => { _audio.Click(); ShowMyLevels(); };
+            _ui.NewUserLevelClicked += () => { _audio.Click(); OpenInGameEditor(UserStore.Create(UserLevelAuthor).Id); };
+            _ui.UserLevelPlayClicked += id => { _audio.Click(); StartUserLevel(id, false); };
+            _ui.UserLevelEditClicked += id => { _audio.Click(); OpenInGameEditor(id); };
+            _ui.UserLevelDuplicateClicked += id => UserLevelAction(() => { UserStore.Duplicate(id, UserLevelAuthor); _ui.Toast("Đã nhân bản level"); });
+            _ui.UserLevelDeleteClicked += id => UserLevelAction(() => { UserStore.Delete(id); _ui.Toast("Đã xóa level"); });
             _ui.PauseClicked += Pause;
             _ui.ResumeClicked += Resume;
             _ui.RestartClicked += () => { _audio.Click(); _attempt = 0; _checkpoints.Clear(); Restart(); };
@@ -226,6 +234,76 @@ namespace DashClone.Game
             _ui.Show(UIScreen.LevelSelect);
         }
 
+        const string UserLevelAuthor = "Người chơi";
+        UserLevelStore _store;
+        string _userLevelId;
+
+        /// <summary>Kho level người dùng, tạo khi cần dùng đầu tiên. Test có thể gán thư mục tạm trước.</summary>
+        public UserLevelStore UserStore => _store ??= new UserLevelStore(Path.Combine(Application.persistentDataPath, "UserLevels"));
+
+        public void UseUserStore(UserLevelStore store) => _store = store;
+
+        void ShowMyLevels()
+        {
+            try
+            {
+                _ui.SetUserLevels(UserStore.List());
+                _ui.Show(UIScreen.MyLevels);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogError("Không đọc được thư mục level của tôi: " + e.Message);
+                _ui.Toast("Không đọc được thư mục level của tôi");
+            }
+        }
+
+        void UserLevelAction(Action action)
+        {
+            _audio.Click();
+            try { action(); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException)
+            {
+                Debug.LogError("Thao tác level thất bại: " + e.Message);
+                _ui.Toast("Thao tác thất bại: " + e.Message);
+            }
+            ShowMyLevels();
+        }
+
+        void CopyBundledLevel(int index)
+        {
+            if (index < 0 || index >= _levels.Count) return;
+            var copy = _levels[index].Clone();
+            copy.Id = "";
+            copy.CreatedUtc = 0;
+            copy.Author = UserLevelAuthor;
+            copy.Name += " (bản sao)";
+            UserLevelAction(() => { UserStore.Save(copy); _ui.Toast("Đã sao chép vào Level của tôi"); });
+        }
+
+        void OpenInGameEditor(string id)
+        {
+            _ui.Toast("Trình sửa level trong game chưa có (milestone E3)");
+            ShowMyLevels();
+        }
+
+        /// <summary>Chơi một level người dùng theo Id; level lỗi chỉ hiện thông báo, không văng.</summary>
+        public void StartUserLevel(string id, bool practice)
+        {
+            LevelData level;
+            try { level = UserStore.Load(id); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException || e is ArgumentException)
+            {
+                Debug.LogError("Không nạp được level: " + e.Message);
+                _ui.Toast("Không nạp được level: " + e.Message);
+                return;
+            }
+            _levelIndex = -1;
+            _customLevel = null;
+            _userLevelId = id;
+            _startX = 0f;
+            BeginSession(level, practice, null);
+        }
+
         void ApplyMenuLook()
         {
             _cam.ViewWidth = viewWidth;
@@ -243,6 +321,7 @@ namespace DashClone.Game
             if (index < 0 || index >= _levels.Count) return;
             _levelIndex = index;
             _customLevel = null;
+            _userLevelId = null;
             _startX = 0f;
             BeginSession(_levels[index], practice, autoplay);
         }
@@ -252,6 +331,7 @@ namespace DashClone.Game
         {
             _levelIndex = -1;
             _customLevel = level;
+            _userLevelId = null;
             _startX = Mathf.Max(0f, startX);
             BeginSession(level, practice, null);
         }
@@ -272,7 +352,14 @@ namespace DashClone.Game
             var bg = Palette.Hex(level.BackgroundColor);
             _cam.Camera.backgroundColor = Color.Lerp(bg, Color.black, 0.1f);
             _world.SetColors(bg, Palette.Hex(level.GroundColor));
-            _audio.PrepareMusic(level.Bpm, level.Name);
+            AudioClip song = null;
+            if (!string.IsNullOrEmpty(level.Song))
+            {
+                song = Resources.Load<AudioClip>(MusicFolder + level.Song);
+                if (song == null)
+                    Debug.LogWarning($"Không tìm thấy nhạc '{level.Song}' trong Resources/{MusicFolder}, dùng nhạc tự sinh.");
+            }
+            _audio.PrepareMusic(level.Bpm, level.Name, song, level.SongOffset);
             _ui.SetPracticeLabel(_practice);
             Restart();
         }
@@ -394,9 +481,16 @@ namespace DashClone.Game
 
         void ReportProgress()
         {
-            if (_sim == null || _levelIndex < 0 || _autoplay != null) return;
+            if (_sim == null || _autoplay != null) return;
             int pct = Mathf.FloorToInt(_sim.Progress * 100f);
-            GameSettings.ReportPercent(_levelIds[_levelIndex], _practice, pct);
+            if (_levelIndex >= 0)
+                GameSettings.ReportPercent(_levelIds[_levelIndex], _practice, pct);
+            else if (_userLevelId != null && !_practice)
+            {
+                try { UserStore.SetBestPercent(_userLevelId, pct); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                { Debug.LogWarning("Không lưu được điểm: " + e.Message); }
+            }
         }
 
         // ------------------------------------------------------------------ Vòng lặp
@@ -431,7 +525,7 @@ namespace DashClone.Game
 
             if (_sim == null)
             {
-                if (_ui.Current == UIScreen.Settings || _ui.Current == UIScreen.LevelSelect || _ui.Current == UIScreen.Menu)
+                if (_ui.Current == UIScreen.Settings || _ui.Current == UIScreen.LevelSelect || _ui.Current == UIScreen.MyLevels || _ui.Current == UIScreen.Menu)
                 {
                     if (InputReader.PausePressed() && _ui.Current != UIScreen.Menu) ShowMenu();
                 }
