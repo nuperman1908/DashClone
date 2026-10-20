@@ -45,6 +45,11 @@ namespace DashClone.Game
         public event Action<string> UserLevelEditClicked;
         public event Action<string> UserLevelDuplicateClicked;
         public event Action<string> UserLevelDeleteClicked;
+        public event Action<string> UserLevelPracticeClicked;
+        public event Action<string> UserLevelExportClicked;
+        public event Action ImportClicked;
+        /// <summary>Chơi thử từ editor: quay về editor (FDD 5.4).</summary>
+        public event Action EditorReturnClicked;
         public event Action PauseClicked;
         public event Action ResumeClicked;
         public event Action RestartClicked;
@@ -71,6 +76,12 @@ namespace DashClone.Game
         Text _toast;
         float _toastTime;
         Button _editorButton;
+        Button _hudEditorButton, _pauseExitButton, _resultExitButton;
+        RectTransform _dialog, _dialogButtons;
+        Text _dialogText;
+        bool _playtest;
+
+        public bool DialogOpen => _dialog != null && _dialog.gameObject.activeSelf;
 
         public UIScreen Current { get; private set; }
 
@@ -96,8 +107,60 @@ namespace DashClone.Game
             BuildHud();
             BuildPause();
             BuildResults();
+            BuildDialog();
             BuildToast();
             Show(UIScreen.None);
+        }
+
+        void BuildDialog()
+        {
+            var dim = _f.Panel("Dialog", _root, new Color(0f, 0f, 0f, 0.65f));
+            UIFactory.Stretch(dim.rectTransform);
+            var box = _f.Panel("Box", dim.transform, new Color(0.06f, 0.08f, 0.14f, 0.98f));
+            UIFactory.Place(box.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100f, 560f));
+            _dialogText = _f.Label(box.transform, "", 30, TextAnchor.UpperLeft);
+            var tr = _dialogText.rectTransform;
+            tr.anchorMin = new Vector2(0f, 0.25f);
+            tr.anchorMax = new Vector2(1f, 1f);
+            tr.offsetMin = new Vector2(36f, 0f);
+            tr.offsetMax = new Vector2(-36f, -30f);
+            _dialogButtons = UIFactory.Rect("Buttons", box.transform);
+            _dialogButtons.anchorMin = new Vector2(0f, 0f);
+            _dialogButtons.anchorMax = new Vector2(1f, 0.22f);
+            _dialogButtons.offsetMin = new Vector2(36f, 28f);
+            _dialogButtons.offsetMax = new Vector2(-36f, 0f);
+            var h = _dialogButtons.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 20f;
+            h.childControlWidth = h.childControlHeight = true;
+            h.childForceExpandWidth = h.childForceExpandHeight = true;
+            _dialog = (RectTransform)dim.transform;
+            _dialog.gameObject.SetActive(false);
+        }
+
+        /// <summary>Hộp thoại chọn (xuất/nhập zip, mẫu level...). Nút có hành động null chỉ đóng hộp thoại.</summary>
+        public void ShowChoice(string message, params (string label, Action action)[] buttons)
+        {
+            _dialogText.text = message;
+            for (int i = _dialogButtons.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_dialogButtons.GetChild(i).gameObject);
+            foreach (var (label, action) in buttons)
+            {
+                var a = action;
+                _f.Button(_dialogButtons, label, () => { HideDialog(); a?.Invoke(); }, 28);
+            }
+            _dialog.gameObject.SetActive(true);
+            _dialog.SetAsLastSibling();
+            _toast.transform.SetAsLastSibling();
+        }
+
+        public void HideDialog() => _dialog.gameObject.SetActive(false);
+
+        /// <summary>Chơi thử từ editor: HUD có nút "Về editor", nút thoát của tạm dừng và kết quả đổi thành về editor.</summary>
+        public void SetPlaytestMode(bool on)
+        {
+            _playtest = on;
+            _hudEditorButton.gameObject.SetActive(on);
+            UIFactory.SetButtonLabel(_pauseExitButton, on ? "Về editor" : "Thoát");
+            UIFactory.SetButtonLabel(_resultExitButton, on ? "Về editor" : "Menu");
         }
 
         RectTransform NewScreen(UIScreen s, bool dim)
@@ -141,8 +204,9 @@ namespace DashClone.Game
             Title(col, "platformer nhịp điệu một nút", 30).color = new Color(1, 1, 1, 0.7f);
             _f.Button(col, "Chơi", () => PlayClicked?.Invoke());
             _f.Button(col, "Level của tôi", () => MyLevelsClicked?.Invoke());
-            _editorButton = _f.Button(col, editorAvailable ? "Level Editor" : "Level Editor (chỉ trong Unity Editor)", () => EditorClicked?.Invoke());
-            _editorButton.interactable = editorAvailable;
+            // FDD 9.1: nút Level Editor mở màn Level của tôi (editor chạy trong game, không cần Unity Editor).
+            _editorButton = _f.Button(col, "Level Editor", () => EditorClicked?.Invoke());
+            _ = editorAvailable;
             _f.Button(col, "Cài đặt", () => SettingsClicked?.Invoke());
             _f.Button(col, "Thoát", () => QuitClicked?.Invoke());
             var hint = _f.Label(s, "Space / W / ↑ / chuột trái / chạm: nhảy   ·   Esc: tạm dừng   ·   Practice: Z đặt, X xóa checkpoint", 24, TextAnchor.LowerCenter, new Color(1, 1, 1, 0.55f));
@@ -195,7 +259,14 @@ namespace DashClone.Game
             var s = NewScreen(UIScreen.MyLevels, true);
             var col = CenterColumn(s, 1100f);
             Title(col, "Level của tôi", 64);
-            _f.Button(col, "+ Level mới", () => NewUserLevelClicked?.Invoke(), 34);
+            var top = UIFactory.Rect("Top", col);
+            top.gameObject.AddComponent<LayoutElement>().preferredHeight = 84f;
+            var th = top.gameObject.AddComponent<HorizontalLayoutGroup>();
+            th.spacing = 20f;
+            th.childControlWidth = th.childControlHeight = true;
+            th.childForceExpandWidth = th.childForceExpandHeight = true;
+            _f.Button(top, "+ Level mới", () => NewUserLevelClicked?.Invoke(), 34);
+            _f.Button(top, "Nhập zip…", () => ImportClicked?.Invoke(), 34);
             _myLevelList = _f.ScrollList(col, 560f, 14f);
             _f.Button(col, "Quay lại", () => BackClicked?.Invoke());
         }
@@ -215,16 +286,20 @@ namespace DashClone.Game
                 string id = e.Id;
                 var row = _f.Panel("Level " + e.Name, _myLevelList, UIFactory.ButtonColor);
                 row.gameObject.AddComponent<LayoutElement>().preferredHeight = 120f;
-                var name = _f.Label(row.transform, e.Name, 38, TextAnchor.MiddleLeft);
+                var name = _f.Label(row.transform, e.Name, 34, TextAnchor.MiddleLeft);
                 name.rectTransform.anchorMin = new Vector2(0f, 0.45f);
-                name.rectTransform.anchorMax = new Vector2(0.48f, 1f);
-                name.rectTransform.offsetMin = new Vector2(24f, 0f);
+                name.rectTransform.anchorMax = new Vector2(0.36f, 1f);
+                name.rectTransform.offsetMin = new Vector2(20f, 0f);
                 name.rectTransform.offsetMax = Vector2.zero;
-                string status = e.Verified ? "Đã xác minh" : "Chưa xác minh";
-                var info = _f.Label(row.transform, $"{status}   ·   {e.ObjectCount} object   ·   Tốt nhất: {e.BestPercent}%", 24, TextAnchor.MiddleLeft, new Color(1, 1, 1, e.Verified ? 0.85f : 0.55f));
+                name.resizeTextForBestFit = true;
+                name.resizeTextMinSize = 20;
+                name.resizeTextMaxSize = 34;
+                string status = (e.Verified ? "Đã xác minh" : "Chưa xác minh") + (e.Imported ? " · nhập từ ngoài" : "");
+                var info = _f.Label(row.transform, $"{status} · {e.ObjectCount} object · {e.BestPercent}%", 20, TextAnchor.MiddleLeft,
+                    e.Verified ? UIFactory.Accent : new Color(1, 1, 1, 0.55f));
                 info.rectTransform.anchorMin = new Vector2(0f, 0f);
-                info.rectTransform.anchorMax = new Vector2(0.48f, 0.45f);
-                info.rectTransform.offsetMin = new Vector2(24f, 0f);
+                info.rectTransform.anchorMax = new Vector2(0.36f, 0.45f);
+                info.rectTransform.offsetMin = new Vector2(20f, 0f);
                 info.rectTransform.offsetMax = Vector2.zero;
 
                 Button del = null;
@@ -239,13 +314,18 @@ namespace DashClone.Game
                     }
                     UserLevelDeleteClicked?.Invoke(id);
                 }, 26);
-                UIFactory.Place((RectTransform)del.transform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(120f, 84f));
-                var dup = _f.Button(row.transform, "Nhân bản", () => UserLevelDuplicateClicked?.Invoke(id), 26);
-                UIFactory.Place((RectTransform)dup.transform, new Vector2(1f, 0.5f), new Vector2(-150f, 0f), new Vector2(150f, 84f));
-                var edit = _f.Button(row.transform, "Sửa", () => UserLevelEditClicked?.Invoke(id), 26);
-                UIFactory.Place((RectTransform)edit.transform, new Vector2(1f, 0.5f), new Vector2(-310f, 0f), new Vector2(110f, 84f));
-                var play = _f.Button(row.transform, "Chơi", () => UserLevelPlayClicked?.Invoke(id), 26);
-                UIFactory.Place((RectTransform)play.transform, new Vector2(1f, 0.5f), new Vector2(-430f, 0f), new Vector2(110f, 84f));
+                float x = -12f;
+                void Place(Button b, float w)
+                {
+                    UIFactory.Place((RectTransform)b.transform, new Vector2(1f, 0.5f), new Vector2(x, 0f), new Vector2(w, 84f));
+                    x -= w + 8f;
+                }
+                Place(del, 90f);
+                Place(_f.Button(row.transform, "Nhân bản", () => UserLevelDuplicateClicked?.Invoke(id), 22), 118f);
+                Place(_f.Button(row.transform, "Xuất", () => UserLevelExportClicked?.Invoke(id), 22), 86f);
+                Place(_f.Button(row.transform, "Sửa", () => UserLevelEditClicked?.Invoke(id), 22), 82f);
+                Place(_f.Button(row.transform, "Practice", () => UserLevelPracticeClicked?.Invoke(id), 22), 110f);
+                Place(_f.Button(row.transform, "Chơi", () => UserLevelPlayClicked?.Invoke(id), 22), 86f);
             }
         }
 
@@ -304,6 +384,9 @@ namespace DashClone.Game
 
             var pause = _f.Button(s, "II", () => PauseClicked?.Invoke(), 36);
             UIFactory.Place((RectTransform)pause.transform, new Vector2(1f, 1f), new Vector2(-24f, -16f), new Vector2(90f, 76f));
+            _hudEditorButton = _f.Button(s, "Về editor (Esc)", () => EditorReturnClicked?.Invoke(), 24);
+            UIFactory.Place((RectTransform)_hudEditorButton.transform, new Vector2(1f, 1f), new Vector2(-130f, -16f), new Vector2(220f, 76f));
+            _hudEditorButton.gameObject.SetActive(false);
 
             _practiceButtons = UIFactory.Rect("PracticeButtons", s);
             UIFactory.Place(_practiceButtons, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(620f, 84f));
@@ -324,7 +407,7 @@ namespace DashClone.Game
             _f.Button(col, "Tiếp tục", () => ResumeClicked?.Invoke());
             _f.Button(col, "Chơi lại", () => RestartClicked?.Invoke());
             _practiceToggle = _f.Button(col, "Practice: Tắt", () => PracticeToggleClicked?.Invoke());
-            _f.Button(col, "Thoát", () => ExitClicked?.Invoke());
+            _pauseExitButton = _f.Button(col, "Thoát", () => ExitClicked?.Invoke());
         }
 
         void BuildResults()
@@ -336,7 +419,7 @@ namespace DashClone.Game
             _resultBody = _f.Label(col, "", 40);
             _resultBody.gameObject.AddComponent<LayoutElement>().preferredHeight = 200f;
             _f.Button(col, "Chơi lại", () => RestartClicked?.Invoke());
-            _f.Button(col, "Menu", () => ExitClicked?.Invoke());
+            _resultExitButton = _f.Button(col, "Menu", () => ExitClicked?.Invoke());
         }
 
         void BuildToast()

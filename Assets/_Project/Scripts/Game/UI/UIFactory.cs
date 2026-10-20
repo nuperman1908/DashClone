@@ -95,6 +95,88 @@ namespace DashClone.Game
 
         public static void SetButtonLabel(Button b, string label) => b.GetComponentInChildren<Text>().text = label;
 
+        public static readonly Color FieldColor = new Color(1f, 1f, 1f, 0.1f);
+
+        /// <summary>Ô nhập một dòng. <paramref name="onEnd"/> chạy khi rời ô hoặc bấm Enter.</summary>
+        public InputField Input(Transform parent, string value, UnityAction<string> onEnd, InputField.ContentType type = InputField.ContentType.Standard,
+            int fontSize = 24, float height = 56f, string placeholder = "")
+        {
+            var bg = Panel("Input", parent, FieldColor);
+            var le = bg.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.minHeight = height;
+            var text = Label(bg.transform, "", fontSize, TextAnchor.MiddleLeft);
+            text.supportRichText = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Stretch(text.rectTransform, 10f);
+            var ph = Label(bg.transform, placeholder, fontSize, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.35f));
+            Stretch(ph.rectTransform, 10f);
+            var f = bg.gameObject.AddComponent<InputField>();
+            f.textComponent = text;
+            f.placeholder = ph;
+            f.targetGraphic = bg;
+            f.contentType = type;
+            f.lineType = InputField.LineType.SingleLine;
+            f.text = value ?? "";
+            if (onEnd != null) f.onEndEdit.AddListener(onEnd);
+            return f;
+        }
+
+        /// <summary>Vùng cuộn dọc lấp đầy <paramref name="parent"/>; trả về content (cột) để thêm phần tử.</summary>
+        public RectTransform ScrollArea(Transform parent, float spacing, int padding = 0)
+        {
+            var view = Rect("Scroll", parent);
+            Stretch(view);
+            var hit = view.gameObject.AddComponent<Image>();
+            hit.sprite = Sprite;
+            hit.color = new Color(0f, 0f, 0f, 0.002f);
+            view.gameObject.AddComponent<RectMask2D>();
+
+            var content = Rect("Content", view);
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.offsetMin = content.offsetMax = Vector2.zero;
+            Column(content, spacing, padding);
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var scroll = view.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content;
+            scroll.viewport = view;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40f;
+            return content;
+        }
+
+        /// <summary>Hàng ngang tự xếp phần tử con, cao cố định.</summary>
+        public RectTransform Row(Transform parent, float height, float spacing = 8f, bool expand = true)
+        {
+            var row = Rect("Row", parent);
+            var le = row.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.minHeight = height;
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = spacing;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = expand;
+            h.childForceExpandHeight = true;
+            return row;
+        }
+
+        /// <summary>Đặt độ rộng ưu tiên (và tối thiểu) cho phần tử trong layout.</summary>
+        public static T Width<T>(T c, float width, float flexible = 0f) where T : Component
+        {
+            var le = c.GetComponent<LayoutElement>() ?? c.gameObject.AddComponent<LayoutElement>();
+            le.preferredWidth = width;
+            le.minWidth = width;
+            le.flexibleWidth = flexible;
+            return c;
+        }
+
         /// <summary>Danh sách cuộn dọc cao cố định; trả về content để thêm hàng vào.</summary>
         public RectTransform ScrollList(Transform parent, float height, float spacing)
         {

@@ -11,6 +11,11 @@ namespace DashClone.Core
     /// </summary>
     public static class MiniJson
     {
+        /// <summary>Độ sâu lồng tối đa (chống file độc làm tràn stack, FDD 8).</summary>
+        public const int MaxDepth = 64;
+        /// <summary>Độ dài tối đa một chuỗi (ký tự).</summary>
+        public const int MaxStringLength = 64 * 1024;
+
         public static object Parse(string json)
         {
             if (json == null)
@@ -51,14 +56,20 @@ namespace DashClone.Core
                 }
             }
 
+            int _depth;
+
             public object ParseValue()
             {
                 if (AtEnd) throw Error("Hết dữ liệu");
                 char c = _s[_i];
                 switch (c)
                 {
-                    case '{': return ParseObject();
-                    case '[': return ParseArray();
+                    case '{':
+                    case '[':
+                        if (++_depth > MaxDepth) throw Error($"Lồng quá sâu (tối đa {MaxDepth})");
+                        object nested = c == '{' ? (object)ParseObject() : ParseArray();
+                        _depth--;
+                        return nested;
                     case '"': return ParseString();
                     case 't': Expect("true"); return true;
                     case 'f': Expect("false"); return false;
@@ -125,6 +136,7 @@ namespace DashClone.Core
                 while (true)
                 {
                     if (AtEnd) throw Error("Chuỗi chưa đóng");
+                    if (sb.Length > MaxStringLength) throw Error($"Chuỗi dài quá {MaxStringLength} ký tự");
                     char c = _s[_i++];
                     if (c == '"') return sb.ToString();
                     if (c != '\\') { sb.Append(c); continue; }
@@ -155,8 +167,10 @@ namespace DashClone.Core
                 int start = _i;
                 while (_i < _s.Length && "+-0123456789.eE".IndexOf(_s[_i]) >= 0) _i++;
                 string num = _s.Substring(start, _i - start);
-                if (!double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
-                    throw Error($"Số không hợp lệ '{num}'");
+                if (num.Length > 64 || !double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                    throw Error($"Số không hợp lệ '{(num.Length > 64 ? num.Substring(0, 64) + "…" : num)}'");
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                    throw Error($"Số vượt giới hạn '{num}'");
                 return v;
             }
         }

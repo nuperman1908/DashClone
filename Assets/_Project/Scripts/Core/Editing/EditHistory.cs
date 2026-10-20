@@ -7,10 +7,24 @@ namespace DashClone.Core
     {
         public const int MaxCommands = 200;
         public const int MaxBytes = 20 * 1024 * 1024;
+        /// <summary>Khoảng cho phép của <see cref="Limit"/> (cài đặt editor, F26).</summary>
+        public const int MinLimit = 50, MaxLimit = 1000;
 
         readonly List<EditCommand> _undo = new List<EditCommand>();
         readonly List<EditCommand> _redo = new List<EditCommand>();
         int _bytes;
+        int _limit = MaxCommands;
+
+        /// <summary>Số lệnh tối đa giữ lại (mặc định 200); trần bộ nhớ 20 MB vẫn áp dụng.</summary>
+        public int Limit
+        {
+            get => _limit;
+            set
+            {
+                _limit = value < MinLimit ? MinLimit : value > MaxLimit ? MaxLimit : value;
+                Trim();
+            }
+        }
 
         public bool CanUndo => _undo.Count > 0;
         public bool CanRedo => _redo.Count > 0;
@@ -32,7 +46,12 @@ namespace DashClone.Core
             _undo.Add(c);
             _bytes += c.ApproxBytes;
             _redo.Clear();
-            while (_undo.Count > 1 && (_undo.Count > MaxCommands || _bytes > MaxBytes))
+            Trim();
+        }
+
+        void Trim()
+        {
+            while (_undo.Count > 1 && (_undo.Count > _limit || _bytes > MaxBytes))
             {
                 _bytes -= _undo[0].ApproxBytes;
                 _undo.RemoveAt(0);

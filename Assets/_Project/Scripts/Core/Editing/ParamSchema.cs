@@ -73,6 +73,20 @@ namespace DashClone.Core
             return list;
         }
 
+        /// <summary>Định nghĩa tham số <paramref name="key"/> của loại <paramref name="t"/>, hoặc null.</summary>
+        public static ParamDef Find(ObjectType t, string key)
+        {
+            foreach (var p in For(t)) if (p.Key == key) return p;
+            return null;
+        }
+
+        /// <summary>Loại có cho đổi scale không (14.1): mọi thứ có hình, trừ cột kết thúc và trigger.</summary>
+        public static bool SupportsScale(ObjectType t)
+        {
+            var c = ObjectRegistry.CategoryOf(t);
+            return t != ObjectType.None && c != ObjectCategory.Finish && c != ObjectCategory.Script;
+        }
+
         public static Dictionary<string, object> Defaults(ObjectType t)
         {
             Dictionary<string, object> d = null;

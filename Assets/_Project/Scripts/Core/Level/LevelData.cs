@@ -15,6 +15,8 @@ namespace DashClone.Core
         public bool FlipY;
         public float Scale = 1f;
         public int[] GroupIds = Array.Empty<int>();
+        /// <summary>Lớp chỉnh sửa (FDD F25). Chỉ editor dùng, không ảnh hưởng mô phỏng, loại khỏi băm xác minh.</summary>
+        public int Layer;
         /// <summary>Tham số riêng. Giá trị là double, bool hoặc string như trong JSON.</summary>
         public Dictionary<string, object> Params;
 
@@ -64,7 +66,7 @@ namespace DashClone.Core
 
         public void CopyFrom(LevelObject s)
         {
-            Type = s.Type; X = s.X; Y = s.Y; Rot = s.Rot; FlipX = s.FlipX; FlipY = s.FlipY; Scale = s.Scale;
+            Type = s.Type; X = s.X; Y = s.Y; Rot = s.Rot; FlipX = s.FlipX; FlipY = s.FlipY; Scale = s.Scale; Layer = s.Layer;
             GroupIds = (int[])s.GroupIds.Clone();
             Params = s.Params == null ? null : new Dictionary<string, object>(s.Params);
         }
@@ -95,24 +97,92 @@ namespace DashClone.Core
         public bool StartGravityFlipped;
         /// <summary>Nhịp nhạc (BPM) cho nhạc tự sinh, chỉ là đầu ra.</summary>
         public float Bpm = 128f;
+        /// <summary>Nhạc người chơi (<see cref="Song"/> = <see cref="UserSong"/>): SHA-256 (hex) và tên file gốc.</summary>
+        public string MusicHash = "";
+        public string MusicName = "";
+        /// <summary>Id gốc khi nhập từ gói zip (FDD 9.2), để phát hiện nhập trùng. Rỗng = chính là <see cref="Id"/>.</summary>
+        public string OriginId = "";
+        /// <summary>Dữ liệu chỉ editor dùng (điểm xuất phát, vạch nhịp, vị trí camera); không ảnh hưởng mô phỏng.</summary>
+        public EditorMeta Editor = new EditorMeta();
         public List<LevelObject> Objects = new List<LevelObject>();
+
+        /// <summary>Giá trị <see cref="Song"/> cho nhạc người chơi chèn vào (FDD 9.3).</summary>
+        public const string UserSong = "user";
+
+        public bool HasUserSong => Song == UserSong;
 
         public LevelData Clone()
         {
             var l = (LevelData)MemberwiseClone();
+            l.Editor = Editor.Clone();
             l.Objects = new List<LevelObject>(Objects.Count);
             for (int i = 0; i < Objects.Count; i++)
                 l.Objects.Add(Objects[i].Clone());
             return l;
         }
 
-        /// <summary>Chép các trường chỉnh được, trừ danh sách object và định danh (Id, tác giả, thời gian) do kho lưu quản lý.</summary>
+        /// <summary>Chép các trường chỉnh được (kể cả tác giả), trừ danh sách object và định danh (Id, thời gian, Id gốc) do kho lưu quản lý.</summary>
         public void CopyMetaFrom(LevelData s)
         {
             Name = s.Name; Song = s.Song; SongOffset = s.SongOffset;
             BackgroundColor = s.BackgroundColor; GroundColor = s.GroundColor;
             StartSpeed = s.StartSpeed; StartForm = s.StartForm; StartMini = s.StartMini;
             StartGravityFlipped = s.StartGravityFlipped; Bpm = s.Bpm;
+            MusicHash = s.MusicHash; MusicName = s.MusicName; Author = s.Author;
+            Editor.CopyUndoableFrom(s.Editor);
+        }
+    }
+
+    /// <summary>
+    /// Khối "editor" trong JSON (FDD câu hỏi 9, 10): điểm xuất phát chơi thử, vạch hướng dẫn nhịp, vị trí camera đã lưu.
+    /// Không bake, không ảnh hưởng mô phỏng, loại khỏi băm xác minh.
+    /// </summary>
+    [Serializable]
+    public sealed class EditorMeta
+    {
+        public const int BookmarkCount = 10;
+        public const int MaxGuidelines = 5000;
+
+        public bool HasStartPos;
+        public float StartPosX;
+        /// <summary>Thời điểm (giây, tính từ đầu level) của các vạch hướng dẫn, tăng dần.</summary>
+        public List<float> Guidelines = new List<float>();
+        /// <summary>Vị trí camera đã lưu: mỗi ô 3 số (tâm x, tâm y, độ rộng); NaN = trống.</summary>
+        public float[] Bookmarks = NewBookmarks();
+
+        static float[] NewBookmarks()
+        {
+            var b = new float[BookmarkCount * 3];
+            for (int i = 0; i < b.Length; i++) b[i] = float.NaN;
+            return b;
+        }
+
+        public bool HasBookmark(int slot) => slot >= 0 && slot < BookmarkCount && !float.IsNaN(Bookmarks[slot * 3]);
+
+        public bool IsEmpty
+        {
+            get
+            {
+                if (HasStartPos || Guidelines.Count > 0) return false;
+                for (int i = 0; i < BookmarkCount; i++) if (HasBookmark(i)) return false;
+                return true;
+            }
+        }
+
+        public EditorMeta Clone()
+        {
+            var m = (EditorMeta)MemberwiseClone();
+            m.Guidelines = new List<float>(Guidelines);
+            m.Bookmarks = (float[])Bookmarks.Clone();
+            return m;
+        }
+
+        /// <summary>Chép phần đi qua hoàn tác (điểm xuất phát, vạch nhịp). Vị trí camera không thuộc lịch sử hoàn tác.</summary>
+        public void CopyUndoableFrom(EditorMeta s)
+        {
+            HasStartPos = s.HasStartPos;
+            StartPosX = s.StartPosX;
+            Guidelines = new List<float>(s.Guidelines);
         }
     }
 }

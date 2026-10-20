@@ -14,6 +14,10 @@ namespace DashClone.Core
         Undo, Redo, Delete, Copy, Cut, Paste, SelectAll,
         Rotate, FlipX, FlipY, Cancel,
         NextBrush, PrevBrush, CycleSnap,
+        // F19–F21 (E4)
+        Duplicate, Eyedropper, RotateCcw, Rotate45, Rotate45Ccw,
+        NudgeLeft, NudgeRight, NudgeUp, NudgeDown, CycleNudge,
+        SelectSameType, SelectLeft, SelectRight,
     }
 
     /// <summary>
@@ -36,6 +40,16 @@ namespace DashClone.Core
         public bool BrushFlipX, BrushFlipY;
         public float BrushScale = 1f;
         public float Snap = 1f;
+        /// <summary>Bước nhích của Bảng Chỉnh (F19), một trong <see cref="NudgeSteps"/>.</summary>
+        public float NudgeStep = 1f;
+        public static readonly float[] NudgeSteps = { 0.25f, 0.5f, 1f, 5f };
+        /// <summary>Bấm chuột trái kế tiếp lấy mẫu cọ từ object dưới con trỏ (nút Lấy mẫu, F20).</summary>
+        public bool PickArmed;
+        /// <summary>x của vạch hướng dẫn nhịp (tăng dần) và bật snap vào vạch (F24).</summary>
+        public float[] GuideXs = Array.Empty<float>();
+        public bool SnapToGuides;
+        /// <summary>Snap vào vạch khi con trỏ cách vạch không quá bấy nhiêu block.</summary>
+        public const float GuideSnapRadius = 0.5f;
 
         Gesture _gesture;
         EditorButton _button;
@@ -43,6 +57,7 @@ namespace DashClone.Core
         float _originX, _originY;
         float _lastX, _lastY;
         float _lastCellX = float.NaN, _lastCellY = float.NaN;
+        bool _cycleOnClick;
 
         /// <summary>Vị trí con trỏ (thế giới) và ô đã snap dưới nó.</summary>
         public float CursorX { get; private set; }
@@ -70,6 +85,12 @@ namespace DashClone.Core
             _lastX = x; _lastY = y;
             bool shift = (mods & EditorMods.Shift) != 0;
 
+            if (PickArmed && button == EditorButton.Left)
+            {
+                PickArmed = false;
+                PickBrush(x, y);
+                return;
+            }
             if (button == EditorButton.Right || Tool == EditorTool.Erase || (Tool == EditorTool.Place && shift))
             {
                 _gesture = Gesture.Erase;
@@ -88,7 +109,7 @@ namespace DashClone.Core
 
             // Công cụ Chọn.
             bool additive = shift || (mods & EditorMods.Ctrl) != 0;
-            var hit = EditorQueries.HitTest(Model.Level, x, y);
+            var hit = EditorQueries.HitTest(Model.Level, x, y, Model.IsEditable);
             if (hit == null)
             {
                 _gesture = Gesture.Box;
@@ -96,6 +117,8 @@ namespace DashClone.Core
                 _originX = x; _originY = y;
                 return;
             }
+            // Bấm (không kéo) lại vào object đang chọn duy nhất: lúc thả chọn object nằm dưới nó.
+            _cycleOnClick = !additive && Model.Selection.Count == 1 && ReferenceEquals(Model.Selection[0], hit);
             if (additive || !Contains(hit)) Model.SelectAt(x, y, additive);
             if (!Contains(hit)) return; // vừa bỏ chọn bằng Shift
             _gesture = Gesture.Move;
@@ -146,6 +169,9 @@ namespace DashClone.Core
                     break;
                 case Gesture.Move:
                     Model.EndDrag();
+                    if (_cycleOnClick && Math.Abs(x - _originX) < ClickSlop && Math.Abs(y - _originY) < ClickSlop)
+                        Model.SelectAt(x, y);
+                    _cycleOnClick = false;
                     break;
                 case Gesture.Box:
                     if (BoxMaxX - BoxMinX < ClickSlop && BoxMaxY - BoxMinY < ClickSlop)
@@ -184,7 +210,40 @@ namespace DashClone.Core
         void SnapBrush(float x, float y, out float sx, out float sy)
         {
             EditorQueries.Snap(x, y, Snap, out sx, out sy);
+            if (SnapToGuides && GuideXs.Length > 0)
+            {
+                float g = NearestGuide(x);
+                if (!float.IsNaN(g) && Math.Abs(g - x) <= GuideSnapRadius) sx = g;
+            }
             if (Brush == ObjectType.FinishLine) { sx = (float)Math.Round(x); sy = 0f; }
+        }
+
+        /// <summary>x của vạch nhịp gần nhất, hoặc NaN.</summary>
+        public float NearestGuide(float x)
+        {
+            var g = GuideXs;
+            if (g.Length == 0) return float.NaN;
+            int i = Array.BinarySearch(g, x);
+            if (i >= 0) return g[i];
+            i = ~i;
+            if (i == 0) return g[0];
+            if (i >= g.Length) return g[g.Length - 1];
+            return x - g[i - 1] <= g[i] - x ? g[i - 1] : g[i];
+        }
+
+        /// <summary>Lấy mẫu cọ (F20): loại, góc, lật, scale của object trên cùng tại điểm. Trả về false nếu không có gì.</summary>
+        public bool PickBrush(float x, float y)
+        {
+            var hit = EditorQueries.HitTest(Model.Level, x, y, Model.IsEditable);
+            if (hit == null) return false;
+            Brush = hit.Type;
+            BrushRot = hit.Rot;
+            BrushFlipX = hit.FlipX;
+            BrushFlipY = hit.FlipY;
+            BrushScale = hit.Scale;
+            Tool = EditorTool.Place;
+            Hover(x, y);
+            return true;
         }
 
         void PlaceAtGhost() => PlaceAt(GhostX, GhostY);
@@ -241,9 +300,33 @@ namespace DashClone.Core
                     Model.SelectAll();
                     Tool = EditorTool.Select;
                     return true;
-                case EditorKey.Rotate:
-                    if (hasSel && Tool == EditorTool.Select) Model.RotateSelection(90f);
-                    else BrushRot = (BrushRot + 90f) % 360f;
+                case EditorKey.Rotate: Rotate(90f); return true;
+                case EditorKey.RotateCcw: Rotate(-90f); return true;
+                case EditorKey.Rotate45: Rotate(45f); return true;
+                case EditorKey.Rotate45Ccw: Rotate(-45f); return true;
+                case EditorKey.Duplicate:
+                    if (!hasSel) return false;
+                    Model.Duplicate();
+                    Tool = EditorTool.Select;
+                    return true;
+                case EditorKey.Eyedropper:
+                    return PickBrush(CursorX, CursorY);
+                case EditorKey.NudgeLeft: return Nudge(-1, 0);
+                case EditorKey.NudgeRight: return Nudge(1, 0);
+                case EditorKey.NudgeUp: return Nudge(0, 1);
+                case EditorKey.NudgeDown: return Nudge(0, -1);
+                case EditorKey.CycleNudge:
+                    int n = Array.IndexOf(NudgeSteps, NudgeStep);
+                    NudgeStep = NudgeSteps[(n + 1) % NudgeSteps.Length];
+                    return true;
+                case EditorKey.SelectSameType:
+                    Model.SelectSameType(Brush);
+                    Tool = EditorTool.Select;
+                    return true;
+                case EditorKey.SelectLeft:
+                case EditorKey.SelectRight:
+                    Model.SelectSide(CursorX, key == EditorKey.SelectRight);
+                    Tool = EditorTool.Select;
                     return true;
                 case EditorKey.FlipX:
                     if (hasSel && Tool == EditorTool.Select) Model.FlipSelectionX();
@@ -255,6 +338,7 @@ namespace DashClone.Core
                     return true;
                 case EditorKey.Cancel:
                     if (CancelGesture()) return true;
+                    if (PickArmed) { PickArmed = false; return true; }
                     if (hasSel) { Model.SelectNone(); return true; }
                     return false;
                 case EditorKey.NextBrush:
@@ -268,6 +352,21 @@ namespace DashClone.Core
                     return true;
             }
             return false;
+        }
+
+        /// <summary>Có vùng chọn và đang ở công cụ Chọn thì xoay vùng chọn, không thì xoay cọ.</summary>
+        public void Rotate(float degrees)
+        {
+            if (Model.Selection.Count > 0 && Tool == EditorTool.Select) Model.RotateSelection(degrees);
+            else BrushRot = LevelEditModel.NormalizeAngle(BrushRot + degrees);
+        }
+
+        /// <summary>Nhích vùng chọn theo hướng (−1, 0, 1) nhân bước <see cref="NudgeStep"/>.</summary>
+        public bool Nudge(int dirX, int dirY)
+        {
+            if (Model.Selection.Count == 0) return false;
+            Model.Nudge(dirX * NudgeStep, dirY * NudgeStep);
+            return true;
         }
 
         /// <summary>Chọn cọ và chuyển sang công cụ Đặt.</summary>

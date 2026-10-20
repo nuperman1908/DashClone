@@ -46,7 +46,25 @@ namespace DashClone.Game
 
             float minX = cam.transform.position.x - cam.orthographicSize * cam.aspect - 2f;
             float maxX = cam.transform.position.x + cam.orthographicSize * cam.aspect + 2f;
-            var objs = _sim.Level.Objects;
+            DrawObjects(_sim.Level.Objects, minX, maxX);
+
+            for (int i = 0; i < _sim.PlayerCount; i++)
+            {
+                var p = _sim.Players[i];
+                float h = _sim.HalfSize(p);
+                DrawBox(Aabb.FromCenter(p.X, p.Y, h, h), Color.white);
+                float inner = p.Form == FormKind.Wave
+                    ? h * _sim.Config.wave.hitboxScale
+                    : h * _sim.Config.innerHitboxSize / _sim.Config.playerSize;
+                DrawBox(Aabb.FromCenter(p.X, p.Y, inner, inner), Color.cyan);
+            }
+            GL.End();
+            GL.PopMatrix();
+        }
+
+        /// <summary>Vẽ hitbox các object có x trong [minX, maxX]. Gọi trong GL.Begin(GL.LINES) (editor dùng lại, F11).</summary>
+        public static void DrawObjects(BakedObject[] objs, float minX, float maxX)
+        {
             for (int i = 0; i < objs.Length; i++)
             {
                 ref readonly var o = ref objs[i];
@@ -71,19 +89,6 @@ namespace DashClone.Game
                 };
                 DrawShape(o.Shape, c);
             }
-
-            for (int i = 0; i < _sim.PlayerCount; i++)
-            {
-                var p = _sim.Players[i];
-                float h = _sim.HalfSize(p);
-                DrawBox(Aabb.FromCenter(p.X, p.Y, h, h), Color.white);
-                float inner = p.Form == FormKind.Wave
-                    ? h * _sim.Config.wave.hitboxScale
-                    : h * _sim.Config.innerHitboxSize / _sim.Config.playerSize;
-                DrawBox(Aabb.FromCenter(p.X, p.Y, inner, inner), Color.cyan);
-            }
-            GL.End();
-            GL.PopMatrix();
         }
 
         static void DrawShape(in Shape s, Color c)

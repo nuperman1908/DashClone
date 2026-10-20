@@ -45,7 +45,12 @@ namespace DashClone.Core
                 StartMini = GetBool(root, "startMini", false),
                 StartGravityFlipped = GetBool(root, "startGravityFlipped", false),
                 Bpm = (float)GetNumber(root, "bpm", 128),
+                MusicHash = GetString(root, "musicHash", ""),
+                MusicName = GetString(root, "musicName", ""),
+                OriginId = GetString(root, "originId", ""),
             };
+            if (root.TryGetValue("editor", out var edRaw) && edRaw is Dictionary<string, object> ed)
+                ReadEditor(ed, level.Editor);
 
             if (root.TryGetValue("objects", out var objsRaw) && objsRaw is List<object> objs)
             {
@@ -71,7 +76,13 @@ namespace DashClone.Core
                 FlipX = GetBool(o, "flipX", false),
                 FlipY = GetBool(o, "flipY", false),
                 Scale = (float)GetNumber(o, "scale", 1),
+                Layer = (int)Clamp(GetNumber(o, "layer", 0), 0, MaxLayer),
             };
+            // Số quá lớn làm hỏng SAT, lưới không gian, camera (FDD 8). Ngoài vùng chơi thì validator báo lỗi.
+            obj.X = (float)Clamp(obj.X, -SaneCoord, SaneCoord);
+            obj.Y = (float)Clamp(obj.Y, -SaneCoord, SaneCoord);
+            obj.Rot = (float)(obj.Rot % 360.0);
+            obj.Scale = (float)Math.Min(obj.Scale, MaxScale);
             if (o.TryGetValue("groupIds", out var g) && g is List<object> gl)
             {
                 obj.GroupIds = new int[gl.Count];
@@ -81,6 +92,79 @@ namespace DashClone.Core
             if (o.TryGetValue("params", out var p) && p is Dictionary<string, object> pd && pd.Count > 0)
                 obj.Params = pd;
             return obj;
+        }
+
+        public const double SaneCoord = 100000;
+        public const float MaxScale = 16f;
+        public const int MaxLayer = 99;
+
+        static double Clamp(double v, double min, double max) => v < min ? min : v > max ? max : v;
+
+        static void ReadEditor(Dictionary<string, object> d, EditorMeta m)
+        {
+            if (d.TryGetValue("startPos", out var sp) && sp is double x)
+            {
+                m.HasStartPos = true;
+                m.StartPosX = (float)Clamp(x, 0, LevelData.MaxLength);
+            }
+            if (d.TryGetValue("guidelines", out var g) && g is List<object> gl)
+            {
+                foreach (var v in gl)
+                {
+                    if (m.Guidelines.Count >= EditorMeta.MaxGuidelines) break;
+                    if (v is double t && t >= 0) m.Guidelines.Add((float)t);
+                }
+                m.Guidelines.Sort();
+            }
+            if (d.TryGetValue("bookmarks", out var b) && b is List<object> bl)
+            {
+                foreach (var item in bl)
+                {
+                    if (!(item is List<object> e) || e.Count != 4) continue;
+                    if (!(e[0] is double slot && e[1] is double cx && e[2] is double cy && e[3] is double w)) continue;
+                    int s = (int)slot;
+                    if (s < 0 || s >= EditorMeta.BookmarkCount) continue;
+                    m.Bookmarks[s * 3] = (float)Clamp(cx, -SaneCoord, SaneCoord);
+                    m.Bookmarks[s * 3 + 1] = (float)Clamp(cy, -SaneCoord, SaneCoord);
+                    m.Bookmarks[s * 3 + 2] = (float)Clamp(w, 1, 1000);
+                }
+            }
+        }
+
+        static void WriteEditor(StringBuilder sb, EditorMeta m)
+        {
+            sb.Append("  \"editor\": {");
+            bool first = true;
+            void Key(string k)
+            {
+                if (!first) sb.Append(", ");
+                first = false;
+                MiniJson.WriteString(sb, k);
+                sb.Append(": ");
+            }
+            if (m.HasStartPos) { Key("startPos"); MiniJson.WriteNumber(sb, m.StartPosX); }
+            if (m.Guidelines.Count > 0) { Key("guidelines"); MiniJson.WriteValue(sb, m.Guidelines); }
+            bool anyMark = false;
+            for (int i = 0; i < EditorMeta.BookmarkCount; i++) anyMark |= m.HasBookmark(i);
+            if (anyMark)
+            {
+                Key("bookmarks");
+                sb.Append('[');
+                bool firstMark = true;
+                for (int i = 0; i < EditorMeta.BookmarkCount; i++)
+                {
+                    if (!m.HasBookmark(i)) continue;
+                    if (!firstMark) sb.Append(", ");
+                    firstMark = false;
+                    sb.Append('[').Append(i).Append(", ");
+                    MiniJson.WriteNumber(sb, m.Bookmarks[i * 3]); sb.Append(", ");
+                    MiniJson.WriteNumber(sb, m.Bookmarks[i * 3 + 1]); sb.Append(", ");
+                    MiniJson.WriteNumber(sb, m.Bookmarks[i * 3 + 2]);
+                    sb.Append(']');
+                }
+                sb.Append(']');
+            }
+            sb.Append("},\n");
         }
 
         static ObjectType ReadType(Dictionary<string, object> o, int index)
@@ -118,6 +202,10 @@ namespace DashClone.Core
             Field(sb, "startMini", level.StartMini);
             Field(sb, "startGravityFlipped", level.StartGravityFlipped);
             Field(sb, "bpm", level.Bpm);
+            if (!string.IsNullOrEmpty(level.MusicHash)) Field(sb, "musicHash", level.MusicHash);
+            if (!string.IsNullOrEmpty(level.MusicName)) Field(sb, "musicName", level.MusicName);
+            if (!string.IsNullOrEmpty(level.OriginId)) Field(sb, "originId", level.OriginId);
+            if (level.Editor != null && !level.Editor.IsEmpty) WriteEditor(sb, level.Editor);
             sb.Append("  \"objects\": [\n");
             for (int i = 0; i < level.Objects.Count; i++)
             {
@@ -143,6 +231,7 @@ namespace DashClone.Core
             if (o.Scale != 1f) { sb.Append(", \"scale\": "); MiniJson.WriteNumber(sb, o.Scale); }
             if (o.GroupIds != null && o.GroupIds.Length > 0) { sb.Append(", \"groupIds\": "); MiniJson.WriteValue(sb, o.GroupIds); }
             if (o.Params != null && o.Params.Count > 0) { sb.Append(", \"params\": "); MiniJson.WriteValue(sb, o.Params); }
+            if (o.Layer != 0) { sb.Append(", \"layer\": "); MiniJson.WriteNumber(sb, o.Layer); }
             sb.Append('}');
         }
 

@@ -1,7 +1,7 @@
 # Feature Design Document — Level Editor trong game
 
 > Tài liệu liên quan: [GDD.md](GDD.md) (mục 6 "Level Editor", mục 8 "Level"), [TECH_PLAN.md](TECH_PLAN.md) (mục 6, M8), [IMPLEMENTATION.md](IMPLEMENTATION.md) (mục 6: "chưa có editor trong game").
-> Trạng thái: **bản nháp để duyệt**. Chưa có dòng code nào của tính năng này.
+> Trạng thái: **đang làm**. E0–E3 đã commit (xem mục 11 và IMPLEMENTATION 8.5); từ E4 trở đi vẫn là thiết kế. Mục 14 đối chiếu với editor của Geometry Dash và là nguồn của F19–F27.
 > Quy ước nhãn **[V] / [D] / [T]** giữ nguyên như GDD mục 0. Mọi số **[T]** là giá trị khởi điểm, chỉnh khi playtest.
 
 ---
@@ -46,10 +46,10 @@ Những điều dưới đây quyết định thiết kế; đã kiểm tra tron
 | Undo hiện là chụp cả level thành JSON, tối đa 100 bản (`MaxUndo`) | Chấp nhận được với level nhỏ. Với level hàng chục nghìn object thì chậm và tốn RAM, nên đổi sang undo theo lệnh (mục 5.3) |
 | Nút trái chuột / chạm vừa là nút nhảy vừa là công cụ đặt object | Editor cần bộ định tuyến input riêng, không đi qua `InputReader` của chế độ chơi (mục 6.2) |
 | Level lưu trong `Assets/...` (chỉ có ở Editor), `LevelCatalog` chứa `TextAsset` | Level người chơi lưu ở `Application.persistentDataPath`, menu gộp hai nguồn (mục 5.1) |
-| Nhạc nạp bằng `Resources.Load<AudioClip>` theo `LevelData.Song`, rồi `PrepareMusic(bpm, name, song, songOffset)`; `SongOffset` đã có trong working tree (chưa commit). `Resources` chỉ có lúc build | Nhạc người chơi nằm ngoài `Resources`, nạp lúc chạy từ file (mục 9.3). `LevelData.Song` cần phân biệt "nhạc đi kèm game" và "nhạc người chơi". Âm thanh chạy theo đồng hồ vật lý nên **nhạc không ảnh hưởng mô phỏng và replay** |
+| Nhạc nạp bằng `Resources.Load<AudioClip>` theo `LevelData.Song`, rồi `PrepareMusic(bpm, name, song, songOffset)`; `SongOffset` đã có trong `LevelData`. `Resources` chỉ có lúc build | Nhạc người chơi nằm ngoài `Resources`, nạp lúc chạy từ file (mục 9.3). `LevelData.Song` cần phân biệt "nhạc đi kèm game" và "nhạc người chơi". Âm thanh chạy theo đồng hồ vật lý nên **nhạc không ảnh hưởng mô phỏng và replay** |
 | `LevelSolver` tìm kiếm theo chiều sâu, tối đa 1.000.000 nút, chạy đồng bộ | Không gọi thẳng trên main thread trong game. Chạy chia lát theo frame, có nút hủy (mục 7.2) |
 | `LevelValidator` đã báo: thiếu tên, object dưới sàn, trùng vị trí, xoay dốc sai, trigger trỏ group rỗng, thiếu hoặc thừa `FinishLine` | Dùng nguyên, bổ sung giới hạn dành cho level người dùng (mục 8) |
-| Lỗi mở: bấm chuột không làm cube nhảy ở một số trường hợp (ghi trong ghi chú dự án 2026-10-19) | Bộ định tuyến input của editor đi qua cùng đường raycast UI. **Phải chốt lỗi này trước khi làm M-E2** |
+| Lỗi mở: bấm chuột không làm cube nhảy ở một số trường hợp (ghi trong ghi chú dự án 2026-10-19) | Bộ định tuyến input của editor đi qua cùng đường raycast UI. E0–E3 đã làm xong phần lọc input (có test); còn chờ người dùng thử tay để chốt |
 
 ---
 
@@ -95,6 +95,15 @@ Menu → Level của tôi → [Mới | Mở | Sao chép | Xóa | Nhập zip | Xu
 | F16 | **Xuất** level ra một file zip (`level.json` + nhạc + manifest), **nhập** file zip đó lại; xử lý trùng, kiểm tra an toàn (mục 9.2) | Bắt buộc |
 | F17 | **Chèn nhạc tùy chọn** của người chơi: chọn file, kiểm tra, nghe thử, chỉnh BPM / lệch nhạc có dạng sóng, gỡ nhạc (mục 9.3) | Bắt buộc |
 | F18 | Mẫu level (template) khởi đầu: trống, dành cho ship, dành cho wave | Sau |
+| F19 | **Bảng Chỉnh** cho vùng chọn: nút nhích 0,25 / 0,5 / 1 / 5 block, xoay 90° / 45° / góc tự do, lật, scale (14.2) | Bắt buộc |
+| F20 | **Lấy mẫu cọ** từ object đang trỏ; chọn tất cả cùng loại; chọn tất cả bên trái / bên phải con trỏ; nhân đôi (Ctrl+D) | Nên có |
+| F21 | **Dán có ánh xạ Group ID**: dán cụm trigger + object đích thì nhóm được cấp ID trống nhỏ nhất, trigger trỏ đúng nhóm mới (14.3) | Bắt buộc |
+| F22 | **Vị trí camera đã lưu** (Ctrl+0–9 lưu, Alt+0–9 gọi), thanh trượt kéo nhanh dọc level, nút zoom | Nên có |
+| F23 | **Tùy chọn chơi thử**: phát nhạc, bất tử (không xác minh được), hiện điểm bấm, ẩn đường đi, ẩn lưới / UI; **điểm xuất phát** đặt trong level (14.4) | Nên có |
+| F24 | **Phát nhạc theo camera** và **vạch hướng dẫn nhịp** do người chơi gõ trong lúc nghe (14.5) | Nên có |
+| F25 | **Lớp chỉnh sửa** (editor layer): gán số lớp cho object, khóa / ẩn lớp, chọn trong một lớp (14.6) | Sau |
+| F26 | **Bảng phím** trong menu tạm dừng và **cài đặt editor**: lưới, lưới nằm trên, nền đen, giới hạn undo, thông tin object | Nên có |
+| F27 | **Công tắc Swipe** cho cảm ứng: bật thì kéo ngón là vẽ / chọn khung, tắt thì kéo là di chuyển camera (14.7) | Bắt buộc ở E8 |
 
 ### 4.2 Công cụ
 
@@ -110,6 +119,8 @@ Menu → Level của tôi → [Mới | Mở | Sao chép | Xóa | Nhập zip | Xu
 | **Undo / Redo** | Ctrl+Z / Ctrl+Shift+Z (hoặc Ctrl+Y) | Hai nút trên thanh công cụ |
 | **Chơi thử** | Enter (từ đầu), Shift+Enter (từ camera) | Hai nút |
 | **Sao chép / Dán / Xóa** | Ctrl+C / Ctrl+V / Delete | Nút trong menu ngữ cảnh |
+
+Phím tắt đã làm ở E3 (R xoay, F/G lật, Q/E đổi cọ, N đổi snap, 1/2/3 chọn công cụ, Home/End, Ctrl+Z/Y/C/X/V/A/S) **giữ nguyên**; các phím GD dùng khác với chúng không được chép lại (14.8). Phím mới cho F19–F26 nằm ở 14.8.
 
 Quy tắc đặt object giữ nguyên với `LevelEditorWindow` hiện tại để level cũ và mới tương thích:
 
@@ -247,7 +258,7 @@ Hiện `InputReader` gom Space, W, ↑, chuột trái và chạm thành **một*
 Nguồn tin cậy duy nhất là chính người tạo thắng level **ở chế độ thường (không Practice)**. Khi đó:
 
 1. Lấy chuỗi input của lượt thắng (là `Replay`, đã có sẵn do Core tất định).
-2. Lưu cạnh level: `{guid}.replay.json` và băm nội dung level: SHA-256 của `LevelSerializer.ToJson` đã bỏ các trường không ảnh hưởng mô phỏng (`Name`, `Author`, `Song`, `SongOffset`, `Bpm`, thời gian tạo/sửa). Nhờ vậy đổi tên, đổi nhạc hay chỉnh nhịp không làm mất huy hiệu. `levelSha256` trong gói zip (9.2) dùng cùng cách băm này.
+2. Lưu cạnh level: `{guid}.replay.json` và băm nội dung level: SHA-256 của `LevelSerializer.ToJson` đã bỏ các trường không ảnh hưởng mô phỏng (`Name`, `Author`, `Song`, `SongOffset`, `Bpm`, thời gian tạo/sửa, vạch hướng dẫn nhịp, lớp chỉnh sửa, điểm xuất phát; tức mọi thứ chỉ phục vụ editor). Nhờ vậy đổi tên, đổi nhạc hay chỉnh nhịp không làm mất huy hiệu. `levelSha256` trong gói zip (9.2) dùng cùng cách băm này.
 3. Khi nạp, nếu băm khớp thì chạy lại replay bằng Core (nhanh, không cần vẽ). Thắng thì hiện huy hiệu **Đã xác minh**. Khác băm (level đã sửa) thì bỏ huy hiệu cho tới khi thắng lại.
 
 Replay chỉ tin được nếu Core tất định. Điều này đã có test ở 30, 60, 144 FPS. Cần thêm test: level người dùng ngẫu nhiên (sinh bằng code) + replay của bộ giải thì chạy lại ra đúng kết quả.
@@ -454,18 +465,18 @@ PlayMode phải chạy frame bằng `GameApp.AdvanceFrame(dt)` (Unity không ti�
 
 | Mốc | Nội dung | Phụ thuộc | Ước lượng thô [T] |
 |---|---|---|---|
-| **E0** | Chốt lỗi click-không-nhảy; commit phần `SongOffset` đang treo; cập nhật `IMPLEMENTATION.md` cho level 4 | — | nhỏ |
-| **E1** | Tách `LevelEditModel`, `EditCommand`, `EditHistory`, `ParamSchema` vào Core; cửa sổ Unity Editor chuyển sang dùng chúng. Chưa có UI mới | E0 | vừa |
-| **E2** | `UserLevelStore` + màn **Level của tôi** + `LevelData` thêm Id / Author / thời gian + đường nâng version | E1 | vừa |
-| **E3** | `EditorController`, `EditorInput`, `EditorCamera`, `EditorCanvasView`: đặt, xóa, chọn, kéo, zoom bằng chuột + bàn phím | E1, E2 | lớn |
-| **E4** | Palette, inspector có kiểu, group, lớp phủ, thông tin level | E3 | lớn |
-| **E5** | Chơi thử (overload `StartLevel(LevelData)`), về editor, "Test từ đây", cờ điểm chết | E3 | vừa |
+| **E0** ✔ | Chốt lỗi click-không-nhảy (chờ thử tay); `SongOffset` đã commit; cập nhật `IMPLEMENTATION.md` cho level 4 | — | nhỏ |
+| **E1** ✔ | Tách `LevelEditModel`, `EditCommand`, `EditHistory`, `ParamSchema` vào Core; cửa sổ Unity Editor chuyển sang dùng chúng. Chưa có UI mới | E0 | vừa |
+| **E2** ✔ | `UserLevelStore` + màn **Level của tôi** + `LevelData` thêm Id / Author / thời gian + đường nâng version | E1 | vừa |
+| **E3** ✔ | `EditorController`, `EditorInput`, `EditorCamera`, `EditorCanvasView`: đặt, xóa, chọn, kéo, zoom bằng chuột + bàn phím | E1, E2 | lớn |
+| **E4** | Palette, inspector có kiểu, group, lớp phủ, thông tin level; **Bảng Chỉnh (F19)**, lấy mẫu cọ / chọn cùng loại / chọn trái-phải / nhân đôi (F20), dán ánh xạ Group ID (F21), vị trí camera đã lưu + thanh trượt + zoom (F22), bảng phím + cài đặt (F26) | E3 | lớn |
+| **E5** | Chơi thử (overload `StartLevel(LevelData)`), về editor, "Test từ đây", cờ điểm chết; **tùy chọn chơi thử + điểm xuất phát (F23)**, "Lưu và chơi" | E3 | vừa |
 | **E6** | Xác minh bằng replay, giới hạn và validator hai mức, autosave, ghi file an toàn | E2, E5 | vừa |
 | **E7** | Bộ giải chạy chia lát hoặc nền | E5 | vừa |
-| **E8** | Cảm ứng (hai ngón, ngăn kéo), bố cục dọc | E4 | vừa |
-| **E9** | Nhạc người chơi: `UserMusicLoader`, chèn / gỡ / nghe thử, kiểm tra magic bytes và giải mã, `Song = "user"` trong `GameApp`, `SongOffset` + BPM + Gõ nhịp | E2, E5 | vừa |
+| **E8** | Cảm ứng (hai ngón, ngăn kéo), bố cục dọc, **công tắc Swipe (F27)**, nút nhích thay cho phím mũi tên | E4 | vừa |
+| **E9** | Nhạc người chơi: `UserMusicLoader`, chèn / gỡ / nghe thử, kiểm tra magic bytes và giải mã, `Song = "user"` trong `GameApp`, `SongOffset` + BPM + Gõ nhịp; **phát nhạc theo camera + vạch hướng dẫn nhịp (F24)** | E2, E5 | vừa |
 | **E10** | Xuất / nhập zip: `LevelPackage` (Core, test bằng dotnet), `LevelPackageIO`, `FilePicker` dự phòng trong game, màn xem trước khi nhập, xử lý trùng | E6, E9 | vừa |
-| **E11** | Dạng sóng + vạch nhịp trên canvas; hộp thoại gốc của hệ điều hành cho `FilePicker`; template mở đầu (F18) | E9, E10 | nhỏ–vừa |
+| **E11** | Dạng sóng + vạch nhịp trên canvas; hộp thoại gốc của hệ điều hành cho `FilePicker`; template mở đầu (F18); lớp chỉnh sửa (F25) | E9, E10 | nhỏ–vừa |
 
 Làm theo thứ tự trên; E1 và E2 không có UI nhưng mở khóa mọi thứ sau và test được hoàn toàn bằng `dotnet`.
 
@@ -503,3 +514,103 @@ Làm theo thứ tự trên; E1 và E2 không có UI nhưng mở khóa mọi th�
 6. **Ghi chú đầu bài chưa nhận đủ**: câu yêu cầu kết thúc ở "lưu ý bật1" nên phần lưu ý bị cắt. Cần bổ sung vào đây (xem tin nhắn kèm).
 7. **Hộp thoại chọn file trên PC** (9.2.1): dùng plugin hộp thoại gốc của hệ điều hành (thêm một phụ thuộc bên ngoài, cần bạn duyệt), hay chỉ làm trình duyệt file trong game ở bản đầu? Đề xuất: trình duyệt trong game trước (E10), plugin gốc sau (E11).
 8. **Đuôi file gói**: dùng `.zip` thuần (người chơi mở được ngay bằng trình giải nén, theo yêu cầu), hay đặt đuôi riêng như `.dashlevel` (nội dung vẫn là zip, game nhận làm app mặc định trên mobile)? Đề xuất: `.zip` ở bản đầu.
+9. **Điểm xuất phát (F23) lưu thế nào?** (a) thêm `ObjectType.StartPos` vào level, Core đọc khi bake; (b) khối `Editor` riêng trong JSON, chỉ editor dùng, bị loại khỏi hash. Đề xuất (b): không đụng simulation, replay cũ vẫn hợp lệ; chỉ chơi thử mới dùng. Level đăng thật luôn bắt đầu từ đầu.
+10. **Vạch hướng dẫn nhịp (F24)** lưu trong `LevelData.Guidelines` (mảng thời gian, tối đa vài nghìn phần tử) hay chỉ tính ra từ BPM? Đề xuất: lưu mảng, loại khỏi hash, tính từ BPM khi người chơi chưa gõ.
+11. **Lớp chỉnh sửa (F25)** có đáng làm ở bản đầu không? Level tối đa vài nghìn object thì lớp ít cần; đề xuất để sau E11, chỉ làm nếu người thử báo rối.
+12. **Phím xung đột với GD** (14.8): giữ phím E3 hiện có (Q/E đổi cọ, R xoay, F/G lật), không đổi sang bố cục GD. Có đồng ý không, hay muốn thêm tùy chọn "bố cục phím kiểu GD"? Đề xuất: không làm tùy chọn ở bản đầu.
+
+---
+
+## 14. Đối chiếu với editor của Geometry Dash
+
+Chỉ mượn **ý tưởng thao tác** (UX). Không dùng tên, hình, âm thanh hay dữ liệu của GD; theo GDD mục 1, game này có nhân vật, tên và asset riêng. Nguồn tham khảo là tài liệu hướng dẫn của cộng đồng, độ tin cậy trung bình (wiki Fandom trả về 402 nên không đọc được; một hướng dẫn trên Steam đã bị gỡ nên không dùng): [GD Creator School](https://gdcreatorschool.com), [DefKey: phím tắt GD](https://defkey.com), [Ludo.guide](https://ludo.guide). Cần đối chiếu lại với bản GD thật nếu muốn chép chi tiết con số.
+
+### 14.1 Bảng đối chiếu
+
+| Ý của GD | Quyết định | Ghi chú |
+|---|---|---|
+| Ba tab Build / Edit / Delete | **Đã có dạng khác** | Ta có công cụ Place / Erase / Select (E3), tương ứng 1:1. Giữ |
+| Free Move, Snap | **Đã có** | Snap theo `EditorQueries.SnapSteps`, phím N đổi bước |
+| Xoay 90° / 45° / tự do | **Mở rộng** | E3 mới xoay 90°. Thêm 45° và nhập góc ở Bảng Chỉnh (14.2) |
+| Scale 0,25–4 | **Làm, có điều kiện** | `LevelObject.Scale` là một số float và validator đang cấm `Scale <= 0`. Chỉ cho object nào `ParamSchema` khai báo hỗ trợ scale; không có scale XY / Warp (xem 14.9) |
+| Nhích bằng mũi tên với các bước 1/60, 1/15, 1/2, 1, 5 block | **Làm** | Bước của ta: 0,25 / 0,5 / 1 / 5 block (lưới của ta là 1 block, không cần 1/60). Thêm vào Bảng Chỉnh, rất cần cho cảm ứng |
+| Copy, Paste, Copy+Paste | **Đã có + thêm Ctrl+D** | F20 |
+| Paste State, Link Controls | **Bỏ** | Quá chuyên sâu, trigger của ta ít (7 loại) |
+| Group ID, Regroup, Build Helper | **Làm một phần** | Ta đã có `GroupIds`. Thêm ánh xạ ID khi dán (F21, 14.3); bỏ Build Helper, Regroup |
+| Editor Layers + khóa lớp | **Để sau** | F25, câu hỏi 11 |
+| Select All Left / Right | **Làm** | F20 |
+| Eyedropper (lấy mẫu) | **Làm** | F20, ít công, hữu ích |
+| Swipe | **Làm cho cảm ứng** | F27, 14.7 |
+| Playtest: Music, Ignore Damage, Show Clicks, Hide Path, No Grid/UI | **Làm** | F23, 14.4 |
+| Start Pos + Auto-Pause | **Làm** | Câu hỏi 9. Chơi thử từ vị trí đặt; không thể xuất bản bằng điểm xuất phát tùy ý |
+| Spawn Group | **Bỏ** | Không có trigger tương ứng |
+| Vạch hướng dẫn nhịp (guidelines) bằng cách gõ theo nhạc | **Làm** | F24, 14.5. Ăn khớp với "Gõ nhịp" của E9 |
+| Camera bookmark Ctrl+0–9 / Alt+0–9 | **Làm** | F22 |
+| Thanh trượt trên cùng, nút zoom | **Làm** | F22, cần cho cảm ứng |
+| Giới hạn undo 200, tăng được tới 1000 | **Tham khảo** | Của ta bị giới hạn bởi bộ nhớ; đặt trần cấu hình trong cài đặt (F26) |
+| Menu tạm dừng: Save / Save and Play / Exit | **Làm** | E5: thêm "Lưu và chơi" |
+| Bắt buộc qua màn mới được đăng | **Đã có dạng khác** | Ta dùng xác minh bằng replay (mục 7.1); câu hỏi 3 quyết định có bắt buộc không |
+| Hàng nghìn trigger, màu, di chuyển, xoay, spawn... | **Ngoài phạm vi** | Mục 1.2 |
+
+### 14.2 Bảng Chỉnh (F19)
+
+Một bảng hiện khi có vùng chọn (ngăn kéo bên phải, hoặc dải dưới trên màn dọc):
+
+- Nhích: `←↑↓→` theo bước đang chọn (0,25 / 0,5 / 1 / 5 block). Trên PC phím mũi tên đang dùng để pan camera (E3), nên khi có vùng chọn thì **Alt+mũi tên** = nhích, còn mũi tên thường vẫn pan.
+- Xoay: ±90°, ±45°, nhập góc. Lật X / Y.
+- Scale: chỉ hiện với object có hỗ trợ.
+- Mọi thao tác là **một** `EditCommand` (nhóm lại), một lần Ctrl+Z hoàn tác cả cụm.
+- Nhấn giữ nút nhích lặp lại, nhưng gộp cả chuỗi giữ thành một lệnh undo.
+
+### 14.3 Dán có ánh xạ Group ID (F21)
+
+Khi dán, mỗi `GroupId` xuất hiện trong clipboard được ánh xạ sang ID **trống nhỏ nhất** chưa dùng trong level; mọi trigger trong clipboard trỏ tới nhóm cũ sẽ trỏ sang nhóm mới tương ứng. Trigger trỏ tới nhóm **không** có trong clipboard giữ nguyên. Mục đích: copy một cụm cơ chế (trigger + vật thể bị điều khiển) mà không làm cụm cũ chạy theo. Test dotnet: dán hai lần, ID khác nhau; hash của level sau khi dán trùng với dựng tay.
+
+### 14.4 Chơi thử và điểm xuất phát (F23)
+
+- Tùy chọn trong menu chơi thử: **Phát nhạc**, **Bất tử** (không chết, và bản chơi này **không** được dùng để xác minh), **Hiện điểm bấm**, **Ẩn đường đi**, **Ẩn lưới / UI**.
+- Điểm xuất phát đặt trong editor; chơi thử bắt đầu ở đó (kèm form, tốc độ, trọng lực hiện hành tại điểm ấy; cách tính chưa thiết kế, cần chạy mô phỏng nhanh từ đầu level tới điểm đó hoặc tính từ các portal/trigger đứng trước; chốt ở E5). Nếu chọn câu hỏi 9(b) thì lưu trong khối `Editor` riêng.
+- Replay xác minh luôn bắt đầu từ đầu level; chơi thử từ điểm xuất phát hoặc bất tử không tạo huy hiệu xác minh.
+
+### 14.5 Nhạc theo camera và vạch hướng dẫn (F24)
+
+- Nút phát: nhạc chạy từ vị trí camera, camera cuộn theo đúng tốc độ level (`StartSpeed` và trigger tốc độ) để người làm đặt object khớp nhịp. Camera chạy thuần hiển thị, **không** gọi Core.
+- Gõ nhịp: bấm phím / chạm theo nhạc, mỗi lần gõ ghi một thời điểm vào danh sách vạch. Vạch vẽ trên canvas, và có chế độ snap vào vạch.
+- Vạch là dữ liệu editor: loại khỏi hash xác minh (danh sách loại trừ ở 7.1), không ảnh hưởng mô phỏng.
+
+### 14.6 Lớp chỉnh sửa (F25, để sau)
+
+Mỗi object có số lớp (0 là mặc định). Có thể ẩn hoặc khóa từng lớp; công cụ chọn và xóa bỏ qua lớp khóa. Chỉ là dữ liệu editor, loại khỏi hash. Làm khi người thử báo level rối.
+
+### 14.7 Swipe cho cảm ứng (F27)
+
+Trên màn cảm ứng một ngón vừa có thể kéo camera, vừa có thể vẽ. GD giải quyết bằng công tắc Swipe: bật thì kéo ngón là vẽ / chọn khung, tắt thì kéo là di chuyển camera; hai ngón luôn là pan + zoom. Ta làm vậy ở E8, đặt công tắc cạnh công cụ.
+
+### 14.8 Phím tắt
+
+| Phím | Chức năng | Ghi chú |
+|---|---|---|
+| Ctrl+Z / Ctrl+Y, Ctrl+Shift+Z | Undo / Redo | Đã có (E3) |
+| Ctrl+C / X / V / A | Copy, cắt, dán, chọn hết | Đã có |
+| Ctrl+S | Lưu | Đã có |
+| R, F, G | Xoay 90°, lật X, lật Y | Đã có; **khác GD** (GD dùng Q/E để xoay) |
+| Q / E hoặc `[` / `]` | Cọ trước / sau | Đã có; GD dùng Q/E để xoay nên **xung đột**, ta giữ nguyên (câu hỏi 12) |
+| N | Đổi bước snap | Đã có |
+| 1 / 2 / 3 | Place / Erase / Select | Đã có; GD dùng 1/2/3 cho Build/Edit/Delete nên tương thích |
+| Home / End | Về đầu / cuối level | Đã có |
+| Space + kéo, chuột giữa, cuộn | Pan, zoom | Đã có |
+| **Ctrl+D** | Nhân đôi vùng chọn | Mới (F20) |
+| **Alt+mũi tên** | Nhích vùng chọn | Mới (F19) |
+| **I** | Lấy mẫu cọ từ object đang trỏ | Mới (F20) |
+| **Ctrl+0–9 / Alt+0–9** | Lưu / gọi vị trí camera | Mới (F22); trên Windows Alt+số có thể bị hệ điều hành bắt, cần thử |
+| **Enter** | Chơi thử | Mới (E5) |
+| **Ctrl+Enter** | Phát nhạc theo camera | Mới (E9) |
+| **F1** | Bảng phím | Mới (F26) |
+
+### 14.9 Khác biệt cố ý so với GD
+
+- Level của ta không có trigger màu, không có group tự do kiểu tạo cơ chế tùy ý; nên không chép Link Controls, Paste State, Build Helper.
+- Scale chỉ là một số cho mọi trục (`LevelObject.Scale` hiện là float đơn). Scale XY / Warp cần đổi định dạng và bake, không làm ở bản đầu.
+- Xác minh bằng replay có hash loại trừ trường editor, trong khi GD bắt buộc qua màn mới đăng; ta để câu hỏi 3 cho quyết định.
+- Đơn vị lưới là 1 block; không có bước 1/60 block. Kích thước level giữ giới hạn mục 8.
+- Phím tắt giữ theo E3 đã làm và đã có test; không đổi theo GD.

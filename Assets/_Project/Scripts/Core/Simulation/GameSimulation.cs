@@ -138,13 +138,21 @@ namespace DashClone.Core
 
         public float HalfSize(in PlayerState p) => Config.playerSize * 0.5f * (p.Mini ? Config.miniScale : 1f);
 
-        public void Reset()
+        /// <summary>
+        /// Bất tử khi chơi thử (FDD F23): chạm hazard, cạnh solid hay bị kẹp đều không chết. Lượt chơi bất tử không
+        /// được dùng để xác minh level. Mặc định tắt.
+        /// </summary>
+        public bool IgnoreDamage;
+
+        public void Reset() => Reset(new StartState(Level.Source));
+
+        void Reset(in StartState start)
         {
             var src = Level.Source;
             Tick = 0;
             Status = SimStatus.Running;
             DeadPlayer = -1;
-            SpeedIndex = src.StartSpeed;
+            SpeedIndex = start.Speed;
             Direction = 1;
             Mirrored = false;
             Dual = false;
@@ -156,9 +164,9 @@ namespace DashClone.Core
             var p = new PlayerState
             {
                 X = 0f,
-                Gravity = src.StartGravityFlipped ? -1 : 1,
-                Form = src.StartForm,
-                Mini = src.StartMini,
+                Gravity = start.GravityFlipped ? -1 : 1,
+                Form = start.Form,
+                Mini = start.Mini,
                 Alive = true,
             };
             float h = HalfSize(p);
@@ -178,9 +186,15 @@ namespace DashClone.Core
         /// Bắt đầu lại tại vị trí x (nút "Test từ đây" của editor). Dùng thiết lập đầu level;
         /// object phía trước x không được kích hoạt.
         /// </summary>
-        public void ResetAt(float startX)
+        public void ResetAt(float startX) => ResetAt(startX, new StartState(Level.Source));
+
+        /// <summary>
+        /// Bắt đầu tại x với form, tốc độ, trọng lực, cỡ cho trước (điểm xuất phát của editor, FDD 14.4;
+        /// tính bằng <see cref="StartState.At"/>). Object phía trước x không được kích hoạt.
+        /// </summary>
+        public void ResetAt(float startX, in StartState start)
         {
-            Reset();
+            Reset(start);
             ResetTriggers(startX);
             Players[0].X = startX;
             PreviousPlayers[0] = Players[0];
@@ -364,14 +378,23 @@ namespace DashClone.Core
             ResolveSolids(ref p, form);
             if (p.OnGround && !wasGround)
                 Emit(SimEventType.Land, ref p);
-            if (!p.Alive) { Die(index); return; }
+            if (!p.Alive)
+            {
+                if (!IgnoreDamage) { Die(index); return; }
+                p.Alive = true;
+            }
 
             // Chết khi chồng hitbox solid (cạnh bên, mặt dưới) và khi chạm hazard.
-            if (CheckSolidDeath(in p) || CheckHazards(in p) || Math.Abs(p.Y) > Config.worldKillY)
+            if (!IgnoreDamage && (CheckSolidDeath(in p) || CheckHazards(in p) || Math.Abs(p.Y) > Config.worldKillY))
             {
                 p.Alive = false;
                 Die(index);
                 return;
+            }
+            if (IgnoreDamage && Math.Abs(p.Y) > Config.worldKillY)
+            {
+                p.Y = Math.Sign(p.Y) * Config.worldKillY;
+                p.VelY = 0f;
             }
 
             UpdateZones(ref p);

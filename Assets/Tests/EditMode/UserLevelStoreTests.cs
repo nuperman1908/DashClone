@@ -89,6 +89,7 @@ namespace DashClone.Tests
         {
             var level = _store.Create("a");
             level.Name = "Hay";
+            level.Song = LevelData.UserSong; // nhạc chỉ được giữ khi level dùng nhạc người chơi
             _store.Save(level);
             File.WriteAllBytes(_store.MusicPath(level.Id, "ogg"), new byte[] { 1, 2, 3 });
             var copy = _store.Duplicate(level.Id);
@@ -99,15 +100,123 @@ namespace DashClone.Tests
         }
 
         [Test]
-        public void Save_Invalidates_Verification_And_Replay()
+        public void Save_Keeps_Verification_Only_While_Simulated_Content_Is_Unchanged()
         {
             var level = _store.Create("a");
-            _store.SaveReplay(level.Id, "{}");
-            _store.SetVerified(level.Id, true);
+            var replay = new Replay { LevelHash = "khac" };
+            Assert.IsFalse(_store.SaveVerification(level.Id, replay), "băm không khớp thì không nhận");
+            replay.LevelHash = LevelHash.Compute(level);
+            Assert.IsTrue(_store.SaveVerification(level.Id, replay));
             Assert.IsTrue(_store.Find(level.Id).Verified);
+
+            // Đổi tên, nhạc, nhịp, điểm xuất phát: vẫn xác minh (FDD 7.1).
+            level.Name = "Tên mới";
+            level.Song = "abc";
+            level.SongOffset = 1.5f;
+            level.Bpm = 90f;
+            level.Editor.HasStartPos = true;
+            _store.Save(level);
+            Assert.IsTrue(_store.Find(level.Id).Verified);
+            Assert.IsNotNull(_store.LoadVerification(level.Id));
+
+            // Sửa một object: mất xác minh. Sửa lại như cũ: có lại.
+            level.Objects[0].X += 1f;
             _store.Save(level);
             Assert.IsFalse(_store.Find(level.Id).Verified);
-            Assert.IsNull(_store.LoadReplay(level.Id));
+            Assert.IsNull(_store.LoadVerification(level.Id));
+            level.Objects[0].X -= 1f;
+            _store.Save(level);
+            Assert.IsTrue(_store.Find(level.Id).Verified);
+
+            // Index mất: dựng lại từ replay cục bộ.
+            File.Delete(Path.Combine(_dir, "index.json"));
+            var fresh = new UserLevelStore(_dir, () => _now);
+            Assert.IsTrue(fresh.Find(level.Id).Verified);
+            fresh.ClearVerification(level.Id);
+            Assert.IsFalse(fresh.Find(level.Id).Verified);
+            Assert.IsNull(fresh.LoadReplay(level.Id));
+        }
+
+        [Test]
+        public void Changing_Content_Resets_Best_Percent()
+        {
+            var level = _store.Create("a");
+            _store.SetBestPercent(level.Id, 40);
+            level.Name = "x";
+            _store.Save(level);
+            Assert.AreEqual(40, _store.Find(level.Id).BestPercent);
+            level.Objects.Add(new LevelObject(ObjectType.Block, 3.5f, 0.5f));
+            _store.Save(level);
+            Assert.AreEqual(0, _store.Find(level.Id).BestPercent);
+        }
+
+        [Test]
+        public void Staged_Music_Is_Committed_On_Save_And_Discarded_Otherwise()
+        {
+            var level = _store.Create("a");
+            var a = new byte[] { 1, 2, 3 };
+            var b = new byte[] { 4, 5, 6, 7 };
+            level.Song = LevelData.UserSong;
+            level.MusicHash = _store.StageMusic(level.Id, a, "ogg");
+            Assert.IsNull(_store.FindMusic(level.Id), "chưa lưu thì chưa có nhạc chính thức");
+            Assert.That(_store.ResolveMusic(level), Does.Contain(".music-"));
+            _store.Save(level);
+            Assert.That(_store.FindMusic(level.Id), Does.EndWith(".music.ogg"));
+            CollectionAssert.AreEqual(a, File.ReadAllBytes(_store.ResolveMusic(level)));
+
+            // Chèn nhạc khác rồi Undo (MusicHash quay về bản cũ) rồi lưu: vẫn là nhạc cũ, bản chờ bị dọn.
+            string oldHash = level.MusicHash;
+            level.MusicHash = _store.StageMusic(level.Id, b, "wav");
+            CollectionAssert.AreEqual(b, File.ReadAllBytes(_store.ResolveMusic(level)));
+            level.MusicHash = oldHash;
+            CollectionAssert.AreEqual(a, File.ReadAllBytes(_store.ResolveMusic(level)));
+            _store.Save(level);
+            Assert.That(Directory.GetFiles(_dir, "*.music-*"), Is.Empty);
+            CollectionAssert.AreEqual(a, File.ReadAllBytes(_store.FindMusic(level.Id)));
+
+            // Chèn wav, lưu: thay ogg.
+            level.MusicHash = _store.StageMusic(level.Id, b, "wav");
+            _store.Save(level);
+            Assert.That(_store.FindMusic(level.Id), Does.EndWith(".music.wav"));
+            Assert.That(Directory.GetFiles(_dir, "*.music.*").Length, Is.EqualTo(1));
+
+            // Gỡ nhạc rồi lưu: xóa file.
+            level.Song = "";
+            _store.Save(level);
+            Assert.IsNull(_store.FindMusic(level.Id));
+        }
+
+        [Test]
+        public void Orphan_Files_Are_Cleaned_On_Open()
+        {
+            var level = _store.Create("a");
+            string orphan = UserLevelStore.NewId();
+            File.WriteAllText(Path.Combine(_dir, orphan + ".replay.json"), "{}");
+            File.WriteAllBytes(Path.Combine(_dir, orphan + ".music.ogg"), new byte[] { 1 });
+            File.WriteAllText(Path.Combine(_dir, level.Id + ".json.tmp"), "x");
+            var fresh = new UserLevelStore(_dir, () => _now);
+            Assert.AreEqual(1, fresh.List().Count);
+            Assert.That(Directory.GetFiles(_dir).Select(Path.GetFileName), Is.EquivalentTo(new[] { level.Id + ".json", "index.json" }));
+        }
+
+        [Test]
+        public void Import_Gets_New_Id_Keeps_Origin_And_Writes_Music_And_Verification()
+        {
+            var src = LevelEditModel.NewLevel();
+            src.Name = "Từ bạn";
+            var replay = new Replay { LevelHash = LevelHash.Compute(src) };
+            var imported = _store.Import(src, "a".PadRight(32, '0'), new byte[] { 9, 9 }, "mp3", replay);
+            var e = _store.Find(imported.Id);
+            Assert.IsTrue(e.Imported);
+            Assert.IsTrue(e.Verified);
+            Assert.AreEqual("a".PadRight(32, '0'), e.EffectiveOrigin);
+            Assert.That(_store.FindMusic(imported.Id), Does.EndWith(".mp3"));
+            Assert.AreEqual(1, _store.FindByOrigin("a".PadRight(32, '0')).Count);
+
+            var again = _store.Import(_store.Load(imported.Id), e.OriginId, null, null, null, replaceId: imported.Id);
+            Assert.IsNull(_store.Find(imported.Id), "Thay thế: bản cũ bị xóa");
+            Assert.AreEqual(1, _store.List().Count);
+            Assert.AreNotEqual(imported.Id, again.Id);
         }
 
         [Test]

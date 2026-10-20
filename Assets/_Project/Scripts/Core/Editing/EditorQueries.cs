@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace DashClone.Core
 {
@@ -43,12 +44,135 @@ namespace DashClone.Core
             rot = 0f;
         }
 
-        /// <summary>Object trên cùng (thêm sau cùng) tại điểm, hoặc null.</summary>
-        public static LevelObject HitTest(LevelData level, float x, float y)
+        /// <summary>Object trên cùng (thêm sau cùng) tại điểm, hoặc null. <paramref name="filter"/> bỏ qua object không thỏa (lớp khóa...).</summary>
+        public static LevelObject HitTest(LevelData level, float x, float y, Func<LevelObject, bool> filter = null)
         {
             for (int i = level.Objects.Count - 1; i >= 0; i--)
-                if (Hits(level.Objects[i], x, y)) return level.Objects[i];
+            {
+                var o = level.Objects[i];
+                if (Hits(o, x, y) && (filter == null || filter(o))) return o;
+            }
             return null;
+        }
+
+        /// <summary>Mọi object tại điểm, trên cùng trước.</summary>
+        public static List<LevelObject> HitTestAll(LevelData level, float x, float y, Func<LevelObject, bool> filter = null)
+        {
+            var list = new List<LevelObject>();
+            for (int i = level.Objects.Count - 1; i >= 0; i--)
+            {
+                var o = level.Objects[i];
+                if (Hits(o, x, y) && (filter == null || filter(o))) list.Add(o);
+            }
+            return list;
+        }
+
+        // ------------------------------------------------------------ Group (F10, F21)
+
+        public const int MaxGroupsPerObject = 10;
+
+        /// <summary>Trigger có tham số "target" trỏ tới một group.</summary>
+        public static bool TargetsGroup(ObjectType t)
+            => t == ObjectType.TriggerMove || t == ObjectType.TriggerToggle || t == ObjectType.TriggerSpawn || t == ObjectType.TriggerAlpha;
+
+        /// <summary>Group đích của trigger, hoặc 0.</summary>
+        public static int TargetOf(LevelObject o) => TargetsGroup(o.Type) ? (int)o.GetFloat("target", 0f) : 0;
+
+        /// <summary>Mọi group ID đang được object mang hoặc trigger trỏ tới.</summary>
+        public static HashSet<int> UsedGroups(LevelData level)
+        {
+            var used = new HashSet<int>();
+            foreach (var o in level.Objects)
+            {
+                if (o.GroupIds != null) foreach (int g in o.GroupIds) used.Add(g);
+                int t = TargetOf(o);
+                if (t > 0) used.Add(t);
+            }
+            return used;
+        }
+
+        public static int SmallestFreeGroup(HashSet<int> used, int from)
+        {
+            for (int g = Math.Max(1, from); g <= ParamSchema.MaxGroupId; g++)
+                if (!used.Contains(g)) return g;
+            return 0;
+        }
+
+        /// <summary>Các object thuộc group <paramref name="group"/>.</summary>
+        public static List<LevelObject> InGroup(LevelData level, int group)
+        {
+            var list = new List<LevelObject>();
+            if (group <= 0) return list;
+            foreach (var o in level.Objects)
+                if (o.GroupIds != null && Array.IndexOf(o.GroupIds, group) >= 0) list.Add(o);
+            return list;
+        }
+
+        /// <summary>
+        /// Ánh xạ group khi dán (FDD 14.3): mỗi group ID mà object trong <paramref name="pasted"/> mang được đổi sang ID trống
+        /// nhỏ nhất chưa có trong <paramref name="used"/> (ID cũ tăng dần nhận ID mới tăng dần); trigger trong bản dán trỏ
+        /// tới group cũ được trỏ sang group mới. Trigger trỏ tới group không có trong bản dán giữ nguyên.
+        /// Trả về bảng ánh xạ cũ → mới.
+        /// </summary>
+        public static Dictionary<int, int> RemapGroups(List<LevelObject> pasted, HashSet<int> used)
+        {
+            var old = new SortedSet<int>();
+            foreach (var o in pasted)
+                if (o.GroupIds != null) foreach (int g in o.GroupIds) old.Add(g);
+            var map = new Dictionary<int, int>();
+            var taken = new HashSet<int>(used);
+            int next = 1;
+            foreach (int g in old)
+            {
+                int n = SmallestFreeGroup(taken, next);
+                if (n == 0) break; // hết ID: giữ nguyên phần còn lại
+                map[g] = n;
+                taken.Add(n);
+                next = n + 1;
+            }
+            if (map.Count == 0) return map;
+            foreach (var o in pasted)
+            {
+                if (o.GroupIds != null && o.GroupIds.Length > 0)
+                {
+                    var g = (int[])o.GroupIds.Clone();
+                    for (int k = 0; k < g.Length; k++) if (map.TryGetValue(g[k], out int n)) g[k] = n;
+                    Array.Sort(g);
+                    o.GroupIds = g;
+                }
+                int t = TargetOf(o);
+                if (t > 0 && map.TryGetValue(t, out int nt))
+                {
+                    o.Params = o.Params == null ? new Dictionary<string, object>() : new Dictionary<string, object>(o.Params);
+                    o.Params["target"] = (double)nt;
+                }
+            }
+            return map;
+        }
+
+        // ------------------------------------------------------------ Vùng
+
+        /// <summary>Khung bao tâm object (bỏ cột kết thúc). False nếu không có object nào.</summary>
+        public static bool Bounds(IReadOnlyList<LevelObject> objs, out float minX, out float minY, out float maxX, out float maxY)
+        {
+            minX = minY = float.MaxValue;
+            maxX = maxY = float.MinValue;
+            for (int i = 0; i < objs.Count; i++)
+            {
+                var o = objs[i];
+                if (o.Type == ObjectType.FinishLine) continue;
+                minX = Math.Min(minX, o.X); maxX = Math.Max(maxX, o.X);
+                minY = Math.Min(minY, o.Y); maxY = Math.Max(maxY, o.Y);
+            }
+            return minX <= maxX;
+        }
+
+        /// <summary>x của object xa nhất (để nhảy tới cuối level).</summary>
+        public static float EndX(LevelData level)
+        {
+            float end = 0f;
+            foreach (var o in level.Objects) end = Math.Max(end, o.X);
+            return end;
         }
     }
 }
