@@ -118,7 +118,7 @@ Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh 
 - Moving platform không chở người chơi: block do trigger Move dời đi va chạm đúng vị trí mới nhưng không kéo người chơi đứng trên nó.
 - **Bộ giải level** tìm kiếm theo chiều sâu với quyết định mỗi 6 tick. Nó chứng minh level *có* đường thắng, không đánh giá độ khó. Độ khó cần playtest.
 - Số [T] (hitbox hazard, lực pad/orb, gia tốc ship…) vẫn là giá trị khởi điểm của GDD và chưa được playtest để chỉnh.
-- Editor trong game mới tới mốc E3 của `FDD_InGameLevelEditor.md` (mục 8.5): đặt, xóa, chọn, kéo, zoom. Chưa có palette, inspector, chơi thử, tự lưu, xuất/nhập.
+- Editor trong game đã đủ mốc E0–E11 của `FDD_InGameLevelEditor.md` (mục 8.5, 8.6). Chưa đo hiệu năng ở 20.000 object và chưa thử cảm ứng trên thiết bị thật.
 
 ## 7. Công cụ
 
@@ -217,3 +217,36 @@ Quyết định:
 - Level được bake lại mỗi khi `Revision` đổi (kể cả khi đổi vùng chọn). Đủ nhanh với level cỡ level 4. Cần đo lại ở 20.000 object (A3) trước E4.
 
 Chưa làm ở E3: palette có hình, inspector, group, lớp phủ đầy đủ (E4); chơi thử (E5); tự lưu (E6); chọn xoay vòng giữa các object chồng nhau (FDD 4.3); cảm ứng (E8).
+
+### 8.6 Editor trong game (FDD E4–E11)
+
+Toàn bộ lộ trình của `FDD_InGameLevelEditor.md` đã có code. Logic nằm trong `Core` và có test dotnet (`EditorPanelTests`, `PackageTests`, `PlaytestCoreTests`, `UserLevelStoreTests`); luồng Unity có test PlayMode `EditorFlowTests`.
+
+| Mốc | Có gì | Nằm ở |
+|---|---|---|
+| E4 | Palette có sprite thật + ô tìm kiếm không dấu; inspector có kiểu theo `ParamSchema` (số, bật/tắt, lựa chọn, màu có ô mẫu, group đích + cảnh báo group rỗng); Bảng Chỉnh (nhích 0.25/0.5/1/5, ±45°/±90°, nhập góc, lật, scale 0.25–4); nhân đôi, lấy mẫu cọ, chọn cùng loại / bên trái / bên phải; dán đổi group sang ID trống nhỏ nhất; nét đứt trigger → group, viền màu theo group, hitbox, ẩn khối D/J/S/H/F hoặc trigger; lưới trên/dưới object, nền đen; 10 vị trí camera, thanh trượt dọc level, nút zoom; bảng phím (F1); danh sách lỗi hai mức (bấm để nhảy tới object); lớp chỉnh sửa | `LevelEditModel`, `EditorToolController`, `EditorQueries`, `LevelValidator.Check`; `EditorUI`, `EditorInspector`, `EditorPaletteView`, `EditorCanvasView` |
+| E5 | Chơi thử từ đầu / điểm xuất phát / camera ("Thử từ đây"); bất tử, phát nhạc, hiện điểm bấm, ẩn HUD; Esc hoặc nút "Về editor" quay lại đúng camera và vùng chọn; đường đi + cờ điểm chết của lượt trước; "Lưu và chơi" | `EditorController.Playtest`, `GameApp.StartPlaytest/ReturnToEditor`, `StartState.At`, `GameSimulation.IgnoreDamage`, `PlaytestTrace` |
+| E6 | Xác minh: thắng từ đầu (không practice, không bất tử) → replay + SHA-256 nội dung mô phỏng; đổi tên, nhạc, BPM, điểm xuất phát, lớp không mất huy hiệu; giới hạn level người dùng; JSON chặn số vô hạn, lồng quá sâu, chuỗi quá dài; phát hiện vòng Spawn; tự lưu mỗi 30 s và hỏi khôi phục | `LevelHash`, `LevelVerifier`, `UserLevelStore.SaveVerification`, `MiniJson`, `LevelValidator` |
+| E7 | Bộ giải chạy tối đa 4 ms mỗi frame, hiện %, có Hủy; tìm thấy thì cho "Xem lời giải" | `LevelSolver.Begin/Step/Cancel` |
+| E8 | Hai ngón kéo + chụm zoom; một ngón kéo camera, chạm nhẹ là bấm; công tắc Swipe (một ngón vẽ); màn hẹp hoặc dọc thì palette/inspector đóng thành ngăn kéo; vùng an toàn | `EditorInput.Touch`, `EditorUI.SetPanels` |
+| E9 | Chèn nhạc ogg/mp3/wav: kiểm tra kích thước, magic bytes, giải mã thử, ≤ 6 phút; file chờ `{guid}.music-{băm}.{đuôi}` tới khi lưu nên Undo gỡ được; nghe thử, lệch nhạc ±0.01 s, gõ nhịp ra BPM; phát theo camera (Ctrl+Enter) và gõ vạch nhịp (B), snap vào vạch; nhạc người chơi được nạp trước khi vào level, hỏng thì dùng nhạc tự sinh | `AudioSniffer`, `TapTempo`, `LevelTimeline`, `UserMusicLoader`, `UserLevelStore.StageMusic/ResolveMusic` |
+| E10 | Xuất zip (`manifest.json`, `level.json`, `music.*` kiểu Stored, `replay.json`), đọc lại kiểm tra rồi mới báo xong; nhập: whitelist tên, từ chối đường dẫn lạ, đếm byte thực (chống zip bomb), băm level và nhạc phải khớp, chạy lại replay để cấp xác minh, xem trước, trùng Id gốc thì "đã có" hoặc Thay thế / Giữ cả hai | `LevelPackage`, `GameApp.ExportUserLevel/ImportPackage`, `UserLevelStore.Import` |
+| E11 | Dạng sóng (đỉnh mỗi 10 ms) dọc trục x theo tốc độ từng đoạn; hộp thoại chọn file gốc của Windows (comdlg32, không thêm plugin), nơi khác dùng trình duyệt trong game ở `Imports`/`Exports`; mẫu level Trống / Ship / Wave | `UserMusicLoader.Peaks`, `FilePicker`, `LevelTemplates` |
+
+Quyết định cho các câu hỏi ở FDD mục 13 (theo đề xuất của FDD):
+
+- Giữ cửa sổ Unity Editor, dùng chung `LevelEditModel` (dán trong cửa sổ đó giờ cũng đổi group sang ID trống).
+- Giới hạn cả chiều dài (5.000 block) lẫn số object (20.000). Xác minh không bắt buộc để xuất; gói ghi rõ có hay không.
+- Hỗ trợ ogg, mp3, wav; mp3 không giải mã được thì báo và gợi ý đổi sang ogg/wav. Đuôi gói là `.zip`.
+- Điểm xuất phát, vạch nhịp, vị trí camera lưu trong khối `"editor"` của JSON; lớp lưu ở `"layer"` của object. Tất cả bị loại khỏi băm xác minh. Chơi từ điểm xuất phát lấy form/tốc độ/trọng lực/cỡ từ các portal phía trước (`StartState.At`), không tính gương, đôi, orb.
+- Giữ phím E3; phím mới: Ctrl+D, I, T/Shift+T (45°), Shift+R, M (bước nhích), Alt+mũi tên, Ctrl/Alt+0–9, Enter, Ctrl+Enter, B, F1.
+- `System.IO.Compression` có trong runtime Mono của Unity 6 (đã chạy thử `ZipArchive` trong Editor) nên `LevelPackage` nằm trong Core.
+
+Khác FDD / còn giới hạn:
+
+- Nút "Level Editor" ở menu giờ mở màn Level của tôi; cửa sổ Unity Editor vẫn mở từ menu DashClone.
+- Nhân đôi đặt bản sao ngay bên phải khung chọn (GD đặt chồng lên bản gốc) để không tạo object trùng vị trí.
+- Chơi thử chạy trên bản level đã qua JSON (số làm tròn 4 chữ số như khi lưu) để replay thắng xác minh đúng bản sẽ lưu.
+- Màn chọn level chưa có tab "Của tôi"; chơi và Practice level người dùng đặt ở màn Level của tôi.
+- Hộp thoại xuất luôn kèm replay khi level đã xác minh (không có ô bỏ chọn).
+- Chưa đo: 20.000 object (A3, A7), máy yếu với nhạc 6 phút, mp3 trên từng nền tảng, cảm ứng trên thiết bị thật.

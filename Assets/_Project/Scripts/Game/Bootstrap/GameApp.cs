@@ -141,6 +141,7 @@ namespace DashClone.Game
                 PlaytestHandler = StartPlaytest,
                 SaveAndPlayHandler = id => StartUserLevel(id, false),
                 ExportHandler = ExportUserLevel,
+                ExternalModal = () => _ui.DialogOpen,
             };
             _editor.Closed += OnEditorClosed;
 
@@ -872,17 +873,15 @@ namespace DashClone.Game
             _ui.Tick(dt);
             _music.Update();
             _editor.Picker.Tick();
+            bool escClosesDialog = _ui.DialogOpen && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+            if (escClosesDialog) _ui.HideDialog();
 
             if (_editor.IsOpen && !_editor.IsPlaytesting)
             {
                 _editor.Tick(dt);
                 return;
             }
-            if (_ui.DialogOpen || _editor.Picker.BrowserOpen)
-            {
-                if (_ui.DialogOpen && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) _ui.HideDialog();
-                return;
-            }
+            if (_ui.DialogOpen || _editor.Picker.BrowserOpen || escClosesDialog) return;
 
             if (_sim == null)
             {

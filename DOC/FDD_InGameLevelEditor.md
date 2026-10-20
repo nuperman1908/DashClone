@@ -1,7 +1,7 @@
 # Feature Design Document — Level Editor trong game
 
 > Tài liệu liên quan: [GDD.md](GDD.md) (mục 6 "Level Editor", mục 8 "Level"), [TECH_PLAN.md](TECH_PLAN.md) (mục 6, M8), [IMPLEMENTATION.md](IMPLEMENTATION.md) (mục 6: "chưa có editor trong game").
-> Trạng thái: **đang làm**. E0–E3 đã commit (xem mục 11 và IMPLEMENTATION 8.5); từ E4 trở đi vẫn là thiết kế. Mục 14 đối chiếu với editor của Geometry Dash và là nguồn của F19–F27.
+> Trạng thái: **đã làm E0–E11** (xem mục 11, IMPLEMENTATION 8.5 và 8.6). Câu hỏi mục 13 đã chốt theo đề xuất. Mục 14 đối chiếu với editor của Geometry Dash và là nguồn của F19–F27.
 > Quy ước nhãn **[V] / [D] / [T]** giữ nguyên như GDD mục 0. Mọi số **[T]** là giá trị khởi điểm, chỉnh khi playtest.
 
 ---
@@ -469,14 +469,14 @@ PlayMode phải chạy frame bằng `GameApp.AdvanceFrame(dt)` (Unity không ti�
 | **E1** ✔ | Tách `LevelEditModel`, `EditCommand`, `EditHistory`, `ParamSchema` vào Core; cửa sổ Unity Editor chuyển sang dùng chúng. Chưa có UI mới | E0 | vừa |
 | **E2** ✔ | `UserLevelStore` + màn **Level của tôi** + `LevelData` thêm Id / Author / thời gian + đường nâng version | E1 | vừa |
 | **E3** ✔ | `EditorController`, `EditorInput`, `EditorCamera`, `EditorCanvasView`: đặt, xóa, chọn, kéo, zoom bằng chuột + bàn phím | E1, E2 | lớn |
-| **E4** | Palette, inspector có kiểu, group, lớp phủ, thông tin level; **Bảng Chỉnh (F19)**, lấy mẫu cọ / chọn cùng loại / chọn trái-phải / nhân đôi (F20), dán ánh xạ Group ID (F21), vị trí camera đã lưu + thanh trượt + zoom (F22), bảng phím + cài đặt (F26) | E3 | lớn |
-| **E5** | Chơi thử (overload `StartLevel(LevelData)`), về editor, "Test từ đây", cờ điểm chết; **tùy chọn chơi thử + điểm xuất phát (F23)**, "Lưu và chơi" | E3 | vừa |
-| **E6** | Xác minh bằng replay, giới hạn và validator hai mức, autosave, ghi file an toàn | E2, E5 | vừa |
-| **E7** | Bộ giải chạy chia lát hoặc nền | E5 | vừa |
-| **E8** | Cảm ứng (hai ngón, ngăn kéo), bố cục dọc, **công tắc Swipe (F27)**, nút nhích thay cho phím mũi tên | E4 | vừa |
-| **E9** | Nhạc người chơi: `UserMusicLoader`, chèn / gỡ / nghe thử, kiểm tra magic bytes và giải mã, `Song = "user"` trong `GameApp`, `SongOffset` + BPM + Gõ nhịp; **phát nhạc theo camera + vạch hướng dẫn nhịp (F24)** | E2, E5 | vừa |
-| **E10** | Xuất / nhập zip: `LevelPackage` (Core, test bằng dotnet), `LevelPackageIO`, `FilePicker` dự phòng trong game, màn xem trước khi nhập, xử lý trùng | E6, E9 | vừa |
-| **E11** | Dạng sóng + vạch nhịp trên canvas; hộp thoại gốc của hệ điều hành cho `FilePicker`; template mở đầu (F18); lớp chỉnh sửa (F25) | E9, E10 | nhỏ–vừa |
+| **E4** ✔ | Palette, inspector có kiểu, group, lớp phủ, thông tin level; **Bảng Chỉnh (F19)**, lấy mẫu cọ / chọn cùng loại / chọn trái-phải / nhân đôi (F20), dán ánh xạ Group ID (F21), vị trí camera đã lưu + thanh trượt + zoom (F22), bảng phím + cài đặt (F26) | E3 | lớn |
+| **E5** ✔ | Chơi thử (overload `StartLevel(LevelData)`), về editor, "Test từ đây", cờ điểm chết; **tùy chọn chơi thử + điểm xuất phát (F23)**, "Lưu và chơi" | E3 | vừa |
+| **E6** ✔ | Xác minh bằng replay, giới hạn và validator hai mức, autosave, ghi file an toàn | E2, E5 | vừa |
+| **E7** ✔ | Bộ giải chạy chia lát hoặc nền | E5 | vừa |
+| **E8** ✔ | Cảm ứng (hai ngón, ngăn kéo), bố cục dọc, **công tắc Swipe (F27)**, nút nhích thay cho phím mũi tên | E4 | vừa |
+| **E9** ✔ | Nhạc người chơi: `UserMusicLoader`, chèn / gỡ / nghe thử, kiểm tra magic bytes và giải mã, `Song = "user"` trong `GameApp`, `SongOffset` + BPM + Gõ nhịp; **phát nhạc theo camera + vạch hướng dẫn nhịp (F24)** | E2, E5 | vừa |
+| **E10** ✔ | Xuất / nhập zip: `LevelPackage` (Core, test bằng dotnet), `LevelPackageIO`, `FilePicker` dự phòng trong game, màn xem trước khi nhập, xử lý trùng | E6, E9 | vừa |
+| **E11** ✔ | Dạng sóng + vạch nhịp trên canvas; hộp thoại gốc của hệ điều hành cho `FilePicker`; template mở đầu (F18); lớp chỉnh sửa (F25) | E9, E10 | nhỏ–vừa |
 
 Làm theo thứ tự trên; E1 và E2 không có UI nhưng mở khóa mọi thứ sau và test được hoàn toàn bằng `dotnet`.
 

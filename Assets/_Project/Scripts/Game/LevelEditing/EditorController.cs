@@ -54,6 +54,8 @@ namespace DashClone.Game
         public Action<string> ExportHandler;
         /// <summary>Tên nhạc đi kèm game (Resources/Music).</summary>
         public Func<IReadOnlyList<string>> BundledSongs = () => Array.Empty<string>();
+        /// <summary>Có hộp thoại ngoài editor đang mở (GameUI) thì editor không nhận input.</summary>
+        public Func<bool> ExternalModal;
         public event Action Closed;
 
         readonly CameraRig _rig;
@@ -377,7 +379,10 @@ namespace DashClone.Game
             _music.Update();
             _picker.Tick();
             if (IsPlaytesting) return;
-            if (!_picker.BrowserOpen) _input.Update(dt);
+            // Hộp thoại của GameUI (xuất zip...) hoặc trình duyệt file đang mở: không để click lọt xuống canvas.
+            bool modal = _picker.BrowserOpen || (ExternalModal != null && ExternalModal());
+            if (!modal) _input.Update(dt);
+            else Canvas.PointerOnCanvas = false;
             if (!IsOpen) return;
             FitPanels(false);
             Tools.SnapToGuides = EditorSettings.SnapToGuides;
