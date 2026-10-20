@@ -363,7 +363,7 @@ namespace DashClone.Tests
             m.SetCurrentLayer(-1);
             m.SetLayerLocked(0, true);
             m.SelectAll();
-            Assert.That(m.Selection, Does.Not.Contain(a));
+            CollectionAssert.DoesNotContain(m.Selection, a);
             m.SetLayerHidden(2, true);
             m.SelectAll();
             Assert.That(m.Selection, Is.Empty, "lớp 0 khóa, lớp 2 ẩn (cột kết thúc ở lớp 0)");
@@ -484,7 +484,8 @@ namespace DashClone.Tests
             var b = Trigger(ObjectType.TriggerSpawn, 3f, 1); b.GroupIds = new[] { 2 };
             l.Objects.Add(a);
             l.Objects.Add(b);
-            Assert.That(LevelValidator.FindSpawnCycle(l), Is.AnyOf(1, 2));
+            int cycle = LevelValidator.FindSpawnCycle(l);
+            Assert.That(cycle == 1 || cycle == 2, Is.True, "vòng gồm A hoặc B");
             Assert.That(LevelValidator.Check(l).Any(i => i.Severity == IssueSeverity.Error && i.Message.Contains("vòng Spawn")), Is.True);
             b.Params["target"] = 3.0;
             l.Objects.Add(new LevelObject(ObjectType.Block, 5.5f, 0.5f) { GroupIds = new[] { 3 } });
@@ -501,8 +502,8 @@ namespace DashClone.Tests
         public void Palette_Search_Ignores_Accents_And_Every_Type_Has_A_Name()
         {
             var portals = EditorPalette.Search("cong");
-            Assert.That(portals, Does.Contain(ObjectType.PortalShip));
-            Assert.That(portals, Does.Not.Contain(ObjectType.Block));
+            CollectionAssert.Contains(portals, ObjectType.PortalShip);
+            CollectionAssert.DoesNotContain(portals, ObjectType.Block);
             Assert.That(EditorPalette.Search("ORB DEN"), Is.EqualTo(new[] { ObjectType.OrbBlack }));
             Assert.That(EditorPalette.Search("trigger").Count, Is.EqualTo(7));
             Assert.That(EditorPalette.Search("  ").Count, Is.EqualTo(EditorPalette.All.Count));
