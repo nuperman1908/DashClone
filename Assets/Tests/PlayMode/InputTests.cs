@@ -186,6 +186,12 @@ namespace DashClone.Tests
         public override void Setup()
         {
             base.Setup();
+            // Test trước có thể đã nạp scene Main (GameApp, EventSystem, màn Level của tôi còn sống): xóa đi để cú bấm
+            // không rơi vào nút của GameApp cũ.
+            foreach (var old in UnityEngine.Object.FindObjectsByType<GameApp>(UnityEngine.FindObjectsSortMode.None))
+                UnityEngine.Object.DestroyImmediate(old.gameObject);
+            foreach (var es in UnityEngine.Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(UnityEngine.FindObjectsSortMode.None))
+                UnityEngine.Object.DestroyImmediate(es.gameObject);
             _keyboard = InputSystem.AddDevice<Keyboard>();
             _mouse = InputSystem.AddDevice<Mouse>();
             GameApp.CreateEventSystem = false;
