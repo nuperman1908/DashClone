@@ -74,6 +74,41 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Collision_No_Ground_On_Seam_Between_Stacked_Blocks()
+        {
+            // Hai block chồng nhau, khe ở y = 0.2 (trong tầm ySnap). Chạm cạnh chồng block
+            // không được snap lên khe như thể đó là sàn.
+            var level = TestUtil.Flat();
+            level.Add(ObjectType.Block, 5.5f, -0.3f);
+            level.Add(ObjectType.Block, 5.5f, 0.7f);
+            var sim = TestUtil.Sim(level);
+            for (int t = 0; t < TestUtil.Seconds(1f) && sim.Status == SimStatus.Running; t++)
+            {
+                sim.Step(TickInput.None);
+                var p = sim.Players[0];
+                if (p.OnGround)
+                    Assert.That(p.Y - sim.HalfSize(p), Is.EqualTo(0f).Within(1e-4f), "Đứng trên khe giữa hai block");
+            }
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Dead));
+        }
+
+        [Test]
+        public void Collision_Stacked_Blocks_Top_Is_Still_Ground()
+        {
+            // Mặt trên cùng của chồng block vẫn là sàn.
+            var level = TestUtil.Flat();
+            for (int x = 4; x < 10; x++)
+            {
+                level.Add(ObjectType.Block, x + 0.5f, -0.3f);
+                level.Add(ObjectType.Block, x + 0.5f, 0.2f);
+            }
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.6f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+            Assert.That(sim.Players[0].Y, Is.EqualTo(1.2f).Within(1e-4f));
+        }
+
+        [Test]
         public void Collision_Dies_On_Spike()
         {
             var level = TestUtil.Flat().Add(ObjectType.Spike, 5.5f, 0.5f);

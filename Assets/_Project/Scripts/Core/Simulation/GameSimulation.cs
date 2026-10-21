@@ -457,6 +457,9 @@ namespace DashClone.Core
                     float pen = blockTopL - bottomL;
                     if (lv <= 0f && pen >= -Eps && pen <= Config.ySnap)
                     {
+                        // Mặt trên bị block khác đè kín (khe giữa hai block chồng nhau) thì không phải sàn.
+                        if (!FaceExposed(k, n, box, b, blockTopL, s, true))
+                            continue;
                         if (blockTopL > groundSurface) groundSurface = blockTopL;
                         if (b.MinX <= p.X && p.X <= b.MaxX && blockTopL > centeredGround) centeredGround = blockTopL;
                         continue;
@@ -464,7 +467,8 @@ namespace DashClone.Core
 
                     // Chạm mặt dưới block.
                     float penC = topL - blockBotL;
-                    if (lv >= 0f && penC >= -Eps && penC <= Config.ySnap)
+                    if (lv >= 0f && penC >= -Eps && penC <= Config.ySnap
+                        && FaceExposed(k, n, box, b, blockBotL, s, false))
                     {
                         ZoneFlags z = ZonesAt(b);
                         if ((z & ZoneFlags.F) != 0)
@@ -563,6 +567,47 @@ namespace DashClone.Core
 
             if (flipFromF && p.OnCeiling)
                 FlipGravity(ref p);
+        }
+
+        /// <summary>
+        /// Mặt trên (<paramref name="top"/> = true) hoặc mặt dưới của block _query[self] có lộ ra trong
+        /// khoảng x người chơi chồng lên nó không. Mặt bị các solid khác áp sát che kín (block chồng nhau)
+        /// thì không được tính là sàn/trần, nếu không người chơi đứng cạnh chồng block sẽ bị snap vào khe.
+        /// </summary>
+        bool FaceExposed(int self, int n, in Aabb box, in Aabb b, float faceL, int s, bool top)
+        {
+            float lo = Math.Max(box.MinX, b.MinX);
+            float hi = Math.Min(box.MaxX, b.MaxX);
+            // Điểm có thể lộ: đầu khoảng, và mép phải của từng block che.
+            if (!FacePointCovered(lo, self, n, faceL, s, top))
+                return true;
+            for (int k = 0; k < n; k++)
+            {
+                if (k == self) continue;
+                var c = BoundsOf(_query[k]);
+                if (c.MaxX >= hi - Eps || c.MaxX < lo) continue;
+                if (!FacePointCovered(c.MaxX, self, n, faceL, s, top))
+                    return true;
+            }
+            return false;
+        }
+
+        bool FacePointCovered(float x, int self, int n, float faceL, int s, bool top)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                if (k == self) continue;
+                var c = BoundsOf(_query[k]);
+                if (c.MinX > x + Eps || c.MaxX <= x + Eps) continue;
+                float cTopL = s > 0 ? c.MaxY : -c.MinY;
+                float cBotL = s > 0 ? c.MinY : -c.MaxY;
+                // Block che phải chiếm ngay phần không gian phía ngoài mặt.
+                bool covers = top
+                    ? cBotL <= faceL + Eps && cTopL > faceL + Eps
+                    : cTopL >= faceL - Eps && cBotL < faceL - Eps;
+                if (covers) return true;
+            }
+            return false;
         }
 
         ZoneFlags ZonesAt(in Aabb area)
