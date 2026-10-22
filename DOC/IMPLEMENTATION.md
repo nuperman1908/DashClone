@@ -250,4 +250,5 @@ Khác FDD / còn giới hạn:
 - Chơi thử chạy trên bản level đã qua JSON (số làm tròn 4 chữ số như khi lưu) để replay thắng xác minh đúng bản sẽ lưu.
 - Màn chọn level chưa có tab "Của tôi"; chơi và Practice level người dùng đặt ở màn Level của tôi.
 - Hộp thoại xuất luôn kèm replay khi level đã xác minh (không có ô bỏ chọn).
-- Chưa đo: 20.000 object (A3, A7), máy yếu với nhạc 6 phút, mp3 trên từng nền tảng, cảm ứng trên thiết bị thật.
+- Đã đo 20.000 object phần Core (`ScaleTests`, dotnet, 2026-10-22): bake 16–19 ms (rải đều / dồn vào 200 block), mô phỏng ≤ 0,1 ms mỗi frame 4 tick, 0 byte cấp phát trong 1.200 tick. `PairTeleports` từng là O(n²) (373 ms với 20.000 portal vào không có portal ra), nay duyệt ngược còn 8 ms.
+- Chưa đo: `LevelView`/`EditorCanvasView` ở 20.000 object trong Unity (số renderer, draw call, frame time), máy yếu với nhạc 6 phút, mp3 trên từng nền tảng, cảm ứng trên thiết bị thật.
