@@ -142,18 +142,19 @@ namespace DashClone.Core
         /// <summary>Mỗi portal vào ghép với portal ra gần nhất phía sau nó (nếu chưa đặt tham số "dy").</summary>
         static void PairTeleports(BakedObject[] objs)
         {
-            for (int i = 0; i < objs.Length; i++)
+            // Duyệt ngược, nhớ portal ra gần nhất phía sau: O(n) thay vì quét lại từ mỗi portal vào.
+            bool hasOut = false;
+            float outY = 0f;
+            for (int i = objs.Length - 1; i >= 0; i--)
             {
-                if (objs[i].Type != ObjectType.PortalTeleportIn || !float.IsNaN(objs[i].TeleportDy))
-                    continue;
-                objs[i].TeleportDy = 0f;
-                for (int j = i + 1; j < objs.Length; j++)
+                if (objs[i].Type == ObjectType.PortalTeleportOut)
                 {
-                    if (objs[j].Type == ObjectType.PortalTeleportOut)
-                    {
-                        objs[i].TeleportDy = objs[j].Y - objs[i].Y;
-                        break;
-                    }
+                    hasOut = true;
+                    outY = objs[i].Y;
+                }
+                else if (objs[i].Type == ObjectType.PortalTeleportIn && float.IsNaN(objs[i].TeleportDy))
+                {
+                    objs[i].TeleportDy = hasOut ? outY - objs[i].Y : 0f;
                 }
             }
         }
