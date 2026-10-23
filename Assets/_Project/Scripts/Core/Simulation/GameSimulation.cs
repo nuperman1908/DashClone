@@ -25,9 +25,14 @@ namespace DashClone.Core
         public int Tick { get; private set; }
         public SimStatus Status { get; private set; }
         public int SpeedIndex;
+        /// <summary>+1 chạy sang phải, -1 sang trái (tùy chọn Reverse của pad/orb).</summary>
+        public int Direction = 1;
+        /// <summary>Mirror portal: chỉ đảo hình ảnh, không đổi vật lý.</summary>
+        public bool Mirrored;
         /// <summary>Icon gây ra cái chết, -1 nếu chưa chết.</summary>
         public int DeadPlayer { get; private set; } = -1;
 
+        readonly bool[][] _activated;
         readonly int[] _query = new int[QueryCapacity];
         readonly int[] _query2 = new int[QueryCapacity];
         int _currentPlayer;
@@ -36,6 +41,9 @@ namespace DashClone.Core
         {
             Level = level ?? throw new ArgumentNullException(nameof(level));
             Config = config ?? throw new ArgumentNullException(nameof(config));
+            _activated = new bool[MaxPlayers][];
+            for (int i = 0; i < MaxPlayers; i++)
+                _activated[i] = new bool[level.Count];
             Reset();
         }
 
@@ -73,7 +81,11 @@ namespace DashClone.Core
             Status = SimStatus.Running;
             DeadPlayer = -1;
             SpeedIndex = start.Speed;
+            Direction = 1;
+            Mirrored = false;
             PlayerCount = 1;
+            for (int i = 0; i < MaxPlayers; i++)
+                Array.Clear(_activated[i], 0, _activated[i].Length);
 
             var p = new PlayerState
             {
@@ -123,10 +135,26 @@ namespace DashClone.Core
 
             float dt = PhysicsConfig.TickDt;
             var form = FormRegistry.Get(p.Form);
-            form.UpdateVelocity(this, ref p, input);
+
+            if (p.Dashing && !input.Held)
+                p.Dashing = false;
+            if (p.Dashing)
+            {
+                p.VelY = p.DashVelY;
+            }
+            else if (p.PressBuffered && TouchingUsableOrb(index, in p))
+            {
+                // Orb được ưu tiên hơn nhảy/đảo của form: tick này form không nhận nút,
+                // lần bấm để dành cho orb ở bước xử lý trigger.
+                form.UpdateVelocity(this, ref p, TickInput.None);
+            }
+            else
+            {
+                form.UpdateVelocity(this, ref p, input);
+            }
 
             // 3. Trục x: tốc độ ngang không đổi.
-            p.X += HorizontalSpeed * dt;
+            p.X += Direction * HorizontalSpeed * dt;
             // 4. Trục y: như game gốc (PlayerObject::updateJump chạy trước, rồi mới cộng vị trí) —
             //    vận tốc đã cập nhật ở bước 2 nhân dt (Euler bán ẩn). Nhờ vậy apex cube = 2.128 ≈ 2.1333 đo được.
             p.Y += p.VelY * dt;
@@ -150,6 +178,7 @@ namespace DashClone.Core
             }
 
             UpdateZones(ref p);
+            ProcessTriggers(index, ref p, input);
 
             if (p.X >= Level.FinishX)
             {
@@ -256,6 +285,8 @@ namespace DashClone.Core
 
             p.Y = ly * s;
             p.VelY = lv * s;
+            if (grounded || ceiled)
+                p.Dashing = false;
 
             if (flipFromF && p.OnCeiling)
                 FlipGravity(ref p);
@@ -355,6 +386,55 @@ namespace DashClone.Core
                 : new Aabb(p.X - h, p.Y - h, p.X + h, p.Y + h + probe);
             ZoneFlags z = ZonesAt(box);
             p.OnJZone = p.OnGround && (z & ZoneFlags.J) != 0;
+            if (p.Dashing && (z & ZoneFlags.S) != 0)
+                p.Dashing = false; // khối S dừng dash
+        }
+
+        // ------------------------------------------------------------------ Portal, pad, orb
+
+        void ProcessTriggers(int index, ref PlayerState p, in TickInput input)
+        {
+            float h = HalfSize(p);
+            var box = Aabb.FromCenter(p.X, p.Y, h, h);
+            int n = Query(Level.Triggers, box, _query);
+            var activated = _activated[index];
+            for (int k = 0; k < n; k++)
+            {
+                int idx = _query[k];
+                ref readonly var obj = ref Level.Objects[idx];
+                if (activated[idx] && !obj.Multi)
+                    continue;
+                var handler = ObjectRegistry.HandlerOf(obj.Type);
+                if (handler == null || !ShapeOf(idx).Intersects(box))
+                    continue;
+                if (handler.RequiresPress && !(p.PressBuffered && input.Held))
+                    continue;
+                activated[idx] = true;
+                if (handler.RequiresPress)
+                    p.PressBuffered = false;
+                handler.Activate(this, index, ref p, in obj);
+                Events.Add(handler.EventType, index, idx, Tick);
+                // Sau khi teleport/đổi kích thước, cập nhật hộp cho các trigger kế tiếp.
+                h = HalfSize(p);
+                box = Aabb.FromCenter(p.X, p.Y, h, h);
+            }
+        }
+
+        bool TouchingUsableOrb(int index, in PlayerState p)
+        {
+            float h = HalfSize(p);
+            var box = Aabb.FromCenter(p.X, p.Y, h, h);
+            int n = Query(Level.Triggers, box, _query2);
+            var activated = _activated[index];
+            for (int k = 0; k < n; k++)
+            {
+                ref readonly var obj = ref Level.Objects[_query2[k]];
+                if (!ObjectRegistry.IsOrb(obj.Type) || (activated[_query2[k]] && !obj.Multi))
+                    continue;
+                if (ShapeOf(_query2[k]).Intersects(box))
+                    return true;
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ API cho form và object
@@ -370,5 +450,8 @@ namespace DashClone.Core
             p.RobotBoosting = false;
             Events.Add(SimEventType.GravityFlip, _currentPlayer, -1, Tick);
         }
+
+        /// <summary>Đã kích hoạt object này chưa (để view ẩn orb đã dùng...).</summary>
+        public bool IsActivated(int player, int objectIndex) => _activated[player][objectIndex];
     }
 }

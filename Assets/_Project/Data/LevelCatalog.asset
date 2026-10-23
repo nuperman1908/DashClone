@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: DashClone.Game::DashClone.Game.LevelCatalog
   levels:
   - {fileID: 4900000, guid: 10e8c563445c0ae4282f54c05ebb282f, type: 3}
+  - {fileID: 4900000, guid: b346d705cfb5b4d4c8b22760eec6b3fc, type: 3}

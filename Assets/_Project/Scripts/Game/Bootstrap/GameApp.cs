@@ -153,7 +153,7 @@ namespace DashClone.Game
                 _playerViews[i].SetVisible(on);
                 if (on) _playerViews[i].Snap(_sim.Players[i]);
             }
-            _cam.Snap(_sim.Players[0], false);
+            _cam.Snap(_sim.Players[0], _sim.Mirrored);
             _world.Render(_cam, _sim.Players[0], 0f, true);
             _levelView.ReleaseAll();
         }
@@ -219,9 +219,28 @@ namespace DashClone.Game
                         LastRunCompleted = true;
                         _world.Pulse(pos, Color.white, 6f);
                         break;
+                    case SimEventType.Orb:
+                        _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color);
+                        break;
+                    case SimEventType.Pad:
+                        _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 1.6f);
+                        break;
+                    case SimEventType.Portal:
+                    case SimEventType.Teleport:
+                        if (e.Object >= 0)
+                        {
+                            _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 3.5f);
+                        }
+                        break;
                 }
             }
             events.Clear();
+        }
+
+        Vector2 ObjectPos(int index)
+        {
+            ref readonly var o = ref _sim.Level.Objects[index];
+            return new Vector2(o.X, o.Y);
         }
 
         void Render(float dt)
@@ -242,7 +261,7 @@ namespace DashClone.Game
             var main = _sim.Players[0];
             var rp = _playerViews[0].Position;
             float camX = main.Alive ? rp.x : main.X;
-            _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, false, 1, dt);
+            _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
             _world.Render(_cam, main, dt, false);
             _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
         }

@@ -40,6 +40,8 @@ namespace DashClone.Core
                 }
             }
 
+            PairTeleports(baked);
+
             if (!hasFinish)
                 finishX = lastX + 10f;
             return new BakedLevel(level, baked, finishX, hasFinish, lastX);
@@ -55,6 +57,11 @@ namespace DashClone.Core
                 X = src.X,
                 Y = src.Y,
                 SourceIndex = sourceIndex,
+                Multi = src.GetBool("multi", false),
+                Reverse = src.GetBool("reverse", false),
+                // Góc xoay trong level theo chiều kim đồng hồ (như editor gốc); dash bay theo mũi tên.
+                DashAngle = (float)(-src.Rot * Math.PI / 180.0),
+                TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
             };
             o.Shape = WorldShape(src, ObjectRegistry.HitboxOf(src.Type, hb));
             return o;
@@ -88,6 +95,26 @@ namespace DashClone.Core
                     : Shape.Box(Aabb.FromCenter(wx, wy, hw, hh));
             }
             return Shape.Oriented(wx, wy, hw, hh, (float)-rad);
+        }
+
+        /// <summary>Mỗi portal vào ghép với portal ra gần nhất phía sau nó (nếu chưa đặt tham số "dy").</summary>
+        static void PairTeleports(BakedObject[] objs)
+        {
+            // Duyệt ngược, nhớ portal ra gần nhất phía sau: O(n) thay vì quét lại từ mỗi portal vào.
+            bool hasOut = false;
+            float outY = 0f;
+            for (int i = objs.Length - 1; i >= 0; i--)
+            {
+                if (objs[i].Type == ObjectType.PortalTeleportOut)
+                {
+                    hasOut = true;
+                    outY = objs[i].Y;
+                }
+                else if (objs[i].Type == ObjectType.PortalTeleportIn && float.IsNaN(objs[i].TeleportDy))
+                {
+                    objs[i].TeleportDy = hasOut ? outY - objs[i].Y : 0f;
+                }
+            }
         }
     }
 }

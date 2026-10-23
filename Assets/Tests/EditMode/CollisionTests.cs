@@ -179,6 +179,25 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void SBlock_Stops_Dash()
+        {
+            var level = TestUtil.Flat();
+            level.Add(ObjectType.OrbDashGreen, 2f, 1f, -30f);
+            level.Add(ObjectType.BlockS, 4.5f, 2.5f);
+            level.Add(ObjectType.BlockS, 4.5f, 1.5f);
+            level.Add(ObjectType.BlockS, 4.5f, 3.5f);
+            var sim = TestUtil.Sim(level);
+            bool dashed = false;
+            for (int t = 1; t <= TestUtil.Seconds(0.6f); t++)
+            {
+                sim.Step(t == 30 ? TickInput.Press : t > 30 ? TickInput.Hold : TickInput.None);
+                if (sim.Players[0].Dashing) dashed = true;
+            }
+            Assert.That(dashed, Is.True);
+            Assert.That(sim.Players[0].Dashing, Is.False);
+        }
+
+        [Test]
         public void Spatial_Grid_Returns_Sorted_Unique()
         {
             var bounds = new[]

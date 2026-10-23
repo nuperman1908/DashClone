@@ -18,7 +18,8 @@ namespace DashClone.Core
     }
 
     /// <summary>
-    /// Bảng tra loại object → vai trò, hitbox (TECH_PLAN 5). Thêm object mới: thêm giá trị enum rồi khai báo ở đây.
+    /// Bảng tra loại object → vai trò, hitbox, hành vi tương tác (TECH_PLAN 5).
+    /// Thêm object mới: thêm giá trị enum, khai báo ở đây và đăng ký <see cref="IInteractable"/> nếu cần.
     /// </summary>
     public static class ObjectRegistry
     {
@@ -94,6 +95,46 @@ namespace DashClone.Core
             if (IsPad(t)) return LocalHitbox.Box(0f, -0.5f + h.padHeight * 0.5f, h.padWidth, h.padHeight);
             if (IsOrb(t)) return LocalHitbox.Box(0f, 0f, h.orbSize, h.orbSize);
             return LocalHitbox.Box(0f, 0f, 1f, 1f);
+        }
+
+        static readonly IInteractable[] Handlers = BuildHandlers();
+
+        public static IInteractable HandlerOf(ObjectType t)
+        {
+            int i = (int)t;
+            return i >= 0 && i < Handlers.Length ? Handlers[i] : null;
+        }
+
+        static IInteractable[] BuildHandlers()
+        {
+            var a = new IInteractable[64 + 1];
+            a[(int)ObjectType.PortalGravityNormal] = new GravityPortal(GravityPortal.Mode.Normal);
+            a[(int)ObjectType.PortalGravityFlip] = new GravityPortal(GravityPortal.Mode.Flip);
+            a[(int)ObjectType.PortalGravityToggle] = new GravityPortal(GravityPortal.Mode.Toggle);
+            a[(int)ObjectType.PortalMirrorOn] = new MirrorPortal(true);
+            a[(int)ObjectType.PortalMirrorOff] = new MirrorPortal(false);
+            a[(int)ObjectType.PortalTeleportIn] = new TeleportPortal();
+
+            a[(int)ObjectType.SpeedHalf] = new SpeedPortal(0);
+            a[(int)ObjectType.Speed1x] = new SpeedPortal(1);
+            a[(int)ObjectType.Speed2x] = new SpeedPortal(2);
+            a[(int)ObjectType.Speed3x] = new SpeedPortal(3);
+            a[(int)ObjectType.Speed4x] = new SpeedPortal(4);
+
+            a[(int)ObjectType.PadPink] = new Pad(Pad.Kind.Pink);
+            a[(int)ObjectType.PadYellow] = new Pad(Pad.Kind.Yellow);
+            a[(int)ObjectType.PadRed] = new Pad(Pad.Kind.Red);
+            a[(int)ObjectType.PadBlue] = new Pad(Pad.Kind.Blue);
+
+            a[(int)ObjectType.OrbPink] = new Orb(Orb.Kind.Pink);
+            a[(int)ObjectType.OrbYellow] = new Orb(Orb.Kind.Yellow);
+            a[(int)ObjectType.OrbRed] = new Orb(Orb.Kind.Red);
+            a[(int)ObjectType.OrbBlue] = new Orb(Orb.Kind.Blue);
+            a[(int)ObjectType.OrbGreen] = new Orb(Orb.Kind.Green);
+            a[(int)ObjectType.OrbBlack] = new Orb(Orb.Kind.Black);
+            a[(int)ObjectType.OrbDashGreen] = new DashOrb(false);
+            a[(int)ObjectType.OrbDashPink] = new DashOrb(true);
+            return a;
         }
     }
 }

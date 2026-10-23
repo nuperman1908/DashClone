@@ -11,6 +11,14 @@ namespace DashClone.Core
         public float Y;
         /// <summary>Chỉ số trong <see cref="LevelData.Objects"/> gốc.</summary>
         public int SourceIndex;
+        /// <summary>Cho phép kích hoạt lặp (Multi-Activate).</summary>
+        public bool Multi;
+        /// <summary>Tùy chọn Reverse của pad/orb.</summary>
+        public bool Reverse;
+        /// <summary>Dash orb: hướng bay (radian, 0 = sang phải, dương = hướng lên).</summary>
+        public float DashAngle;
+        /// <summary>Teleport: độ lệch y tới portal ra.</summary>
+        public float TeleportDy;
     }
 
     /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>

@@ -165,8 +165,10 @@ namespace DashClone.Game
                     sr.transform.localRotation = Quaternion.Euler(0f, 0f, def.SpinDegPerSec * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
                 if (def.Pulse)
                 {
-                    float s = pulse * def.Size.x;
+                    bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;
+                    float s = (used ? 0.7f : pulse) * def.Size.x;
                     sr.transform.localScale = new Vector3(s, s, 1f);
+                    sr.color = def.Color.WithAlpha(used ? 0.3f : def.Color.a);
                 }
             }
         }
