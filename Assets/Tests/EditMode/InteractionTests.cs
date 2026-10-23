@@ -31,6 +31,16 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Size_Portal_Makes_Mini()
+        {
+            var level = TestUtil.Flat().Add(ObjectType.PortalSizeMini, 2f, 1.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(sim.Players[0].Mini, Is.True);
+            Assert.That(sim.HalfSize(sim.Players[0]), Is.EqualTo(0.25f));
+        }
+
+        [Test]
         public void Form_Portal_Sets_Corridor_Around_Portal()
         {
             // Pad đỏ đưa cube lên cao rồi đi qua portal ship đặt ở y = 7: vùng 10 block quanh portal → đáy 2.
@@ -163,6 +173,38 @@ namespace DashClone.Tests
             var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Ship).Add(ObjectType.OrbBlue, 3f, 0.5f));
             TestUtil.Run(sim, TestUtil.Seconds(0.4f), t => t == TestUtil.Seconds(0.27f) ? TickInput.Press : TickInput.None);
             Assert.That(sim.Players[0].Gravity, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void Dual_Portal_Spawns_Mirrored_Second_Icon()
+        {
+            var level = TestUtil.Flat()
+                .Add(ObjectType.PortalDualOn, 2f, 1.5f)
+                .Add(ObjectType.PortalDualOff, 40f, 1.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.5f), TickInput.None);
+            Assert.That(sim.Dual, Is.True);
+            Assert.That(sim.PlayerCount, Is.EqualTo(2));
+            var a = sim.Players[0];
+            var b = sim.Players[1];
+            Assert.That(b.Gravity, Is.EqualTo(-a.Gravity));
+            Assert.That(a.CorridorTop - a.CorridorBottom, Is.EqualTo(9f), "Dual cube khóa lưới 9 block");
+            Assert.That(b.Y, Is.EqualTo(a.CorridorTop - 0.5f).Within(1e-3f));
+
+            TestUtil.Run(sim, TestUtil.Seconds(4f), TickInput.None);
+            Assert.That(sim.Dual, Is.False);
+            Assert.That(sim.PlayerCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Dual_One_Dies_Both_Die()
+        {
+            var level = TestUtil.Flat().Add(ObjectType.PortalDualOn, 2f, 1.5f);
+            level.Add(ObjectType.Spike, 8.5f, 8.5f, 180f); // trên trần, chỉ icon thứ hai chạm
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(1.5f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Dead));
+            Assert.That(sim.DeadPlayer, Is.EqualTo(1));
         }
 
         [Test]

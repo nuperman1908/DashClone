@@ -113,12 +113,19 @@ namespace DashClone.Core
             a[(int)ObjectType.PortalBall] = new FormPortal(FormKind.Ball);
             a[(int)ObjectType.PortalUfo] = new FormPortal(FormKind.Ufo);
             a[(int)ObjectType.PortalWave] = new FormPortal(FormKind.Wave);
+            a[(int)ObjectType.PortalRobot] = new FormPortal(FormKind.Robot);
+            a[(int)ObjectType.PortalSpider] = new FormPortal(FormKind.Spider);
+            a[(int)ObjectType.PortalSwing] = new FormPortal(FormKind.Swing);
 
             a[(int)ObjectType.PortalGravityNormal] = new GravityPortal(GravityPortal.Mode.Normal);
             a[(int)ObjectType.PortalGravityFlip] = new GravityPortal(GravityPortal.Mode.Flip);
             a[(int)ObjectType.PortalGravityToggle] = new GravityPortal(GravityPortal.Mode.Toggle);
+            a[(int)ObjectType.PortalSizeMini] = new SizePortal(true);
+            a[(int)ObjectType.PortalSizeNormal] = new SizePortal(false);
             a[(int)ObjectType.PortalMirrorOn] = new MirrorPortal(true);
             a[(int)ObjectType.PortalMirrorOff] = new MirrorPortal(false);
+            a[(int)ObjectType.PortalDualOn] = new DualPortal(true);
+            a[(int)ObjectType.PortalDualOff] = new DualPortal(false);
             a[(int)ObjectType.PortalTeleportIn] = new TeleportPortal();
 
             a[(int)ObjectType.SpeedHalf] = new SpeedPortal(0);

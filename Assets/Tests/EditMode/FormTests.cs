@@ -63,6 +63,24 @@ namespace DashClone.Tests
             Assert.That(sim.Players[0].Y, Is.GreaterThan(y));
         }
 
+        [TestCase(false, 3.5111f)]
+        [TestCase(true, 2.7666f)]
+        public void Robot_Hold_Apex(bool mini, float expected)
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Robot, mini));
+            float apex = TestUtil.MaxBottom(sim, TestUtil.Seconds(0.45f), TestUtil.HoldFromStart);
+            apex = Math.Max(apex, TestUtil.MaxBottom(sim, TestUtil.Seconds(0.3f), _ => TickInput.None));
+            Assert.That(apex, Is.EqualTo(expected).Within(Tol));
+        }
+
+        [Test]
+        public void Robot_Tap_Is_Lower_Than_Hold()
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Robot));
+            float tap = TestUtil.MaxBottom(sim, TestUtil.Seconds(0.8f), TestUtil.TapAt1);
+            Assert.That(tap, Is.GreaterThan(0.2f).And.LessThan(3.0f));
+        }
+
         [Test]
         public void Ship_Hold_Rises_Release_Falls()
         {
@@ -87,21 +105,59 @@ namespace DashClone.Tests
             Assert.That(sim.Players[0].Y + 0.5f, Is.EqualTo(8f).Within(1e-3f));
         }
 
-        // Trần cao: GDD 4.3 — Ship 10, Ball 8, UFO 10, Wave 10.
+        [Test]
+        public void Swing_Press_Flips_Anywhere()
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Swing));
+            sim.Step(TickInput.Press);
+            Assert.That(sim.Players[0].Gravity, Is.EqualTo(-1));
+            TestUtil.Run(sim, 30, TickInput.None);
+            sim.Step(TickInput.Press); // giữa không vẫn đảo
+            Assert.That(sim.Players[0].Gravity, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Spider_Teleports_To_Ceiling()
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Spider));
+            TestUtil.Run(sim, 2, TickInput.None);
+            sim.Step(TickInput.Press);
+            var p = sim.Players[0];
+            Assert.That(p.Gravity, Is.EqualTo(-1));
+            Assert.That(p.Y + 0.5f, Is.EqualTo(9f).Within(1e-3f), "Trần spider 9 block");
+        }
+
+        [Test]
+        public void Spider_Teleports_To_Block_Underside()
+        {
+            var level = TestUtil.Flat(FormKind.Spider);
+            for (int x = 0; x < 6; x++)
+                level.Add(ObjectType.Block, x + 0.5f, 4.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, 2, TickInput.None);
+            sim.Step(TickInput.Press);
+            Assert.That(sim.Players[0].Y + 0.5f, Is.EqualTo(4f).Within(1e-3f));
+            TestUtil.Run(sim, 10, TickInput.Hold);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+        }
+
+        // Trần cao: GDD 4.3 — Ship 10, Ball 8, UFO 10, Spider 9, Swing 10, Wave 10.
         [TestCase(FormKind.Ship, 10f)]
         [TestCase(FormKind.Ufo, 10f)]
         [TestCase(FormKind.Wave, 10f)]
+        [TestCase(FormKind.Swing, 10f)]
         [TestCase(FormKind.Ball, 8f)]
+        [TestCase(FormKind.Spider, 9f)]
         public void Ceilings(FormKind form, float expected)
         {
             var sim = TestUtil.Sim(TestUtil.Flat(form));
             float maxTop = float.MinValue;
             for (int t = 1; t <= TestUtil.Seconds(4f) && sim.Status == SimStatus.Running; t++)
             {
-                // UFO cần bấm lặp; các form khác giữ nút (ball đảo một lần).
+                // UFO cần bấm lặp; các form khác giữ nút (ball/swing/spider đảo một lần).
                 TickInput input = form == FormKind.Ufo
                     ? (t % 30 == 1 ? TickInput.Press : TickInput.None)
-                    : form == FormKind.Ball
+                    : (form == FormKind.Ball || form == FormKind.Swing || form == FormKind.Spider)
                         ? (t == 5 ? TickInput.Press : TickInput.None)
                         : TestUtil.HoldFromStart(t);
                 sim.Step(input);
@@ -109,6 +165,14 @@ namespace DashClone.Tests
             }
             Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
             Assert.That(maxTop, Is.EqualTo(expected).Within(1e-3f));
+        }
+
+        [TestCase(FormKind.Cube)]
+        [TestCase(FormKind.Robot)]
+        public void Cube_And_Robot_Have_No_Ceiling(FormKind form)
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(form));
+            Assert.That(sim.Players[0].HasCorridor, Is.False);
         }
     }
 }

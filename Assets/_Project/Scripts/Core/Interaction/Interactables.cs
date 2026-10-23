@@ -53,6 +53,16 @@ namespace DashClone.Core
         }
     }
 
+    public sealed class SizePortal : IInteractable
+    {
+        readonly bool _mini;
+        public SizePortal(bool mini) { _mini = mini; }
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Portal;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj) => p.Mini = _mini;
+    }
+
     public sealed class MirrorPortal : IInteractable
     {
         readonly bool _on;
@@ -61,6 +71,17 @@ namespace DashClone.Core
         public SimEventType EventType => SimEventType.Portal;
 
         public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj) => sim.Mirrored = _on;
+    }
+
+    public sealed class DualPortal : IInteractable
+    {
+        readonly bool _on;
+        public DualPortal(bool on) { _on = on; }
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Portal;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+            => sim.SetDual(_on, ref p, in obj);
     }
 
     public sealed class TeleportPortal : IInteractable

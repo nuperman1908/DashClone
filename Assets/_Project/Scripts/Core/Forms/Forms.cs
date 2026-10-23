@@ -115,4 +115,98 @@ namespace DashClone.Core
             p.VelY = lv * p.Gravity;
         }
     }
+
+    /// <summary>Robot: giữ nút để bay cao hơn, tối đa <see cref="RobotConfig.maxHoldTime"/>.</summary>
+    public sealed class RobotForm : IFormBehaviour
+    {
+        public FormKind Kind => FormKind.Robot;
+        public bool CanTouchCeiling => false;
+
+        /// <summary>
+        /// v0 sao cho giữ đủ thời gian T (vận tốc giữ nguyên) rồi rơi tự do đạt đúng apex tối đa:
+        /// apex = v0·T + v0²/(2g).
+        /// </summary>
+        public static float LaunchVelocity(float g, float apex, float holdTime)
+            => (float)(-g * holdTime + Math.Sqrt(g * g * holdTime * holdTime + 2.0 * g * apex));
+
+        public void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input)
+        {
+            var r = sim.Config.robot;
+            float g = sim.Config.cube.gravity * r.gravityFactor;
+            int maxTicks = (int)Math.Round(r.maxHoldTime * PhysicsConfig.TickRate);
+            float lv = p.LocalVelY;
+
+            if (p.OnGround && input.Held && (p.PressBuffered || !p.OnJZone))
+            {
+                float ticksTime = maxTicks * PhysicsConfig.TickDt;
+                lv = LaunchVelocity(g, p.Mini ? r.miniMaxApex : r.maxApex, ticksTime);
+                p.PressBuffered = false;
+                p.RobotBoosting = true;
+                p.RobotHoldTicks = 0;
+                p.OnGround = false;
+                sim.Emit(SimEventType.Jump, ref p);
+            }
+
+            if (p.RobotBoosting && input.Held && p.RobotHoldTicks < maxTicks)
+            {
+                // Game gốc cộng bù đúng phần trọng lực khi còn giữ nút: vận tốc giữ nguyên.
+                p.RobotHoldTicks++;
+            }
+            else
+            {
+                p.RobotBoosting = false;
+                lv -= g * PhysicsConfig.TickDt;
+                if (lv < -r.maxFallSpeed) lv = -r.maxFallSpeed;
+            }
+            p.VelY = lv * p.Gravity;
+        }
+    }
+
+    /// <summary>Spider: bấm khi chạm đất thì dịch chuyển tức thời tới bề mặt đối diện và đảo trọng lực.</summary>
+    public sealed class SpiderForm : IFormBehaviour
+    {
+        public FormKind Kind => FormKind.Spider;
+        public bool CanTouchCeiling => false;
+
+        public void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input)
+        {
+            var sp = sim.Config.spider;
+            if (p.OnGround && p.PressBuffered)
+            {
+                p.PressBuffered = false;
+                sim.SpiderTeleport(ref p);
+                p.VelY = 0f;
+                return;
+            }
+            float lv = p.LocalVelY;
+            lv -= sim.Config.cube.gravity * sp.gravityFactor * PhysicsConfig.TickDt;
+            if (lv < -sp.maxFallSpeed) lv = -sp.maxFallSpeed;
+            p.VelY = lv * p.Gravity;
+        }
+    }
+
+    /// <summary>Swing: bấm (ở bất kỳ đâu) để đảo trọng lực, quỹ đạo cong.</summary>
+    public sealed class SwingForm : IFormBehaviour
+    {
+        public FormKind Kind => FormKind.Swing;
+        public bool CanTouchCeiling => true;
+
+        public void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input)
+        {
+            var s = sim.Config.swing;
+            if (p.PressBuffered)
+            {
+                p.PressBuffered = false;
+                sim.FlipGravity(ref p);
+                // Game gốc: đảo trọng lực rồi giữ 80% vận tốc hiện có.
+                p.VelY *= s.flipVelocityFactor;
+                p.OnGround = false;
+                p.OnCeiling = false;
+            }
+            float lv = p.LocalVelY;
+            float g = sim.Config.cube.gravity * (p.Mini ? s.miniGravityFactor : s.gravityFactor);
+            lv = FormMath.Clamp(lv - g * PhysicsConfig.TickDt, -s.maxVerticalSpeed, s.maxVerticalSpeed);
+            p.VelY = lv * p.Gravity;
+        }
+    }
 }

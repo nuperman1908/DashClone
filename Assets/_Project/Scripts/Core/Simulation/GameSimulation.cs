@@ -29,6 +29,7 @@ namespace DashClone.Core
         public int Direction = 1;
         /// <summary>Mirror portal: chỉ đảo hình ảnh, không đổi vật lý.</summary>
         public bool Mirrored;
+        public bool Dual { get; private set; }
         /// <summary>Icon gây ra cái chết, -1 nếu chưa chết.</summary>
         public int DeadPlayer { get; private set; } = -1;
 
@@ -83,6 +84,7 @@ namespace DashClone.Core
             SpeedIndex = start.Speed;
             Direction = 1;
             Mirrored = false;
+            Dual = false;
             PlayerCount = 1;
             for (int i = 0; i < MaxPlayers; i++)
                 Array.Clear(_activated[i], 0, _activated[i].Length);
@@ -122,12 +124,16 @@ namespace DashClone.Core
             for (int i = 0; i < MaxPlayers; i++)
                 PreviousPlayers[i] = Players[i];
 
-            // Mỗi icon chạy một lượt (tập 10 thêm icon thứ hai cho chế độ dual).
-            for (int i = 0; i < PlayerCount && Status == SimStatus.Running; i++)
+            // Dual có thể bật giữa tick: chỉ chạy những icon có từ đầu tick.
+            int count = PlayerCount;
+            for (int i = 0; i < count && Status == SimStatus.Running; i++)
             {
                 _currentPlayer = i;
                 StepPlayer(i, input);
             }
+            // Icon thứ hai vừa sinh ra trong tick này: bắt đầu nội suy từ chính nó.
+            if (PlayerCount > count)
+                PreviousPlayers[1] = Players[1];
         }
 
         void StepPlayer(int index, in TickInput input)
@@ -458,10 +464,10 @@ namespace DashClone.Core
             Events.Add(SimEventType.GravityFlip, _currentPlayer, -1, Tick);
         }
 
-        /// <summary>Đặt vùng chơi theo form hiện tại. Đáy làm tròn theo lưới, không thấp hơn sàn.</summary>
+        /// <summary>Đặt vùng chơi theo form hiện tại (hoặc dual). Đáy làm tròn theo lưới, không thấp hơn sàn.</summary>
         public void ApplyCorridor(ref PlayerState p, float anchorY, float overrideBottom)
         {
-            float height = Config.CeilingFor(p.Form);
+            float height = Dual ? DualHeight(p.Form) : Config.CeilingFor(p.Form);
             if (height <= 0f)
             {
                 p.HasCorridor = false;
@@ -470,10 +476,99 @@ namespace DashClone.Core
             float bottom = !float.IsNaN(overrideBottom)
                 ? overrideBottom
                 : (float)Math.Floor(anchorY - height * 0.5f + 0.5f);
+            if (Dual && p.HasCorridor)
+                bottom = p.CorridorBottom; // dual giữ nguyên lưới đã khóa
             if (bottom < 0f) bottom = 0f;
             p.HasCorridor = true;
             p.CorridorBottom = bottom;
             p.CorridorTop = bottom + height;
+        }
+
+        float DualHeight(FormKind f)
+            => f == FormKind.Ship || f == FormKind.Ufo || f == FormKind.Swing || f == FormKind.Wave
+                ? Config.dualCorridorHeightFlying
+                : Config.dualCorridorHeight;
+
+        /// <summary>Bật/tắt dual (GDD 5.2): icon thứ hai đối xứng qua tâm vùng chơi, trọng lực ngược.</summary>
+        public void SetDual(bool on, ref PlayerState p, in BakedObject portal)
+        {
+            if (on == Dual)
+                return;
+            if (on)
+            {
+                Dual = true;
+                p.HasCorridor = false;
+                ApplyCorridor(ref p, portal.Y, portal.CorridorBottom);
+                var q = p;
+                q.Gravity = -p.Gravity;
+                q.Y = p.CorridorBottom + p.CorridorTop - p.Y;
+                q.VelY = -p.VelY;
+                q.OnGround = false;
+                q.OnCeiling = false;
+                q.PressBuffered = false;
+                Players[1] = q;
+                PlayerCount = 2;
+                Array.Copy(_activated[0], _activated[1], _activated[0].Length);
+            }
+            else
+            {
+                Dual = false;
+                PlayerCount = 1;
+                float anchor = p.HasCorridor ? (p.CorridorBottom + p.CorridorTop) * 0.5f : p.Y;
+                p.HasCorridor = false;
+                ApplyCorridor(ref p, anchor, float.NaN);
+                if (_currentPlayer == 1)
+                    Players[0] = p; // icon thứ hai chạm portal gộp: icon còn lại tiếp tục từ vị trí này
+            }
+        }
+
+        /// <summary>Spider: tìm bề mặt gần nhất phía "trên" (theo trọng lực), dịch tới đó và đảo trọng lực.</summary>
+        public void SpiderTeleport(ref PlayerState p)
+        {
+            float h = HalfSize(p);
+            int s = p.Gravity;
+            float topL = p.Y * s + h;
+            float range = Config.spider.ceiling + 1f;
+            float best = float.PositiveInfinity;
+
+            if (p.HasCorridor)
+            {
+                float ceilL = s > 0 ? p.CorridorTop : -p.CorridorBottom;
+                if (ceilL >= topL - Eps) best = ceilL;
+            }
+            else if (s < 0)
+            {
+                best = 0f; // trọng lực ngược không có trần: "phía trên" là sàn y = 0
+            }
+
+            // Hộp quét theo hướng ngược trọng lực.
+            var sweep = s > 0
+                ? new Aabb(p.X - h, p.Y, p.X + h, p.Y + h + range)
+                : new Aabb(p.X - h, p.Y - h - range, p.X + h, p.Y);
+            int n = Query(Level.Solids, sweep, _query);
+            for (int k = 0; k < n; k++)
+            {
+                var b = BoundsOf(_query[k]);
+                if (sweep.OverlapX(b) <= Eps)
+                    continue;
+                float botL = s > 0 ? b.MinY : -b.MaxY;
+                if (botL >= topL - Eps && botL < best)
+                    best = botL;
+            }
+
+            if (!float.IsPositiveInfinity(best) && best - topL <= range)
+            {
+                float newLy = best - h;
+                p.Y = newLy * s;
+                FlipGravity(ref p);
+                p.OnGround = true;
+            }
+            else
+            {
+                FlipGravity(ref p);
+            }
+            p.VelY = 0f;
+            Events.Add(SimEventType.Teleport, _currentPlayer, -1, Tick);
         }
 
         /// <summary>Đã kích hoạt object này chưa (để view ẩn orb đã dùng...).</summary>

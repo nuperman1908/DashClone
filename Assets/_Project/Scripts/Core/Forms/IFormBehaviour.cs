@@ -28,7 +28,9 @@ namespace DashClone.Core
             new BallForm(),
             new UfoForm(),
             new WaveForm(),
-            // RobotForm, SpiderForm, SwingForm: tập 10
+            new RobotForm(),
+            new SpiderForm(),
+            new SwingForm(),
         };
 
         public static IFormBehaviour Get(FormKind kind) => Forms[(int)kind];
