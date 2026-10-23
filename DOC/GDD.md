@@ -93,14 +93,16 @@ Tốc độ ngang không đổi trong cả level, chỉ speed portal mới đổ
 | Tham số | Giá trị | Nhãn |
 |---|---|---|
 | Apex nhảy thường | 2.1333 block | [V] |
-| Apex nhảy giữ nút | 2.233 block | [V] |
-| Apex mini | 1.3583 / 1.435 (giữ) | [V] |
-| Gravity | ≈115 block/s² | [D] |
-| Vận tốc nhảy ban đầu | ≈22.15 block/s (tính từ apex 2.1333 và g = 115) | [D] |
+| Giữ nút | **Không** làm nhảy cao hơn: chỉ tự nhảy lại khi chạm đất | [V] |
+| Apex mini | 1.3583 | [V] |
+| Gravity | 114.98388 block/s² (0.958199 unit/frame²) | [V] |
+| Vận tốc nhảy ban đầu | 22.360064 block/s (11.180032 unit/frame); mini × 0.8 | [V] |
 | Thời gian trên không | ≈0.39 s, tức khoảng 4 block quãng đường ở 1x | [D] |
-| Vận tốc rơi tối đa | Giới hạn, cỡ -26 block/s | [T] |
+| Vận tốc rơi tối đa | 30 block/s (15 unit/frame) | [V] |
 
-Nguồn gốc của [D]: tôi nhớ hằng số gốc `jump ≈ 11.180032` và `gravity ≈ 0.958199` (unit/frame ở 60 FPS), quy đổi ra ≈22.36 block/s và ≈115 block/s². Dùng apex 2.1333 làm chuẩn, hằng số nào lệch thì chỉnh theo apex.
+Nguồn: hàm `PlayerObject::updateJump` của game gốc (bản decompile, mục 14). Khi nhảy, game chỉ gán vận tốc `m_yStart = 11.180032` unit/frame một lần (mini × 0.8); trọng lực `0.958199` unit/frame² không đổi dù giữ nút hay không (chỉ robot được bù trọng lực khi giữ). Quy đổi: unit/frame × 60 / 30 = block/s, unit/frame² × 3600 / 30 = block/s².
+
+Vật lý chạy 240 bước/giây và mỗi bước cập nhật vận tốc trước rồi mới cộng vị trí (Euler bán ẩn). Với các hằng số trên, cách này cho apex 2.128 (mini 1.354), khớp số đo 2.1333 (mini 1.3583) ở trên. GD Wiki còn ghi 2.233 cho cú nhảy "duy trì" (mini 1.435 khi nhảy nối tiếp nhanh): chênh lệch 0.1 block đúng bằng quãng đi được trong một bước 1/240 s (22.36 / 240 ≈ 0.093), tức do thời điểm game nhận lần bấm so với bước vật lý, không phải do giữ nút. Bản này dùng một độ cao cho mọi cú nhảy.
 
 Hành vi:
 - Chỉ nhảy khi đang chạm đất. Giữ nút thì tự nhảy lại ngay khi chạm đất (auto-jump) **[V]**.
@@ -113,12 +115,12 @@ Hành vi:
 | Form | Quy tắc | Số [V] | Số khởi điểm [T] |
 |---|---|---|---|
 | **Ship** | Giữ nút thì tăng tốc lên, thả thì rơi. Trần cao 10 block | Trần 10 | Gia tốc lên ≈ 0.8×g, gia tốc xuống ≈ 0.6×g, vận tốc dọc tối đa ≈ ±8 block/s. Mini nhanh hơn |
-| **Ball** | Bấm để đảo trọng lực, lăn trên sàn hoặc trần. Trần cao 8 block | Trần 8 | Gravity ≈ 0.6× cube, vận tốc dọc tối đa ≈ ±14 block/s |
+| **Ball** | Bấm để đảo trọng lực, lăn trên sàn hoặc trần. Trần cao 8 block | Trần 8. Gravity 0.6× cube, rơi tối đa 30 block/s (không giới hạn chiều lên) | Vận tốc ngay sau khi đảo ≈ 6 block/s |
 | **UFO** | Mỗi lần bấm là một hop, bấm được giữa không. Trần cao 10 block | Hop 1.5666 (mini 1.2). Trần 10 | Gravity ≈ 0.6× cube, rơi chậm |
 | **Wave** | Giữ thì đi chéo lên, thả thì đi chéo xuống, tốc độ dọc = ±tốc độ ngang. Trần cao 10 block | Dốc ±1 (45°), mini ±2 (≈63.435°). Trần 10 | Không có (đã chính xác) |
-| **Robot** | Giữ nút để nhảy cao hơn, nhảy lâu hơn. Không trần | Apex tối đa 3.5111 (mini 2.7666) | Thời gian giữ tối đa ≈ 0.3 s, lực tăng đều |
-| **Spider** | Bấm để dịch chuyển tức thời tới bề mặt gần nhất phía đối diện rồi đảo trọng lực. Trần cao 9 block | Trần 9 | Tầm dịch chuyển tối đa = trần |
-| **Swing** | Bấm để đảo trọng lực, di chuyển theo đường cong. Trần cao 10 block | Trần 10 | Gia tốc ≈ 0.7× cube, đảo hướng tức thì |
+| **Robot** | Giữ nút để nhảy cao hơn, nhảy lâu hơn. Không trần | Apex tối đa 3.5111 (mini 2.7666). Giữ tối đa 0.25 s (60 bước), khi giữ vận tốc không đổi; trọng lực × 0.9; rơi tối đa 30 block/s | — |
+| **Spider** | Bấm để dịch chuyển tức thời tới bề mặt gần nhất phía đối diện rồi đảo trọng lực. Trần cao 9 block | Trần 9. Gravity 0.6× cube, rơi tối đa 30 block/s | Tầm dịch chuyển tối đa = trần |
+| **Swing** | Bấm để đảo trọng lực, di chuyển theo đường cong. Trần cao 10 block | Trần 10. Gravity 0.4× cube (mini 0.6×), đảo trọng lực giữ 80% vận tốc, vận tốc dọc tối đa ±16 block/s | — |
 
 - Trần cao ở đây là độ cao vùng chơi khi ở mode có biên; cube và robot không có biên **[V]**.
 - **Free Mode** bỏ biên của ship, ball và các mode có biên **[V]**.
@@ -299,7 +301,7 @@ params (dictionary) : tham số riêng (vd. dash speed, multi-activate)
 | Tính xác định | Cùng input và cùng level cho cùng kết quả ở 30, 60, 144 FPS |
 | Hiệu năng | 60 FPS ổn định trên mobile tầm trung, 0 byte GC alloc trong vòng lặp chơi |
 | Độ trễ input | Nút bấm được xử lý trong cùng tick vật lý tiếp theo (≤ 1/240 s) |
-| Vật lý cube | Apex nhảy thường trong khoảng 2.1333 ± 0.05 block, nhảy giữ nút 2.233 ± 0.05 |
+| Vật lý cube | Apex nhảy 2.1333 ± 0.01 block (mini 1.3583 ± 0.01); giữ nút cho đúng cùng độ cao |
 | Tốc độ | Quãng đường 1 giây ở 1x = 10.386 ± 0.01 block |
 | Wave | Góc di chuyển đúng 45° (mini ≈63.435°) |
 
@@ -322,4 +324,5 @@ params (dictionary) : tham số riêng (vd. dash speed, multi-activate)
 - [Portals — GD Wiki (wiki.gg)](https://geometrydash.wiki.gg/wiki/Portals): chiều cao nhảy, trần theo form, tốc độ, quy tắc portal.
 - [Advanced Hitboxes — GD Creator School](https://www.gdcreatorschool.com/docs/guides/gameplay-1/advanced-hitboxes/): hitbox 30×30, Y-snap 24 unit, sub-frame.
 - [Gameplay Objects — GD Creator School](https://www.gdcreatorschool.com/docs/guides/gameplay-1/gameplay-objects/): orb, pad, khối đặc biệt, portal.
+- [camila314/gdp — decompile hàm vật lý của Geometry Dash](https://github.com/camila314/gdp) (`PlayerObject/PlayerObject_updateJump.cpp`, `GJBaseGameLayer/GJBaseGameLayer_update.cpp`): vận tốc nhảy cube, trọng lực, hệ số trọng lực từng form, tốc độ rơi tối đa, robot giữ nút, 240 bước/giây.
 - [Speed Portals (blocks/s) — GD Forum](https://gdforum.freeforums.net/thread/69990/happy-geometry-portals-blocks-second): tốc độ block/s.

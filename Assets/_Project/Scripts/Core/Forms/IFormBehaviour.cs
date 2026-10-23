@@ -12,10 +12,10 @@ namespace DashClone.Core
         bool CanTouchCeiling { get; }
 
         /// <summary>
-        /// Cập nhật <see cref="PlayerState.VelY"/> cho tick này. <paramref name="startVelY"/> là vận tốc
-        /// sau các xung tức thời (nhảy, đảo) và trước gia tốc, để tích phân hình thang chính xác.
+        /// Cập nhật <see cref="PlayerState.VelY"/> cho tick này (xung tức thời rồi gia tốc). Mô phỏng cộng vị trí
+        /// bằng vận tốc mới này, đúng thứ tự của game gốc.
         /// </summary>
-        void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input, out float startVelY);
+        void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input);
     }
 
     /// <summary>Đăng ký form theo <see cref="FormKind"/>.</summary>

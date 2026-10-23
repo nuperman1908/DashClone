@@ -169,8 +169,8 @@ view.Render(sim.Previous, sim.Current, alpha);           // nội suy vị trí
 
 | Test | Điều kiện đạt |
 |---|---|
-| `Cube_Jump_Apex` | Apex nhảy thường 2.1333 ± 0.05 block, giữ nút 2.233 ± 0.05 |
-| `Cube_Mini_Jump_Apex` | 1.3583 ± 0.05, giữ nút 1.435 ± 0.05 |
+| `Cube_Jump_Apex` | Apex nhảy 2.1333 ± 0.01 block; `Cube_Holding_Does_Not_Jump_Higher`: giữ nút cho đúng cùng độ cao |
+| `Cube_Mini_Jump_Apex` | 1.3583 ± 0.01 |
 | `Speed_1x_Distance` | Sau 1 giây đi 10.386 ± 0.01 block, cùng kiểm tra cho 0.5x, 2x, 3x, 4x |
 | `Wave_Slope` | Góc 45°, mini ≈63.435° |
 | `UFO_Hop_Apex` | 1.5666 (mini 1.2) ± 0.05 |
