@@ -1,0 +1,95 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 642276aaa4fd5044883a775b550d7338, type: 3}
+  m_Name: PhysicsConfig
+  m_EditorClassIdentifier: DashClone.Game::DashClone.Game.PhysicsConfigAsset
+  config:
+    speeds:
+    - 8.372
+    - 10.386
+    - 12.914
+    - 15.6
+    - 19.2
+    ySnap: 0.8
+    playerSize: 1
+    innerHitboxSize: 0.5
+    miniScale: 0.5
+    respawnDelay: 0.75
+    worldKillY: 120
+    dualCorridorHeight: 9
+    dualCorridorHeightFlying: 10
+    cube:
+      gravity: 114.98388
+      jumpVelocity: 22.360064
+      miniJumpFactor: 0.8
+      maxFallSpeed: 30
+      airSpinDegPerSec: 420
+    ship:
+      ceiling: 10
+      accelUpFactor: 0.8
+      accelDownFactor: 0.6
+      maxVerticalSpeed: 8
+      miniFactor: 1.25
+    ball:
+      ceiling: 8
+      gravityFactor: 0.6
+      maxFallSpeed: 30
+      flipSpeed: 6
+    ufo:
+      ceiling: 10
+      gravityFactor: 0.6
+      hopApex: 1.5666
+      miniHopApex: 1.2
+      maxFallSpeed: 12
+    wave:
+      ceiling: 10
+      slope: 1
+      miniSlope: 2
+      hitboxScale: 0.4
+    robot:
+      maxApex: 3.5111
+      miniMaxApex: 2.7666
+      gravityFactor: 0.9
+      maxHoldTime: 0.25
+      maxFallSpeed: 30
+    spider:
+      ceiling: 9
+      gravityFactor: 0.6
+      maxFallSpeed: 30
+    swing:
+      ceiling: 10
+      gravityFactor: 0.4
+      miniGravityFactor: 0.6
+      flipVelocityFactor: 0.8
+      maxVerticalSpeed: 16
+    padOrb:
+      pinkPad: 0.7
+      yellowPad: 1.4
+      redPad: 1.8
+      pinkOrb: 0.7
+      yellowOrb: 1
+      redOrb: 1.4
+      greenOrb: 1
+      blackOrb: -1.4
+      blueFlip: 0.4
+      dashSpeedFactor: 2
+    hitboxes:
+      spikeWidth: 0.2
+      spikeHeight: 0.4
+      smallSpikeWidth: 0.15
+      smallSpikeHeight: 0.2
+      sawRadiusRatio: 0.4
+      portalWidth: 1
+      portalHeight: 3
+      padWidth: 0.8
+      padHeight: 0.25
+      orbSize: 1.2

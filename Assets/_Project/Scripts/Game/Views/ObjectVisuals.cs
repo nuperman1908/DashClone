@@ -1,0 +1,146 @@
+using DashClone.Core;
+using UnityEngine;
+
+namespace DashClone.Game
+{
+    /// <summary>Cách vẽ một loại object: sprite, màu, kích thước và lệch tâm cục bộ (block).</summary>
+    public struct VisualDef
+    {
+        public Sprite Sprite;
+        public Color Color;
+        public Vector2 Size;
+        public Vector2 Offset;
+        public int Order;
+        /// <summary>Khối đặc biệt: ẩn khi chơi, chỉ hiện trong editor hoặc khi bật hitbox (GDD 5.4).</summary>
+        public bool EditorOnly;
+        public float SpinDegPerSec;
+        public bool Pulse;
+    }
+
+    public static class Palette
+    {
+        public static readonly Color Green = Hex("#4CFF6A");
+        public static readonly Color Pink = Hex("#FF6AD5");
+        public static readonly Color Purple = Hex("#B45CFF");
+        public static readonly Color Red = Hex("#FF4A3D");
+        public static readonly Color Amber = Hex("#FFB300");
+        public static readonly Color Yellow = Hex("#FFE14A");
+        public static readonly Color Blue = Hex("#3D8BFF");
+        public static readonly Color Cyan = Hex("#3DD8FF");
+        public static readonly Color Orange = Hex("#FF9A3D");
+        public static readonly Color White = Color.white;
+        public static readonly Color Black = Hex("#151515");
+
+        public static readonly Color PlayerPrimary = Hex("#7CFF4F");
+        public static readonly Color PlayerSecondary = Hex("#46E6FF");
+
+        public static Color Hex(string hex)
+            => LevelSerializer.TryParseColor(hex, out float r, out float g, out float b) ? new Color(r, g, b, 1f) : Color.magenta;
+
+        public static Color WithAlpha(this Color c, float a) => new Color(c.r, c.g, c.b, a);
+    }
+
+    /// <summary>Bảng tra hình ảnh theo <see cref="ObjectType"/> (phía Presentation của ObjectRegistry).</summary>
+    public sealed class ObjectVisuals
+    {
+        readonly VisualDef[] _defs = new VisualDef[128];
+
+        public ObjectVisuals(SpriteFactory s)
+        {
+            // Sprite portal đã cao 3 unit, sprite pad đã thấp 0.25 unit: Size chỉ là hệ số nhân.
+            var portal = new Vector2(1.2f, 1f);
+            Def(ObjectType.Block, s.Block, Color.white, Vector2.one, order: 10);
+            Def(ObjectType.Slab, s.Block, Color.white, new Vector2(1f, 0.5f), new Vector2(0f, -0.25f), 10);
+            Def(ObjectType.Slope, s.Slope, Color.white, Vector2.one, order: 10);
+            Def(ObjectType.SlopeWide, s.Slope, Color.white, new Vector2(2f, 1f), order: 10);
+            Def(ObjectType.Spike, s.Spike, Color.white, Vector2.one, order: 11);
+            Def(ObjectType.SpikeSmall, s.Spike, Color.white, new Vector2(1f, 0.5f), new Vector2(0f, -0.25f), 11);
+            Def(ObjectType.Saw, s.Saw, Color.white, Vector2.one, order: 9);
+            _defs[(int)ObjectType.Saw].SpinDegPerSec = -360f;
+            Def(ObjectType.FinishLine, s.White, Palette.White.WithAlpha(0.85f), new Vector2(0.25f, 60f), new Vector2(0f, 30f), 5);
+
+            Def(ObjectType.PortalCube, s.Portal, Palette.Green, portal, order: 20);
+            Def(ObjectType.PortalShip, s.Portal, Palette.Pink, portal, order: 20);
+            Def(ObjectType.PortalBall, s.Portal, Palette.Red, portal, order: 20);
+            Def(ObjectType.PortalUfo, s.Portal, Palette.Amber, portal, order: 20);
+            Def(ObjectType.PortalWave, s.Portal, Palette.Cyan, portal, order: 20);
+            Def(ObjectType.PortalRobot, s.Portal, Palette.White, portal, order: 20);
+            Def(ObjectType.PortalSpider, s.Portal, Palette.Purple, portal, order: 20);
+            Def(ObjectType.PortalSwing, s.Portal, Palette.Yellow, portal, order: 20);
+
+            Def(ObjectType.PortalGravityNormal, s.Portal, Palette.Blue, portal, order: 20);
+            Def(ObjectType.PortalGravityFlip, s.Portal, Palette.Yellow, portal, order: 20);
+            Def(ObjectType.PortalGravityToggle, s.Portal, Palette.Green, portal, order: 20);
+            Def(ObjectType.PortalSizeMini, s.Portal, Palette.Pink, new Vector2(1f, 0.8f), order: 20);
+            Def(ObjectType.PortalSizeNormal, s.Portal, Palette.Green, new Vector2(1f, 0.8f), order: 20);
+            Def(ObjectType.PortalMirrorOn, s.Portal, Palette.Orange, portal, order: 20);
+            Def(ObjectType.PortalMirrorOff, s.Portal, Palette.Blue, portal, order: 20);
+            Def(ObjectType.PortalDualOn, s.Portal, Palette.Orange, portal, order: 20);
+            Def(ObjectType.PortalDualOff, s.Portal, Palette.Blue, portal, order: 20);
+            Def(ObjectType.PortalTeleportIn, s.Portal, Palette.Blue, portal, order: 20);
+            Def(ObjectType.PortalTeleportOut, s.Portal, Palette.Orange, portal, order: 20);
+
+            var speed = new Vector2(1.4f, 1.4f);
+            Def(ObjectType.SpeedHalf, s.Arrow, Palette.Yellow, speed, order: 20);
+            Def(ObjectType.Speed1x, s.Arrow, Palette.Cyan, speed, order: 20);
+            Def(ObjectType.Speed2x, s.Arrow, Palette.Green, speed, order: 20);
+            Def(ObjectType.Speed3x, s.Arrow, Palette.Pink, speed, order: 20);
+            Def(ObjectType.Speed4x, s.Arrow, Palette.Red, speed, order: 20);
+
+            var pad = new Vector2(0.9f, 1f);
+            var padOffset = new Vector2(0f, -0.375f);
+            Def(ObjectType.PadPink, s.Pad, Palette.Pink, pad, padOffset, 15);
+            Def(ObjectType.PadYellow, s.Pad, Palette.Yellow, pad, padOffset, 15);
+            Def(ObjectType.PadRed, s.Pad, Palette.Red, pad, padOffset, 15);
+            Def(ObjectType.PadBlue, s.Pad, Palette.Cyan, pad, padOffset, 15);
+
+            var orb = new Vector2(0.85f, 0.85f);
+            Orb(ObjectType.OrbPink, s.Circle, Palette.Pink, orb);
+            Orb(ObjectType.OrbYellow, s.Circle, Palette.Yellow, orb);
+            Orb(ObjectType.OrbRed, s.Circle, Palette.Red, orb);
+            Orb(ObjectType.OrbBlue, s.Circle, Palette.Cyan, orb);
+            Orb(ObjectType.OrbGreen, s.Circle, Palette.Green, orb);
+            Orb(ObjectType.OrbBlack, s.Circle, Palette.Black, orb);
+            Orb(ObjectType.OrbDashGreen, s.Arrow, Palette.Green, Vector2.one);
+            Orb(ObjectType.OrbDashPink, s.Arrow, Palette.Pink, Vector2.one);
+
+            Zone(ObjectType.BlockD, s, Palette.Cyan);
+            Zone(ObjectType.BlockJ, s, Palette.Yellow);
+            Zone(ObjectType.BlockS, s, Palette.Orange);
+            Zone(ObjectType.BlockH, s, Palette.Green);
+            Zone(ObjectType.BlockF, s, Palette.Purple);
+
+            // Trigger: chỉ hiện khi bật hitbox, như khối đặc biệt.
+            Zone(ObjectType.TriggerMove, s, Palette.Cyan);
+            Zone(ObjectType.TriggerToggle, s, Palette.Red);
+            Zone(ObjectType.TriggerColor, s, Palette.Pink);
+            Zone(ObjectType.TriggerAlpha, s, Palette.White);
+            Zone(ObjectType.TriggerPulse, s, Palette.Yellow);
+            Zone(ObjectType.TriggerSpawn, s, Palette.Green);
+            Zone(ObjectType.TriggerCamera, s, Palette.Orange);
+        }
+
+        VisualDef Def(ObjectType t, Sprite sprite, Color c, Vector2 size, Vector2 offset = default, int order = 10)
+        {
+            var d = new VisualDef { Sprite = sprite, Color = c, Size = size, Offset = offset, Order = order };
+            _defs[(int)t] = d;
+            return d;
+        }
+
+        void Orb(ObjectType t, Sprite sprite, Color c, Vector2 size)
+        {
+            Def(t, sprite, c, size, order: 18);
+            _defs[(int)t].Pulse = true;
+        }
+
+        void Zone(ObjectType t, SpriteFactory s, Color c)
+        {
+            Def(t, s.Block, c.WithAlpha(0.45f), Vector2.one, order: 30);
+            _defs[(int)t].EditorOnly = true;
+        }
+
+        public ref readonly VisualDef Get(ObjectType t) => ref _defs[(int)t];
+
+        public bool Has(ObjectType t) => (int)t >= 0 && (int)t < _defs.Length && _defs[(int)t].Sprite != null;
+    }
+}
