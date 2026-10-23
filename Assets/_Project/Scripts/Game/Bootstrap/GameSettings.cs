@@ -5,7 +5,29 @@ namespace DashClone.Game
     /// <summary>Cài đặt người chơi, lưu bằng PlayerPrefs (GDD 9).</summary>
     public static class GameSettings
     {
+        const string MusicKey = "dash.musicVolume";
+        const string SfxKey = "dash.sfxVolume";
+        const string OffsetKey = "dash.audioOffsetMs";
         const string HitboxKey = "dash.showHitboxes";
+
+        public static float MusicVolume
+        {
+            get => PlayerPrefs.GetFloat(MusicKey, 0.7f);
+            set => PlayerPrefs.SetFloat(MusicKey, Mathf.Clamp01(value));
+        }
+
+        public static float SfxVolume
+        {
+            get => PlayerPrefs.GetFloat(SfxKey, 0.8f);
+            set => PlayerPrefs.SetFloat(SfxKey, Mathf.Clamp01(value));
+        }
+
+        /// <summary>Bù trễ âm thanh so với vật lý (ms). Dương = nhạc phát sớm hơn.</summary>
+        public static int AudioOffsetMs
+        {
+            get => PlayerPrefs.GetInt(OffsetKey, 0);
+            set => PlayerPrefs.SetInt(OffsetKey, Mathf.Clamp(value, -300, 300));
+        }
 
         public static bool ShowHitboxes
         {

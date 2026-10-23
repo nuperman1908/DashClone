@@ -22,6 +22,7 @@ namespace DashClone.Game
         [SerializeField] Material spriteMaterial;
         [SerializeField] float viewWidth = 20f;
 
+        public const string MusicFolder = "Music/";
         public static GameApp Instance { get; private set; }
         /// <summary>Tắt để test không tạo EventSystem (module UI xung đột với InputTestFixture).</summary>
         public static bool CreateEventSystem = true;
@@ -43,6 +44,7 @@ namespace DashClone.Game
         HitboxView _hitboxes;
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
         GameUI _ui;
+        AudioSystem _audio;
         InputReader _input;
         readonly FixedStepRunner _runner = new FixedStepRunner();
 
@@ -87,6 +89,7 @@ namespace DashClone.Game
             _playerViews[0].SetVisible(false);
             _playerViews[1].SetVisible(false);
             _hitboxes = new HitboxView(spriteMaterial);
+            _audio = new AudioSystem(gameObject);
 
             if (CreateEventSystem) EnsureEventSystem();
             // Tạo trong Awake (không phải field initializer): constructor của MonoBehaviour có thể chạy
@@ -143,19 +146,23 @@ namespace DashClone.Game
 
         void WireUi()
         {
-            _ui.PlayClicked += ShowLevelSelect;
-            _ui.SettingsClicked += () => _ui.Show(UIScreen.Settings);
+            _ui.PlayClicked += () => { _audio.Click(); ShowLevelSelect(); };
+            _ui.SettingsClicked += () => { _audio.Click(); _ui.Show(UIScreen.Settings); };
             _ui.QuitClicked += Quit;
-            _ui.BackClicked += ShowMenu;
+            _ui.BackClicked += () => { _audio.Click(); ShowMenu(); };
             _ui.LevelChosen += (i, practice) => StartLevel(i, practice);
             _ui.PauseClicked += Pause;
             _ui.ResumeClicked += Resume;
-            _ui.RestartClicked += () => { _attempt = 0; _checkpoints.Clear(); Restart(); };
+            _ui.RestartClicked += () => { _audio.Click(); _attempt = 0; _checkpoints.Clear(); Restart(); };
             _ui.PracticeToggleClicked += TogglePractice;
             _ui.ExitClicked += ExitToMenu;
             _ui.CheckpointClicked += PlaceCheckpoint;
             _ui.RemoveCheckpointClicked += RemoveCheckpoint;
-            _ui.SettingsChanged += () => _hitboxes.Enabled = GameSettings.ShowHitboxes;
+            _ui.SettingsChanged += () =>
+            {
+                _audio.ApplyVolumes();
+                _hitboxes.Enabled = GameSettings.ShowHitboxes;
+            };
             _hitboxes.Enabled = GameSettings.ShowHitboxes;
         }
 
@@ -226,6 +233,14 @@ namespace DashClone.Game
             var bg = Palette.Hex(level.BackgroundColor);
             _cam.Camera.backgroundColor = Color.Lerp(bg, Color.black, 0.1f);
             _world.SetColors(bg, Palette.Hex(level.GroundColor));
+            AudioClip song = null;
+            if (!string.IsNullOrEmpty(level.Song) && !level.HasUserSong)
+            {
+                song = Resources.Load<AudioClip>(MusicFolder + level.Song);
+                if (song == null)
+                    Debug.LogWarning($"Không tìm thấy nhạc '{level.Song}' trong Resources/{MusicFolder}, dùng vòng nhạc nền đi kèm.");
+            }
+            _audio.PrepareMusic(level.Bpm, song, level.SongOffset);
             _ui.SetPracticeLabel(_practice);
             Restart();
         }
@@ -234,6 +249,7 @@ namespace DashClone.Game
         {
             _sim = null;
             _paused = false;
+            _audio.StopMusic();
             _levelView.ReleaseAll();
             _world.ClearEffects();
             _playerViews[0].SetVisible(false);
@@ -275,6 +291,7 @@ namespace DashClone.Game
             _cam.Snap(_sim.Players[0], _sim.Mirrored);
             _world.Render(_cam, _sim.Players[0], 0f, true);
             _levelView.ReleaseAll();
+            _audio.PlayMusicAt(MusicTime());
             _ui.Show(UIScreen.Hud);
         }
 
@@ -284,24 +301,32 @@ namespace DashClone.Game
             _world.SetColors(_fx.Background, _fx.Ground);
         }
 
+        /// <summary>Thời điểm nhạc theo đồng hồ vật lý.</summary>
+        float MusicTime() => _sim.ElapsedSeconds;
+
         void Pause()
         {
             if (_sim == null || (_ui.Current != UIScreen.Hud && _ui.Current != UIScreen.None)) return;
+            _audio.Click();
             _paused = true;
+            _audio.PauseMusic();
             _ui.Show(UIScreen.Pause);
         }
 
         void Resume()
         {
             if (_sim == null) return;
+            _audio.Click();
             _paused = false;
             _runner.Reset();
             _input.Clear();
+            if (_sim.Status == SimStatus.Running) _audio.PlayMusicAt(MusicTime());
             _ui.Show(UIScreen.Hud);
         }
 
         void TogglePractice()
         {
+            _audio.Click();
             _practice = !_practice;
             _checkpoints.Clear();
             _ui.SetPracticeLabel(_practice);
@@ -310,6 +335,7 @@ namespace DashClone.Game
 
         void ExitToMenu()
         {
+            _audio.Click();
             ReportProgress();
             ShowMenu();
         }
@@ -319,6 +345,7 @@ namespace DashClone.Game
         {
             if (!_practice || _sim == null || _sim.Status != SimStatus.Running) return;
             _checkpoints.Add(_sim.Capture());
+            _audio.Checkpoint();
             _world.Pulse(new Vector2(_sim.Players[0].X, _sim.Players[0].Y), UIFactory.Accent, 2f);
         }
 
@@ -326,6 +353,7 @@ namespace DashClone.Game
         {
             if (!_practice || _checkpoints.Count == 0) return;
             _checkpoints.RemoveAt(_checkpoints.Count - 1);
+            _audio.Click();
         }
 
         void ReportProgress()
@@ -388,6 +416,7 @@ namespace DashClone.Game
             }
 
             _ui.SetProgress(_sim.Progress, _attempt, _practice);
+            _audio.SyncMusic(MusicTime());
         }
 
         void RunTicks(float dt)
@@ -415,11 +444,14 @@ namespace DashClone.Game
                 switch (e.Type)
                 {
                     case SimEventType.Died:
+                        _audio.StopMusic();
+                        _audio.Death();
                         _world.DeathBurst(pos, e.Player == 0 ? Palette.PlayerPrimary : Palette.PlayerSecondary);
                         ReportProgress();
                         break;
                     case SimEventType.Completed:
                         LastRunCompleted = true;
+                        _audio.Win();
                         _world.Pulse(pos, Color.white, 6f);
                         break;
                     case SimEventType.Script:
@@ -452,6 +484,7 @@ namespace DashClone.Game
         void ShowResults()
         {
             ReportProgress();
+            _audio.StopMusic();
             _ui.ShowResults(_sim.Level.Source.Name, Mathf.FloorToInt(_sim.Progress * 100f), _sim.ElapsedSeconds, _attempt, _practice);
         }
 

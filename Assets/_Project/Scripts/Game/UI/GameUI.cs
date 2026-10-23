@@ -176,6 +176,24 @@ namespace DashClone.Game
             var s = NewScreen(UIScreen.Settings, true);
             var col = CenterColumn(s, 900f);
             Title(col, "Cài đặt", 64);
+            _f.Slider(col, "Âm lượng nhạc", 0f, 1f, GameSettings.MusicVolume, (v, t) =>
+            {
+                GameSettings.MusicVolume = v;
+                t.text = Mathf.RoundToInt(v * 100) + "%";
+                SettingsChanged?.Invoke();
+            });
+            _f.Slider(col, "Âm lượng hiệu ứng", 0f, 1f, GameSettings.SfxVolume, (v, t) =>
+            {
+                GameSettings.SfxVolume = v;
+                t.text = Mathf.RoundToInt(v * 100) + "%";
+                SettingsChanged?.Invoke();
+            });
+            _f.Slider(col, "Bù trễ âm thanh (ms)", -30f, 30f, GameSettings.AudioOffsetMs / 10f, (v, t) =>
+            {
+                GameSettings.AudioOffsetMs = Mathf.RoundToInt(v) * 10;
+                t.text = GameSettings.AudioOffsetMs + " ms";
+                SettingsChanged?.Invoke();
+            }, whole: true);
             Button hitbox = null;
             hitbox = _f.Button(col, HitboxLabel(), () =>
             {
