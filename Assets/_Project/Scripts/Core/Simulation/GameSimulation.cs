@@ -159,7 +159,7 @@ namespace DashClone.Core
             PlayerCount = 1;
             for (int i = 0; i < MaxPlayers; i++)
                 Array.Clear(_activated[i], 0, _activated[i].Length);
-            ResetTriggers();
+            ResetTriggers(0f);
 
             var p = new PlayerState
             {
@@ -180,6 +180,24 @@ namespace DashClone.Core
             PreviousPlayers[0] = p;
             PreviousPlayers[1] = default;
             Events.Clear();
+        }
+
+        /// <summary>
+        /// Bắt đầu lại tại vị trí x (nút "Test từ đây" của editor). Dùng thiết lập đầu level;
+        /// object phía trước x không được kích hoạt.
+        /// </summary>
+        public void ResetAt(float startX) => ResetAt(startX, new StartState(Level.Source));
+
+        /// <summary>
+        /// Bắt đầu tại x với form, tốc độ, trọng lực, cỡ cho trước (điểm xuất phát của editor, FDD 14.4;
+        /// tính bằng <see cref="StartState.At"/>). Object phía trước x không được kích hoạt.
+        /// </summary>
+        public void ResetAt(float startX, in StartState start)
+        {
+            Reset(start);
+            ResetTriggers(startX);
+            Players[0].X = startX;
+            PreviousPlayers[0] = Players[0];
         }
 
         // ------------------------------------------------------------------ Step
@@ -309,7 +327,7 @@ namespace DashClone.Core
             _spawnCount = w;
         }
 
-        void ResetTriggers()
+        void ResetTriggers(float startX)
         {
             Array.Clear(_offX, 0, _offX.Length);
             Array.Clear(_offY, 0, _offY.Length);
@@ -318,6 +336,9 @@ namespace DashClone.Core
             _moveCount = 0;
             _spawnCount = 0;
             _nextXTrigger = 0;
+            var xt = Level.XTriggers;
+            while (_nextXTrigger < xt.Length && Level.Objects[xt[_nextXTrigger]].X < startX)
+                _nextXTrigger++;
         }
 
         void StepPlayer(int index, in TickInput input)

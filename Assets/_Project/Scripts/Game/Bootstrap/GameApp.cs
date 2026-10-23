@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using DashClone.Core;
 using Unity.Profiling;
 using UnityEngine;
@@ -24,6 +25,8 @@ namespace DashClone.Game
         [SerializeField] float viewWidth = 20f;
 
         public const string MusicFolder = "Music/";
+        /// <summary>Editor gắn hàm mở cửa sổ Level Editor vào đây (runtime không tham chiếu được UnityEditor).</summary>
+        public static Action OpenLevelEditorHook;
         public static GameApp Instance { get; private set; }
         /// <summary>Tắt để test không tạo EventSystem (module UI xung đột với InputTestFixture).</summary>
         public static bool CreateEventSystem = true;
@@ -65,6 +68,9 @@ namespace DashClone.Game
         PhysicsConfig _config;
         GameSimulation _sim;
         int _levelIndex = -1;
+        LevelData _customLevel;
+        float _startX;
+        StartState _startState;
         int _attempt;
         bool _practice;
         readonly List<SimSnapshot> _checkpoints = new List<SimSnapshot>();
@@ -73,6 +79,7 @@ namespace DashClone.Game
         bool _paused;
         Replay.Player _autoplay;
         float _visualTime;
+        LevelTimeline _timeline;
 
         // ------------------------------------------------------------------ Khởi tạo
 
@@ -108,12 +115,19 @@ namespace DashClone.Game
             // Tạo trong Awake (không phải field initializer): constructor của MonoBehaviour có thể chạy
             // trước khi Input System sẵn sàng hoặc trong chu kỳ vào/ra Play mode, làm action bị tắt.
             _input = new InputReader();
-            _ui = new GameUI(transform, new UIFactory(_sprites.White));
+            _ui = new GameUI(transform, new UIFactory(_sprites.White), Application.isEditor);
             WireUi();
 
             LoadCatalog();
             ApplyMenuLook();
             ShowMenu();
+        }
+
+        void Start()
+        {
+#if UNITY_EDITOR
+            TryStartEditorPlaytest();
+#endif
         }
 
         void OnEnable() => _input?.SetEnabled(true);
@@ -161,6 +175,7 @@ namespace DashClone.Game
         {
             _ui.PlayClicked += () => { _audio.Click(); ShowLevelSelect(); };
             _ui.SettingsClicked += () => { _audio.Click(); _ui.Show(UIScreen.Settings); };
+            _ui.EditorClicked += () => { _audio.Click(); OpenLevelEditorHook?.Invoke(); };
             _ui.QuitClicked += Quit;
             _ui.BackClicked += () => { _audio.Click(); ShowMenu(); };
             _ui.LevelChosen += (i, practice) => StartLevel(i, practice);
@@ -228,14 +243,30 @@ namespace DashClone.Game
         {
             if (index < 0 || index >= _levels.Count) return;
             _levelIndex = index;
+            _customLevel = null;
+            _startX = 0f;
             BeginSession(_levels[index], practice, autoplay);
         }
+
+        /// <summary>Chơi một level bất kỳ trong bộ nhớ (FDD 5.4: overload nhận LevelData), bắt đầu tại x cho trước.</summary>
+        public void StartLevel(LevelData level, float startX = 0f, bool practice = false, Replay autoplay = null)
+        {
+            _levelIndex = -1;
+            _customLevel = level;
+            _startX = Mathf.Max(0f, startX);
+            BeginSession(level, practice, autoplay);
+        }
+
+        /// <summary>Chơi thử một level bất kỳ (từ cửa sổ Level Editor), bắt đầu tại x cho trước.</summary>
+        public void StartCustomLevel(LevelData level, float startX, bool practice) => StartLevel(level, startX, practice);
 
         void BeginSession(LevelData level, bool practice, Replay autoplay)
         {
             _config = NewConfig();
             var baked = LevelBaker.Bake(level, _config);
             _sim = new GameSimulation(baked, _config);
+            _startState = _startX > 0f ? StartState.At(level, _startX) : new StartState(level);
+            _timeline = new LevelTimeline(level, _config);
             _practice = practice;
             _checkpoints.Clear();
             _attempt = 0;
@@ -292,7 +323,8 @@ namespace DashClone.Game
             }
             else
             {
-                _sim.Reset();
+                if (_startX > 0f) _sim.ResetAt(_startX, _startState);
+                else _sim.Reset();
                 _fx.Reset(_sim.Level);
             }
             ApplyLevelLook();
@@ -316,8 +348,8 @@ namespace DashClone.Game
             _world.SetColors(_fx.Background, _fx.Ground);
         }
 
-        /// <summary>Thời điểm nhạc theo đồng hồ vật lý.</summary>
-        float MusicTime() => _sim.ElapsedSeconds;
+        /// <summary>Thời điểm nhạc theo đồng hồ vật lý; bắt đầu giữa level thì cộng thời gian tới x đầu theo portal tốc độ.</summary>
+        float MusicTime() => _sim.ElapsedSeconds + (_startX > 0f ? _timeline.TimeAt(_startX) : 0f);
 
         void Pause()
         {
@@ -352,6 +384,7 @@ namespace DashClone.Game
         {
             _audio.Click();
             ReportProgress();
+            if (_customLevel != null) _ui.Toast("Kết thúc chơi thử");
             ShowMenu();
         }
 
@@ -555,5 +588,33 @@ namespace DashClone.Game
                 _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
             }
         }
+
+        // ------------------------------------------------------------------ Chơi thử từ editor
+
+#if UNITY_EDITOR
+        /// <summary>File do Level Editor ghi trước khi vào Play mode ("Test từ đây").</summary>
+        public static string PlaytestPath => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp", "dashclone_playtest.json"));
+
+        void TryStartEditorPlaytest()
+        {
+            string path = PlaytestPath;
+            if (!File.Exists(path)) return;
+            try
+            {
+                var root = MiniJson.Parse(File.ReadAllText(path)) as Dictionary<string, object>;
+                File.Delete(path);
+                if (root == null) return;
+                var level = LevelSerializer.FromJson((string)root["level"]);
+                float x = root.TryGetValue("startX", out var sx) && sx is double d ? (float)d : 0f;
+                bool practice = root.TryGetValue("practice", out var pr) && pr is bool b && b;
+                StartCustomLevel(level, x, practice);
+                _ui.Toast($"Chơi thử \"{level.Name}\" từ x = {x:0.#}");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Không đọc được level chơi thử: " + e.Message);
+            }
+        }
+#endif
     }
 }

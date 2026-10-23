@@ -172,4 +172,86 @@ namespace DashClone.Tests
             Assert.That(PressedAt(new UnityEngine.Vector2(600, 400)), Is.True);
         }
     }
+
+    /// <summary>
+    /// Input đi qua đúng đường của game: GameApp tự tạo InputReader trong Awake. Đây là đường mà smoke test
+    /// (chạy bằng replay) không phủ; thiếu test này nên lỗi "click không nhảy được" đã lọt qua.
+    /// </summary>
+    public class GameAppInputTests : InputTestFixture
+    {
+        Keyboard _keyboard;
+        Mouse _mouse;
+        GameApp _app;
+
+        public override void Setup()
+        {
+            base.Setup();
+            // Test trước có thể đã nạp scene Main (GameApp, EventSystem, màn Level của tôi còn sống): xóa đi để cú bấm
+            // không rơi vào nút của GameApp cũ.
+            foreach (var old in UnityEngine.Object.FindObjectsByType<GameApp>(UnityEngine.FindObjectsSortMode.None))
+                UnityEngine.Object.DestroyImmediate(old.gameObject);
+            foreach (var es in UnityEngine.Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(UnityEngine.FindObjectsSortMode.None))
+                UnityEngine.Object.DestroyImmediate(es.gameObject);
+            _keyboard = InputSystem.AddDevice<Keyboard>();
+            _mouse = InputSystem.AddDevice<Mouse>();
+            GameApp.CreateEventSystem = false;
+            _app = new UnityEngine.GameObject("GameApp (test)").AddComponent<GameApp>();
+            _app.ManualStepping = true;
+            var level = new LevelData { Name = "input" };
+            level.Objects.Add(new LevelObject(ObjectType.FinishLine, 500f, 0f));
+            _app.StartCustomLevel(level, 0f, false);
+            for (int i = 0; i < 5; i++) _app.AdvanceFrame(1f / 60f);
+        }
+
+        public override void TearDown()
+        {
+            UnityEngine.Object.DestroyImmediate(_app.gameObject);
+            var cam = UnityEngine.Camera.main;
+            if (cam != null) UnityEngine.Object.DestroyImmediate(cam.gameObject);
+            GameApp.CreateEventSystem = true;
+            base.TearDown();
+        }
+
+        float JumpHeightAfter(System.Action press, System.Action release)
+        {
+            Assert.That(_app.Input.Enabled, Is.True, "InputAction của game phải đang bật");
+            press();
+            float maxY = 0f;
+            for (int i = 0; i < 20; i++)
+            {
+                _app.AdvanceFrame(1f / 60f);
+                maxY = UnityEngine.Mathf.Max(maxY, _app.Simulation.Players[0].Y);
+            }
+            release();
+            return maxY;
+        }
+
+        [Test]
+        public void Space_Jumps_In_Game()
+        {
+            float y = JumpHeightAfter(() => Press(_keyboard.spaceKey), () => Release(_keyboard.spaceKey));
+            Assert.That(y, Is.GreaterThan(1.5f), $"Còn {_app.Input.Pending} cạnh chưa giao cho tick");
+        }
+
+        [Test]
+        public void Mouse_Click_Jumps_In_Game()
+        {
+            Set(_mouse.position, new UnityEngine.Vector2(400, 300));
+            float y = JumpHeightAfter(() => Press(_mouse.leftButton), () => Release(_mouse.leftButton));
+            Assert.That(y, Is.GreaterThan(1.5f), $"Còn {_app.Input.Pending} cạnh chưa giao cho tick");
+        }
+
+        [Test]
+        public void Jumps_Again_After_Respawn()
+        {
+            // Chết rồi hồi sinh (Restart xóa hàng đợi input) vẫn nhảy được.
+            _app.Simulation.Players[0].Y = 0.5f;
+            _app.StartCustomLevel(new LevelData { Name = "again", Objects = { new LevelObject(ObjectType.Spike, 3.5f, 0.5f), new LevelObject(ObjectType.FinishLine, 500f, 0f) } }, 0f, false);
+            // Chạy tới đúng lúc vừa hồi sinh (chết ở gai rồi hồi sinh), rồi bấm ngay.
+            for (int i = 0; i < 300 && _app.Attempts < 2; i++) _app.AdvanceFrame(1f / 60f);
+            Assert.That(_app.Attempts, Is.GreaterThanOrEqualTo(2));
+            float y = JumpHeightAfter(() => Press(_keyboard.spaceKey), () => Release(_keyboard.spaceKey));
+            Assert.That(y, Is.GreaterThan(1.5f));
+        }
+    }
 }

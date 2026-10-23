@@ -163,6 +163,19 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void ResetAt_Skips_Triggers_Before_Start()
+        {
+            var level = TestUtil.Flat();
+            level.Objects.Add(Obj(ObjectType.TriggerPulse, 5f, 0f));
+            level.Objects.Add(Obj(ObjectType.TriggerPulse, 50f, 0f));
+            var sim = TestUtil.Sim(level);
+            sim.ResetAt(20f);
+            var fired = new List<int>();
+            for (int t = 1; t <= TestUtil.Seconds(4f); t++) { sim.Step(TickInput.None); ScriptEvents(sim, fired); }
+            Assert.That(fired.Count, Is.EqualTo(1));
+        }
+
+        [Test]
         public void Validator_Reports_Missing_Target_Group()
         {
             var level = TestUtil.Flat();

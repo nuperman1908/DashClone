@@ -30,6 +30,7 @@ namespace DashClone.Game
     public sealed class GameUI
     {
         public event Action PlayClicked;
+        public event Action EditorClicked;
         public event Action SettingsClicked;
         public event Action QuitClicked;
         public event Action BackClicked;
@@ -58,10 +59,11 @@ namespace DashClone.Game
         Text _resultBody;
         Text _toast;
         float _toastTime;
+        Button _editorButton;
 
         public UIScreen Current { get; private set; }
 
-        public GameUI(Transform parent, UIFactory factory)
+        public GameUI(Transform parent, UIFactory factory, bool editorAvailable)
         {
             _f = factory;
             var canvasGo = new GameObject("UI", typeof(RectTransform));
@@ -76,7 +78,7 @@ namespace DashClone.Game
             canvasGo.AddComponent<GraphicRaycaster>();
             _root = (RectTransform)canvasGo.transform;
 
-            BuildMenu();
+            BuildMenu(editorAvailable);
             BuildLevelSelect();
             BuildSettings();
             BuildHud();
@@ -118,7 +120,7 @@ namespace DashClone.Game
             return t;
         }
 
-        void BuildMenu()
+        void BuildMenu(bool editorAvailable)
         {
             var s = NewScreen(UIScreen.Menu, true);
             var col = CenterColumn(s, 560f);
@@ -126,6 +128,9 @@ namespace DashClone.Game
             title.color = UIFactory.Accent;
             Title(col, "platformer nhịp điệu một nút", 30).color = new Color(1, 1, 1, 0.7f);
             _f.Button(col, "Chơi", () => PlayClicked?.Invoke());
+            // Chỉ có khi chạy trong Unity Editor: mở cửa sổ Level Editor (DashClone.Editor gắn hàm mở vào GameApp).
+            if (editorAvailable)
+                _editorButton = _f.Button(col, "Level Editor", () => EditorClicked?.Invoke());
             _f.Button(col, "Cài đặt", () => SettingsClicked?.Invoke());
             _f.Button(col, "Thoát", () => QuitClicked?.Invoke());
             var hint = _f.Label(s, "Space / W / ↑ / chuột trái / chạm: nhảy   ·   Esc: tạm dừng   ·   Practice: Z đặt, X xóa checkpoint", 24, TextAnchor.LowerCenter, new Color(1, 1, 1, 0.55f));
