@@ -19,6 +19,8 @@ namespace DashClone.Core
         public float DashAngle;
         /// <summary>Teleport: độ lệch y tới portal ra.</summary>
         public float TeleportDy;
+        /// <summary>Portal form: đáy vùng chơi đặt tay (NaN = tự tính).</summary>
+        public float CorridorBottom;
     }
 
     /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>

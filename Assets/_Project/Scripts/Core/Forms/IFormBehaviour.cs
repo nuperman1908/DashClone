@@ -24,7 +24,10 @@ namespace DashClone.Core
         static readonly IFormBehaviour[] Forms =
         {
             new CubeForm(),
-            // ShipForm, BallForm, UfoForm, WaveForm: tập 9
+            new ShipForm(),
+            new BallForm(),
+            new UfoForm(),
+            new WaveForm(),
             // RobotForm, SpiderForm, SwingForm: tập 10
         };
 

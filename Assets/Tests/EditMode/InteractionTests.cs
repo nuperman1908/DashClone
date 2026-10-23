@@ -20,6 +20,38 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Gravity_Portals()
+        {
+            var level = TestUtil.Flat(FormKind.Ship)
+                .Add(ObjectType.PortalGravityFlip, 2f, 1.5f)
+                .Add(ObjectType.PortalGravityToggle, 30f, 1.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(sim.Players[0].Gravity, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void Form_Portal_Sets_Corridor_Around_Portal()
+        {
+            // Pad đỏ đưa cube lên cao rồi đi qua portal ship đặt ở y = 7: vùng 10 block quanh portal → đáy 2.
+            var level = TestUtil.Flat()
+                .Add(ObjectType.PadRed, 1.5f, 0.5f)
+                .Add(ObjectType.PortalShip, 4f, 7f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.45f), TickInput.None);
+            var p = sim.Players[0];
+            Assert.That(p.Form, Is.EqualTo(FormKind.Ship));
+            Assert.That(p.HasCorridor, Is.True);
+            Assert.That(p.CorridorTop - p.CorridorBottom, Is.EqualTo(10f));
+            Assert.That(p.CorridorBottom, Is.EqualTo(2f));
+
+            // Portal gần sàn: đáy không thấp hơn sàn.
+            var low = TestUtil.Sim(TestUtil.Flat().Add(ObjectType.PortalShip, 2f, 1.5f));
+            TestUtil.Run(low, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(low.Players[0].CorridorBottom, Is.EqualTo(0f));
+        }
+
+        [Test]
         public void Mirror_Portal_Is_Visual_Only()
         {
             var a = TestUtil.Sim(TestUtil.Flat().Add(ObjectType.PortalMirrorOn, 2f, 1.5f));
@@ -46,6 +78,14 @@ namespace DashClone.Tests
             Assert.That(pink, Is.LessThan(jump));
             Assert.That(yellow, Is.GreaterThan(jump));
             Assert.That(red, Is.GreaterThan(yellow));
+        }
+
+        [Test]
+        public void Blue_Pad_Flips_Gravity()
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Ball).Add(ObjectType.PadBlue, 2.5f, 0.5f));
+            TestUtil.Run(sim, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(sim.Players[0].Gravity, Is.EqualTo(-1));
         }
 
         [Test]
@@ -91,6 +131,49 @@ namespace DashClone.Tests
                 sim.Events.Clear();
             }
             Assert.That(orb, Is.False);
+        }
+
+        [Test]
+        public void Orb_Single_Use_Unless_Multi()
+        {
+            int CountOrbs(bool multi)
+            {
+                var level = TestUtil.Flat(FormKind.Ship);
+                var o = new LevelObject(ObjectType.OrbBlack, 3f, 0.5f);
+                if (multi) o.Params = new System.Collections.Generic.Dictionary<string, object> { ["multi"] = true };
+                level.Objects.Add(o);
+                var sim = TestUtil.Sim(level);
+                int count = 0;
+                for (int t = 1; t <= TestUtil.Seconds(0.4f); t++)
+                {
+                    sim.Step(t % 6 == 0 ? TickInput.Press : TickInput.None);
+                    for (int e = 0; e < sim.Events.Count; e++)
+                        if (sim.Events[e].Type == SimEventType.Orb) count++;
+                    sim.Events.Clear();
+                }
+                return count;
+            }
+            Assert.That(CountOrbs(false), Is.EqualTo(1));
+            Assert.That(CountOrbs(true), Is.GreaterThan(1));
+        }
+
+        [Test]
+        public void Blue_Orb_Flips_Gravity()
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Ship).Add(ObjectType.OrbBlue, 3f, 0.5f));
+            TestUtil.Run(sim, TestUtil.Seconds(0.4f), t => t == TestUtil.Seconds(0.27f) ? TickInput.Press : TickInput.None);
+            Assert.That(sim.Players[0].Gravity, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void Teleport_Moves_To_Exit_Height()
+        {
+            var level = TestUtil.Flat(FormKind.Ship)
+                .Add(ObjectType.PortalTeleportIn, 2f, 1.5f)
+                .Add(ObjectType.PortalTeleportOut, 6f, 5.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, 40, TickInput.None);
+            Assert.That(sim.Players[0].Y, Is.GreaterThan(4f));
         }
 
         [Test]

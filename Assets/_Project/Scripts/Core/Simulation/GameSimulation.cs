@@ -96,8 +96,11 @@ namespace DashClone.Core
                 Alive = true,
             };
             float h = HalfSize(p);
-            p.Y = h;
-            p.OnGround = p.Gravity > 0;
+            ApplyCorridor(ref p, h, float.NaN);
+            p.Y = p.Gravity > 0
+                ? (p.HasCorridor ? p.CorridorBottom : 0f) + h
+                : (p.HasCorridor ? p.CorridorTop - h : h);
+            p.OnGround = p.Gravity > 0 || p.HasCorridor;
             Players[0] = p;
             Players[1] = default;
             PreviousPlayers[0] = p;
@@ -206,9 +209,9 @@ namespace DashClone.Core
             p.OnGround = false;
             p.OnCeiling = false;
 
-            // Mặt phẳng biên trong hệ trọng lực: sàn y = 0 luôn tồn tại, chưa có trần.
-            float floorWorld = 0f;
-            float ceilWorld = float.PositiveInfinity;
+            // Mặt phẳng biên trong hệ trọng lực (sàn y = 0 luôn tồn tại).
+            float floorWorld = p.HasCorridor ? p.CorridorBottom : 0f;
+            float ceilWorld = p.HasCorridor ? p.CorridorTop : float.PositiveInfinity;
             float localFloor = s > 0 ? floorWorld : -ceilWorld;
             float localCeil = s > 0 ? ceilWorld : -floorWorld;
 
@@ -216,6 +219,7 @@ namespace DashClone.Core
             float ceilSurface = float.PositiveInfinity;
             bool flipFromF = false;
 
+            if (p.Form != FormKind.Wave)
             {
                 var box = Aabb.FromCenter(p.X, p.Y, h, h);
                 int n = Query(Level.Solids, box.Expanded(0.05f), _query);
@@ -345,21 +349,24 @@ namespace DashClone.Core
             return z;
         }
 
-        Aabb DeathBox(in PlayerState p)
+        Aabb DeathBox(in PlayerState p, out bool isWave)
         {
             float h = HalfSize(p);
-            float half = h * Config.innerHitboxSize / Config.playerSize;
+            isWave = p.Form == FormKind.Wave;
+            float half = isWave ? h * Config.wave.hitboxScale : h * Config.innerHitboxSize / Config.playerSize;
             return Aabb.FromCenter(p.X, p.Y, half, half);
         }
 
         bool CheckSolidDeath(in PlayerState p)
         {
-            var inner = DeathBox(p);
+            var inner = DeathBox(p, out bool isWave);
             int n = Query(Level.Solids, inner, _query);
             for (int k = 0; k < n; k++)
             {
                 if (!BoundsOf(_query[k]).Overlaps(inner, Eps))
                     continue;
+                if (isWave && (ZonesAt(inner) & ZoneFlags.D) != 0)
+                    return false; // khối D: wave chạm an toàn (GDD 5.4)
                 return true;
             }
             return false;
@@ -368,7 +375,7 @@ namespace DashClone.Core
         bool CheckHazards(in PlayerState p)
         {
             float h = HalfSize(p);
-            var box = Aabb.FromCenter(p.X, p.Y, h, h);
+            var box = p.Form == FormKind.Wave ? DeathBox(p, out _) : Aabb.FromCenter(p.X, p.Y, h, h);
             int n = Query(Level.Hazards, box, _query);
             for (int k = 0; k < n; k++)
                 if (ShapeOf(_query[k]).Intersects(box))
@@ -449,6 +456,24 @@ namespace DashClone.Core
             p.OnCeiling = false;
             p.RobotBoosting = false;
             Events.Add(SimEventType.GravityFlip, _currentPlayer, -1, Tick);
+        }
+
+        /// <summary>Đặt vùng chơi theo form hiện tại. Đáy làm tròn theo lưới, không thấp hơn sàn.</summary>
+        public void ApplyCorridor(ref PlayerState p, float anchorY, float overrideBottom)
+        {
+            float height = Config.CeilingFor(p.Form);
+            if (height <= 0f)
+            {
+                p.HasCorridor = false;
+                return;
+            }
+            float bottom = !float.IsNaN(overrideBottom)
+                ? overrideBottom
+                : (float)Math.Floor(anchorY - height * 0.5f + 0.5f);
+            if (bottom < 0f) bottom = 0f;
+            p.HasCorridor = true;
+            p.CorridorBottom = bottom;
+            p.CorridorTop = bottom + height;
         }
 
         /// <summary>Đã kích hoạt object này chưa (để view ẩn orb đã dùng...).</summary>

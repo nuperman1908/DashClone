@@ -179,6 +179,60 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Ship_Slides_Under_Block_Safely()
+        {
+            var level = TestUtil.Flat(FormKind.Ship);
+            for (int x = 0; x < 10; x++)
+                level.Add(ObjectType.Block, x + 0.5f, 2.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.8f), TestUtil.HoldFromStart);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+            Assert.That(sim.Players[0].OnCeiling, Is.True);
+        }
+
+        [Test]
+        public void Wave_Dies_On_Block()
+        {
+            var level = TestUtil.Flat(FormKind.Wave).Add(ObjectType.Block, 4.5f, 0.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(1f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Dead));
+        }
+
+        [Test]
+        public void DBlock_Makes_Wave_Safe()
+        {
+            var level = TestUtil.Flat(FormKind.Wave)
+                .Add(ObjectType.Block, 4.5f, 0.5f)
+                .Add(ObjectType.BlockD, 4.5f, 0.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(1f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+        }
+
+        [Test]
+        public void Wave_Slides_On_Floor_And_Ceiling()
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Wave));
+            TestUtil.Run(sim, TestUtil.Seconds(2f), TestUtil.HoldFromStart);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+            TestUtil.Run(sim, TestUtil.Seconds(2f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+        }
+
+        [Test]
+        public void Squished_Between_Floor_And_Ceiling_Dies()
+        {
+            // Ship bay vào khe cao 0.6 block (thấp hơn hitbox 1 block).
+            var level = TestUtil.Flat(FormKind.Ship);
+            for (int x = 3; x < 8; x++)
+                level.Add(ObjectType.Slab, x + 0.5f, 0.6f, 180f); // slab lật: chiếm y 0.6..1.1
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(1f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Dead));
+        }
+
+        [Test]
         public void SBlock_Stops_Dash()
         {
             var level = TestUtil.Flat();

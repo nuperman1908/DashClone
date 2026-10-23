@@ -108,6 +108,12 @@ namespace DashClone.Core
         static IInteractable[] BuildHandlers()
         {
             var a = new IInteractable[64 + 1];
+            a[(int)ObjectType.PortalCube] = new FormPortal(FormKind.Cube);
+            a[(int)ObjectType.PortalShip] = new FormPortal(FormKind.Ship);
+            a[(int)ObjectType.PortalBall] = new FormPortal(FormKind.Ball);
+            a[(int)ObjectType.PortalUfo] = new FormPortal(FormKind.Ufo);
+            a[(int)ObjectType.PortalWave] = new FormPortal(FormKind.Wave);
+
             a[(int)ObjectType.PortalGravityNormal] = new GravityPortal(GravityPortal.Mode.Normal);
             a[(int)ObjectType.PortalGravityFlip] = new GravityPortal(GravityPortal.Mode.Flip);
             a[(int)ObjectType.PortalGravityToggle] = new GravityPortal(GravityPortal.Mode.Toggle);

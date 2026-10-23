@@ -61,6 +61,7 @@ namespace DashClone.Core
                 Reverse = src.GetBool("reverse", false),
                 // Góc xoay trong level theo chiều kim đồng hồ (như editor gốc); dash bay theo mũi tên.
                 DashAngle = (float)(-src.Rot * Math.PI / 180.0),
+                CorridorBottom = src.HasParam("corridorBottom") ? src.GetFloat("corridorBottom", 0f) : float.NaN,
                 TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
             };
             o.Shape = WorldShape(src, ObjectRegistry.HitboxOf(src.Type, hb));

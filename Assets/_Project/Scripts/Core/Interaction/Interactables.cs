@@ -11,6 +11,28 @@ namespace DashClone.Core
         void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj);
     }
 
+    public sealed class FormPortal : IInteractable
+    {
+        readonly FormKind _form;
+        public FormPortal(FormKind form) { _form = form; }
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Portal;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+        {
+            if (p.Form != _form)
+            {
+                p.Form = _form;
+                // Đổi form thì giảm một nửa vận tốc dọc và xóa trạng thái riêng của form cũ.
+                p.VelY *= 0.5f;
+                p.RobotBoosting = false;
+                p.Dashing = false;
+                sim.Emit(SimEventType.FormChanged, ref p, obj.SourceIndex);
+            }
+            sim.ApplyCorridor(ref p, obj.Y, obj.CorridorBottom);
+        }
+    }
+
     public sealed class GravityPortal : IInteractable
     {
         public enum Mode { Normal, Flip, Toggle }
@@ -79,6 +101,8 @@ namespace DashClone.Core
             float v0 = sim.Config.CubeJumpVelocity(p.Mini);
             if (obj.Reverse)
                 sim.Direction = -sim.Direction;
+            if (p.Form == FormKind.Wave && _kind != Kind.Blue)
+                return; // Wave không nhận lực pad.
             switch (_kind)
             {
                 case Kind.Pink: Launch(ref p, c.pinkPad * v0); break;
@@ -116,6 +140,8 @@ namespace DashClone.Core
             float v0 = sim.Config.CubeJumpVelocity(p.Mini);
             if (obj.Reverse)
                 sim.Direction = -sim.Direction;
+            if (p.Form == FormKind.Wave && _kind != Kind.Blue && _kind != Kind.Green)
+                return;
             switch (_kind)
             {
                 case Kind.Pink: Pad.Launch(ref p, c.pinkOrb * v0); break;
@@ -131,6 +157,8 @@ namespace DashClone.Core
                     Pad.Launch(ref p, c.greenOrb * v0);
                     break;
             }
+            if (p.Form == FormKind.Wave)
+                p.VelY = 0f; // wave tự đặt vận tốc mỗi tick, chỉ giữ việc đảo trọng lực.
         }
     }
 
