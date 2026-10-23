@@ -95,6 +95,18 @@ namespace DashClone.Game
             Ground = _baseGround;
         }
 
+        /// <summary>
+        /// Sau khi hồi sinh tại checkpoint: áp ngay trạng thái cuối của mọi trigger x đã đi qua,
+        /// để màu và camera khớp với chỗ đang đứng.
+        /// </summary>
+        public void CatchUp(GameSimulation sim)
+        {
+            Reset(sim.Level);
+            var xt = sim.Level.XTriggers;
+            for (int k = 0; k < xt.Length && sim.Level.Objects[xt[k]].X <= sim.Players[0].X; k++)
+                OnTrigger(xt[k], instant: true);
+        }
+
         public void OnTrigger(int index, bool instant = false)
         {
             if (_level == null) return;

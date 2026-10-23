@@ -95,4 +95,81 @@ namespace DashClone.Tests
             Assert.That(presses, Is.EqualTo(2));
         }
     }
+
+    /// <summary>Click lên nút UI không nhảy; click chỗ trống thì nhảy (raycast tại vị trí bấm).</summary>
+    public class InputUiFilterTests : InputTestFixture
+    {
+        const double T = 1.0 / 240.0;
+        Mouse _mouse;
+        InputReader _reader;
+        UnityEngine.GameObject _ui;
+
+        public override void Setup()
+        {
+            base.Setup();
+            _mouse = InputSystem.AddDevice<Mouse>();
+            // Dọn UI do test trước để lại (scene Main có thể còn màn kết quả với nút che màn hình).
+            foreach (var c in UnityEngine.Object.FindObjectsByType<UnityEngine.Canvas>())
+                UnityEngine.Object.DestroyImmediate(c.transform.root.gameObject);
+            foreach (var es in UnityEngine.Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>())
+                UnityEngine.Object.DestroyImmediate(es.gameObject);
+            _ui = new UnityEngine.GameObject("UI test");
+            _ui.AddComponent<UnityEngine.EventSystems.EventSystem>();
+            var canvasGo = new UnityEngine.GameObject("Canvas", typeof(UnityEngine.RectTransform));
+            canvasGo.transform.SetParent(_ui.transform, false);
+            var canvas = canvasGo.AddComponent<UnityEngine.Canvas>();
+            canvas.renderMode = UnityEngine.RenderMode.ScreenSpaceOverlay;
+            canvasGo.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+            var buttonGo = new UnityEngine.GameObject("Button", typeof(UnityEngine.RectTransform));
+            buttonGo.transform.SetParent(canvasGo.transform, false);
+            var rt = (UnityEngine.RectTransform)buttonGo.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = UnityEngine.Vector2.zero;
+            rt.anchoredPosition = new UnityEngine.Vector2(10, 10);
+            rt.sizeDelta = new UnityEngine.Vector2(100, 100);
+            buttonGo.AddComponent<UnityEngine.UI.Image>();
+            buttonGo.AddComponent<UnityEngine.UI.Button>();
+            UnityEngine.Canvas.ForceUpdateCanvases();
+            _reader = new InputReader();
+        }
+
+        public override void TearDown()
+        {
+            _reader.Dispose();
+            UnityEngine.Object.DestroyImmediate(_ui);
+            base.TearDown();
+        }
+
+        bool PressedAt(UnityEngine.Vector2 pos)
+        {
+            Set(_mouse.position, pos);
+            Press(_mouse.leftButton);
+            InputSystem.Update();
+            _reader.BeginFrame(4, T, 0.0);
+            bool pressed = false;
+            for (int i = 0; i < 4; i++) pressed |= _reader.NextTick().Pressed;
+            Release(_mouse.leftButton);
+            InputSystem.Update();
+            _reader.BeginFrame(4, T, 0.0);
+            for (int i = 0; i < 4; i++) _reader.NextTick();
+            return pressed;
+        }
+
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator Click_On_Button_Does_Not_Jump()
+        {
+            yield return null; // GraphicRaycaster bỏ qua Graphic chưa được render lần nào (depth = -1)
+            yield return null;
+            Assert.That(PressedAt(new UnityEngine.Vector2(50, 50)), Is.False);
+        }
+
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator Click_Away_From_Button_Jumps_Even_Right_After_Button_Click()
+        {
+            yield return null;
+            yield return null;
+            Assert.That(PressedAt(new UnityEngine.Vector2(50, 50)), Is.False);
+            // Không di chuột theo kiểu "hover": ngay lần bấm kế tiếp ở chỗ trống phải được tính.
+            Assert.That(PressedAt(new UnityEngine.Vector2(600, 400)), Is.True);
+        }
+    }
 }

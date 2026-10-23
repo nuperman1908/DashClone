@@ -813,8 +813,108 @@ namespace DashClone.Core
             Events.Add(SimEventType.Teleport, _currentPlayer, -1, Tick);
         }
 
+        // ------------------------------------------------------------------ Checkpoint
+
+        public void CaptureInto(SimSnapshot snap)
+        {
+            snap.Ensure(Level.Count);
+            snap.Tick = Tick;
+            snap.Status = Status;
+            snap.SpeedIndex = SpeedIndex;
+            snap.Direction = Direction;
+            snap.Mirrored = Mirrored;
+            snap.Dual = Dual;
+            snap.PlayerCount = PlayerCount;
+            snap.DeadPlayer = DeadPlayer;
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                snap.Players[i] = Players[i];
+                snap.PreviousPlayers[i] = PreviousPlayers[i];
+                Array.Copy(_activated[i], snap.Activated[i], _activated[i].Length);
+            }
+            Array.Copy(_offX, snap.OffX, _offX.Length);
+            Array.Copy(_offY, snap.OffY, _offY.Length);
+            Array.Copy(_hidden, snap.Hidden, _hidden.Length);
+            Array.Copy(_moves, snap.Moves, _moveCount);
+            Array.Copy(_spawns, snap.Spawns, _spawnCount);
+            snap.MoveCount = _moveCount;
+            snap.SpawnCount = _spawnCount;
+            snap.NextXTrigger = _nextXTrigger;
+        }
+
+        public SimSnapshot Capture()
+        {
+            var s = new SimSnapshot();
+            CaptureInto(s);
+            return s;
+        }
+
+        public void Restore(SimSnapshot snap)
+        {
+            Tick = snap.Tick;
+            Status = snap.Status;
+            SpeedIndex = snap.SpeedIndex;
+            Direction = snap.Direction;
+            Mirrored = snap.Mirrored;
+            Dual = snap.Dual;
+            PlayerCount = snap.PlayerCount;
+            DeadPlayer = snap.DeadPlayer;
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                Players[i] = snap.Players[i];
+                PreviousPlayers[i] = snap.PreviousPlayers[i];
+                Array.Copy(snap.Activated[i], _activated[i], _activated[i].Length);
+            }
+            Array.Copy(snap.OffX, _offX, _offX.Length);
+            Array.Copy(snap.OffY, _offY, _offY.Length);
+            Array.Copy(snap.Hidden, _hidden, _hidden.Length);
+            Array.Copy(snap.Moves, _moves, snap.MoveCount);
+            Array.Copy(snap.Spawns, _spawns, snap.SpawnCount);
+            _moveCount = snap.MoveCount;
+            _spawnCount = snap.SpawnCount;
+            _nextXTrigger = snap.NextXTrigger;
+            Events.Clear();
+        }
+
         /// <summary>Đã kích hoạt object này chưa (để view ẩn orb đã dùng...).</summary>
         public bool IsActivated(int player, int objectIndex) => _activated[player][objectIndex];
+    }
+
+    /// <summary>Ảnh chụp trạng thái mô phỏng (checkpoint practice, bộ giải level).</summary>
+    public sealed class SimSnapshot
+    {
+        public int Tick;
+        public SimStatus Status;
+        public int SpeedIndex;
+        public int Direction;
+        public bool Mirrored;
+        public bool Dual;
+        public int PlayerCount;
+        public int DeadPlayer;
+        public readonly PlayerState[] Players = new PlayerState[GameSimulation.MaxPlayers];
+        public readonly PlayerState[] PreviousPlayers = new PlayerState[GameSimulation.MaxPlayers];
+        public bool[][] Activated = new bool[GameSimulation.MaxPlayers][];
+        internal float[] OffX = Array.Empty<float>();
+        internal float[] OffY = Array.Empty<float>();
+        internal bool[] Hidden = Array.Empty<bool>();
+        internal readonly MoveTask[] Moves = new MoveTask[GameSimulation.MaxTasks];
+        internal readonly SpawnTask[] Spawns = new SpawnTask[GameSimulation.MaxTasks];
+        internal int MoveCount;
+        internal int SpawnCount;
+        internal int NextXTrigger;
+
+        internal void Ensure(int count)
+        {
+            for (int i = 0; i < GameSimulation.MaxPlayers; i++)
+                if (Activated[i] == null || Activated[i].Length != count)
+                    Activated[i] = new bool[count];
+            if (OffX.Length != count)
+            {
+                OffX = new float[count];
+                OffY = new float[count];
+                Hidden = new bool[count];
+            }
+        }
     }
 
     /// <summary>Một trigger Move đang chạy.</summary>

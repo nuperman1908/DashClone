@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using DashClone.Core;
+using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.UI;
 
 namespace DashClone.Game
 {
@@ -15,6 +19,9 @@ namespace DashClone.Game
     {
         readonly InputAction _jump;
         readonly InputTimeline _timeline = new InputTimeline();
+        readonly List<RaycastResult> _hits = new List<RaycastResult>();
+        PointerEventData _pointerData;
+        bool _ignoreRelease;
 
         public InputReader()
         {
@@ -47,12 +54,50 @@ namespace DashClone.Game
 
         void OnPress(InputAction.CallbackContext ctx)
         {
+            // Bấm chuột/chạm lên nút UI (tạm dừng, practice...) không tính là nhảy,
+            // và lần thả tương ứng cũng bỏ qua.
+            var device = ctx.control?.device;
+            Vector2? pos = device is Touchscreen ts ? ts.primaryTouch.position.ReadValue()
+                : device is Pointer p ? p.position.ReadValue() : (Vector2?)null;
+            if (pos.HasValue && OverSelectable(pos.Value))
+            {
+                _ignoreRelease = true;
+                return;
+            }
             _timeline.Push(ctx.time, true);
         }
 
         void OnRelease(InputAction.CallbackContext ctx)
         {
+            if (_ignoreRelease)
+            {
+                _ignoreRelease = false;
+                return;
+            }
             _timeline.Push(ctx.time, false);
+        }
+
+        /// <summary>
+        /// Raycast UI trực tiếp tại vị trí bấm, chỉ chặn khi trúng nút/slider. Không dùng
+        /// EventSystem.IsPointerOverGameObject: gọi từ callback của Input System, hàm đó trả trạng thái
+        /// của frame trước (ví dụ con trỏ còn "nằm trên" nút Chơi vừa bấm) nên chặn nhầm cú nhảy.
+        /// </summary>
+        bool OverSelectable(Vector2 screenPos)
+        {
+            var es = EventSystem.current;
+            if (es == null) return false;
+            if (_pointerData == null) _pointerData = new PointerEventData(es);
+            _pointerData.Reset();
+            _pointerData.position = screenPos;
+            _hits.Clear();
+            es.RaycastAll(_pointerData, _hits);
+            for (int i = 0; i < _hits.Count; i++)
+            {
+                var go = _hits[i].gameObject;
+                if (go != null && go.GetComponentInParent<Selectable>() != null)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -76,6 +121,19 @@ namespace DashClone.Game
         public void Clear()
         {
             _timeline.Clear(_jump.IsPressed());
+            _ignoreRelease = false;
+        }
+
+        public static bool PausePressed()
+        {
+            var kb = Keyboard.current;
+            return kb != null && (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame);
+        }
+
+        public static bool KeyPressed(Key key)
+        {
+            var kb = Keyboard.current;
+            return kb != null && kb[key].wasPressedThisFrame;
         }
     }
 }

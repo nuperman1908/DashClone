@@ -5,6 +5,8 @@ using DashClone.Game;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
@@ -156,6 +158,13 @@ namespace DashClone.EditorTools
             so.FindProperty("catalog").objectReferenceValue = catalog;
             so.FindProperty("spriteMaterial").objectReferenceValue = mat;
             so.ApplyModifiedPropertiesWithoutUndo();
+
+            if (Object.FindAnyObjectByType<EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem");
+                es.AddComponent<EventSystem>();
+                es.AddComponent<InputSystemUIInputModule>();
+            }
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();

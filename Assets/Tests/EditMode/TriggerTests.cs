@@ -140,6 +140,29 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Snapshot_Restore_Mid_Move_Is_Deterministic()
+        {
+            var level = TestUtil.Flat();
+            level.Objects.Add(Obj(ObjectType.Block, 30.5f, 3.5f, new[] { 1 }));
+            level.Objects.Add(Obj(ObjectType.TriggerMove, 2f, 0f, null, P(("target", 1), ("dy", 3), ("duration", 1.0))));
+            level.Objects.Add(Obj(ObjectType.TriggerSpawn, 3f, 0f, null, P(("target", 9), ("delay", 0.8))));
+            level.Objects.Add(Obj(ObjectType.TriggerToggle, 5000f, 0f, new[] { 9 }, P(("target", 1), ("spawnOnly", true))));
+            var sim = TestUtil.Sim(level);
+            int block = System.Array.FindIndex(sim.Level.Objects, o => o.Type == ObjectType.Block);
+            TestUtil.Run(sim, TestUtil.Seconds(0.5f), TickInput.None);
+            var snap = sim.Capture();
+            TestUtil.Run(sim, TestUtil.Seconds(1.5f), TickInput.None);
+            float y1 = sim.OffsetY(block);
+            bool h1 = sim.IsHidden(block);
+
+            sim.Restore(snap);
+            TestUtil.Run(sim, TestUtil.Seconds(1.5f), TickInput.None);
+            Assert.That(sim.OffsetY(block), Is.EqualTo(y1));
+            Assert.That(sim.IsHidden(block), Is.EqualTo(h1));
+            Assert.That(h1, Is.True, "Spawn → Toggle tắt group 1 sau 0.8 s");
+        }
+
+        [Test]
         public void Triggers_Do_Not_Allocate_In_Step()
         {
 #if DASHCLONE_DOTNET
