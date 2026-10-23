@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using DashClone.Core;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace DashClone.Game
 {
@@ -24,6 +23,7 @@ namespace DashClone.Game
 
         public GameSimulation Simulation => _sim;
         public LevelCatalog Catalog => catalog;
+        public InputReader Input => _input;
         public int Attempts => _attempt;
         public bool LastRunCompleted { get; private set; }
 
@@ -33,8 +33,8 @@ namespace DashClone.Game
         LevelView _levelView;
         WorldView _world;
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
+        InputReader _input;
         readonly FixedStepRunner _runner = new FixedStepRunner();
-        bool _wasHeld;
 
         readonly List<LevelData> _levels = new List<LevelData>();
         PhysicsConfig _config;
@@ -72,14 +72,22 @@ namespace DashClone.Game
             _playerViews[0].SetVisible(false);
             _playerViews[1].SetVisible(false);
 
+            // Tạo trong Awake (không phải field initializer): constructor của MonoBehaviour có thể chạy
+            // trước khi Input System sẵn sàng hoặc trong chu kỳ vào/ra Play mode, làm action bị tắt.
+            _input = new InputReader();
+
             LoadCatalog();
             StartLevel(0);
         }
+
+        void OnEnable() => _input?.SetEnabled(true);
+        void OnDisable() => _input?.SetEnabled(false);
 
         PhysicsConfig NewConfig() => physics != null ? physics.CreateRuntimeCopy() : new PhysicsConfig();
 
         void OnDestroy()
         {
+            _input?.Dispose();
             if (Instance == this) Instance = null;
         }
 
@@ -134,6 +142,7 @@ namespace DashClone.Game
             _deathTimer = 0f;
             _completeTimer = 0f;
             _runner.Reset();
+            _input.Clear();
             _world.ClearEffects();
 
             _sim.Reset();
@@ -182,29 +191,15 @@ namespace DashClone.Game
         void RunTicks(float dt)
         {
             int ticks = _runner.Advance(dt);
-            if (ticks == 0)
-                return; // frame quá ngắn: để dành lần bấm cho frame sau
-            // Đọc nút một lần mỗi frame. Lần bấm mới (nếu có) giao cho tick đầu tiên của frame (tập 7 làm chính xác hơn).
-            bool held = JumpHeld();
-            bool pressed = held && !_wasHeld;
-            _wasHeld = held;
+            // Gán từng lần bấm/thả vào đúng tick theo timestamp.
+            double tickReal = PhysicsConfig.TickDt;
+            _input.BeginFrame(ticks, tickReal, _runner.Alpha * tickReal);
             for (int i = 0; i < ticks && _sim.Status == SimStatus.Running; i++)
             {
-                var input = new TickInput { Held = held, Pressed = pressed && i == 0 };
+                var input = _input.NextTick();
                 _sim.Step(input);
                 HandleEvents();
             }
-        }
-
-        /// <summary>Nút nhảy đang được giữ: Space, W, mũi tên lên, chuột trái hoặc chạm màn hình (GDD 1).</summary>
-        static bool JumpHeld()
-        {
-            var kb = Keyboard.current;
-            var mouse = Mouse.current;
-            var touch = Touchscreen.current;
-            return (kb != null && (kb.spaceKey.isPressed || kb.wKey.isPressed || kb.upArrowKey.isPressed))
-                || (mouse != null && mouse.leftButton.isPressed)
-                || (touch != null && touch.primaryTouch.press.isPressed);
         }
 
         void HandleEvents()
