@@ -125,6 +125,10 @@ namespace DashClone.EditorTools
                 .OrderBy(p => p, System.StringComparer.Ordinal)
                 .ToArray();
             catalog.levels = levels.Select(AssetDatabase.LoadAssetAtPath<TextAsset>).ToArray();
+            catalog.replays = levels
+                .Select(p => LevelsDir + "/Replays/" + Path.GetFileNameWithoutExtension(p) + ".replay.json")
+                .Select(AssetDatabase.LoadAssetAtPath<TextAsset>)
+                .ToArray();
             EditorUtility.SetDirty(catalog);
         }
 

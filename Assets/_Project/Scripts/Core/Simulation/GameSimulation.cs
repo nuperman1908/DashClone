@@ -138,6 +138,12 @@ namespace DashClone.Core
 
         public float HalfSize(in PlayerState p) => Config.playerSize * 0.5f * (p.Mini ? Config.miniScale : 1f);
 
+        /// <summary>
+        /// Bất tử khi chơi thử (FDD F23): chạm hazard, cạnh solid hay bị kẹp đều không chết. Lượt chơi bất tử không
+        /// được dùng để xác minh level. Mặc định tắt.
+        /// </summary>
+        public bool IgnoreDamage;
+
         public void Reset() => Reset(new StartState(Level.Source));
 
         void Reset(in StartState start)
@@ -352,16 +358,21 @@ namespace DashClone.Core
                 Emit(SimEventType.Land, ref p);
             if (!p.Alive)
             {
-                Die(index);
-                return;
+                if (!IgnoreDamage) { Die(index); return; }
+                p.Alive = true;
             }
 
             // Chết khi chồng hitbox solid (cạnh bên, mặt dưới) và khi chạm hazard.
-            if (CheckSolidDeath(in p) || CheckHazards(in p) || Math.Abs(p.Y) > Config.worldKillY)
+            if (!IgnoreDamage && (CheckSolidDeath(in p) || CheckHazards(in p) || Math.Abs(p.Y) > Config.worldKillY))
             {
                 p.Alive = false;
                 Die(index);
                 return;
+            }
+            if (IgnoreDamage && Math.Abs(p.Y) > Config.worldKillY)
+            {
+                p.Y = Math.Sign(p.Y) * Config.worldKillY;
+                p.VelY = 0f;
             }
 
             UpdateZones(ref p);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DashClone.Core;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -27,6 +28,8 @@ namespace DashClone.Game
         /// <summary>Tắt để test không tạo EventSystem (module UI xung đột với InputTestFixture).</summary>
         public static bool CreateEventSystem = true;
 
+        /// <summary>Nhân tốc độ mô phỏng (chỉ dùng cho test tự động).</summary>
+        public float SimSpeedMultiplier { get; set; } = 1f;
         public GameSimulation Simulation => _sim;
         public LevelCatalog Catalog => catalog;
         public InputReader Input => _input;
@@ -34,6 +37,15 @@ namespace DashClone.Game
         public GameUI UI => _ui;
         public int Attempts => _attempt;
         public bool LastRunCompleted { get; private set; }
+
+        static readonly ProfilerMarker MarkerFrame = new ProfilerMarker("DashClone.Frame");
+        static readonly ProfilerMarker MarkerSim = new ProfilerMarker("DashClone.Simulation");
+        static readonly ProfilerMarker MarkerHud = new ProfilerMarker("DashClone.Hud");
+        static readonly ProfilerMarker MarkerAudio = new ProfilerMarker("DashClone.Audio");
+        static readonly ProfilerMarker MarkerPlayers = new ProfilerMarker("DashClone.PlayerViews");
+        static readonly ProfilerMarker MarkerCamera = new ProfilerMarker("DashClone.Camera");
+        static readonly ProfilerMarker MarkerWorld = new ProfilerMarker("DashClone.WorldView");
+        static readonly ProfilerMarker MarkerLevel = new ProfilerMarker("DashClone.LevelView");
 
         SpriteFactory _sprites;
         ObjectVisuals _visuals;
@@ -59,6 +71,7 @@ namespace DashClone.Game
         float _deathTimer;
         float _completeTimer;
         bool _paused;
+        Replay.Player _autoplay;
         float _visualTime;
 
         // ------------------------------------------------------------------ Khởi tạo
@@ -210,15 +223,15 @@ namespace DashClone.Game
             _world.Render(_cam, dummy, 0f, true);
         }
 
-        /// <summary>Bắt đầu một level trong danh mục.</summary>
-        public void StartLevel(int index, bool practice)
+        /// <summary>Bắt đầu một level trong danh mục. <paramref name="autoplay"/> phát replay thay cho người chơi.</summary>
+        public void StartLevel(int index, bool practice, Replay autoplay = null)
         {
             if (index < 0 || index >= _levels.Count) return;
             _levelIndex = index;
-            BeginSession(_levels[index], practice);
+            BeginSession(_levels[index], practice, autoplay);
         }
 
-        void BeginSession(LevelData level, bool practice)
+        void BeginSession(LevelData level, bool practice, Replay autoplay)
         {
             _config = NewConfig();
             var baked = LevelBaker.Bake(level, _config);
@@ -226,6 +239,7 @@ namespace DashClone.Game
             _practice = practice;
             _checkpoints.Clear();
             _attempt = 0;
+            _autoplay = autoplay != null ? new Replay.Player(autoplay) : null;
             LastRunCompleted = false;
 
             _levelView.Bind(baked, _cam.HalfWidth * 2f);
@@ -248,6 +262,7 @@ namespace DashClone.Game
         void EndSession()
         {
             _sim = null;
+            _autoplay = null;
             _paused = false;
             _audio.StopMusic();
             _levelView.ReleaseAll();
@@ -349,6 +364,9 @@ namespace DashClone.Game
             _world.Pulse(new Vector2(_sim.Players[0].X, _sim.Players[0].Y), UIFactory.Accent, 2f);
         }
 
+        /// <summary>Ngừng phát replay, trả quyền điều khiển cho người chơi.</summary>
+        public void StopAutoplay() => _autoplay = null;
+
         void RemoveCheckpoint()
         {
             if (!_practice || _checkpoints.Count == 0) return;
@@ -358,7 +376,7 @@ namespace DashClone.Game
 
         void ReportProgress()
         {
-            if (_sim == null) return;
+            if (_sim == null || _autoplay != null) return;
             int pct = Mathf.FloorToInt(_sim.Progress * 100f);
             if (_levelIndex >= 0)
                 GameSettings.ReportPercent(_levelIds[_levelIndex], _practice, pct);
@@ -366,9 +384,28 @@ namespace DashClone.Game
 
         // ------------------------------------------------------------------ Vòng lặp
 
-        void Update() => Tick(Time.unscaledDeltaTime);
+        void Update()
+        {
+            if (!ManualStepping) using (MarkerFrame.Auto()) Tick(Time.unscaledDeltaTime);
+        }
 
-        void LateUpdate() => Render(Time.unscaledDeltaTime);
+        void LateUpdate()
+        {
+            if (!ManualStepping) using (MarkerFrame.Auto()) Render(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>Khi bật, frame chỉ chạy qua <see cref="AdvanceFrame"/> (test và công cụ chụp hình).</summary>
+        public bool ManualStepping { get; set; }
+
+        /// <summary>Chạy một frame với thời gian cho trước, tất định, không phụ thuộc đồng hồ thật.</summary>
+        public void AdvanceFrame(float dt)
+        {
+            using (MarkerFrame.Auto())
+            {
+                Tick(dt);
+                Render(dt);
+            }
+        }
 
         void Tick(float dt)
         {
@@ -401,7 +438,7 @@ namespace DashClone.Game
             switch (_sim.Status)
             {
                 case SimStatus.Running:
-                    RunTicks(dt);
+                    using (MarkerSim.Auto()) RunTicks(dt);
                     break;
                 case SimStatus.Dead:
                     _deathTimer += dt;
@@ -415,19 +452,19 @@ namespace DashClone.Game
                     break;
             }
 
-            _ui.SetProgress(_sim.Progress, _attempt, _practice);
-            _audio.SyncMusic(MusicTime());
+            using (MarkerHud.Auto()) _ui.SetProgress(_sim.Progress, _attempt, _practice);
+            using (MarkerAudio.Auto()) _audio.SyncMusic(MusicTime());
         }
 
         void RunTicks(float dt)
         {
-            int ticks = _runner.Advance(dt);
-            // Gán từng lần bấm/thả vào đúng tick theo timestamp.
-            double tickReal = PhysicsConfig.TickDt;
+            int ticks = _runner.Advance(dt * SimSpeedMultiplier);
+            // Gán từng lần bấm/thả vào đúng tick theo timestamp (thời gian thật của một tick chia cho hệ số tốc độ).
+            double tickReal = PhysicsConfig.TickDt / Math.Max(0.01f, SimSpeedMultiplier);
             _input.BeginFrame(ticks, tickReal, _runner.Alpha * tickReal);
             for (int i = 0; i < ticks && _sim.Status == SimStatus.Running; i++)
             {
-                var input = _input.NextTick();
+                var input = _autoplay != null ? _autoplay.Next(_sim.Tick + 1) : _input.NextTick();
                 _sim.Step(input);
                 HandleEvents();
             }
@@ -493,6 +530,7 @@ namespace DashClone.Game
             if (_sim == null) return;
             float alpha = _sim.Status == SimStatus.Running && !_paused ? _runner.Alpha : 1f;
 
+            MarkerPlayers.Begin();
             for (int i = 0; i < GameSimulation.MaxPlayers; i++)
             {
                 if (i >= _sim.PlayerCount)
@@ -502,16 +540,20 @@ namespace DashClone.Game
                 }
                 _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, _paused ? 0f : dt, _config);
             }
+            MarkerPlayers.End();
 
             if (_fx.Update(_paused ? 0f : dt)) ApplyLevelLook();
 
             var main = _sim.Players[0];
             var rp = _playerViews[0].Position;
             float camX = main.Alive ? rp.x : main.X;
-            _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
-            _world.Render(_cam, main, dt, false);
-            _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
-            _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
+            using (MarkerCamera.Auto()) _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
+            using (MarkerWorld.Auto()) _world.Render(_cam, main, dt, false);
+            using (MarkerLevel.Auto())
+            {
+                _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
+                _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
+            }
         }
     }
 }
