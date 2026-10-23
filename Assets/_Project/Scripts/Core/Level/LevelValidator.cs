@@ -66,7 +66,8 @@ namespace DashClone.Core
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) ở x = {o.X}, ngoài 0..{maxX}", i);
                 if (o.Y < -1f)
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) nằm dưới sàn (y = {o.Y})", i);
-
+                if ((o.Type == ObjectType.Slope || o.Type == ObjectType.SlopeWide) && o.Rot % 180f != 0f)
+                    Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) xoay {o.Rot}°: dốc chỉ hỗ trợ 0° hoặc 180° (dùng flipX/flipY)", i);
                 if (o.Scale <= 0f)
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có scale {o.Scale}", i);
                 // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa. Trigger thì được chồng

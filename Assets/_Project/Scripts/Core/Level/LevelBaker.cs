@@ -65,8 +65,40 @@ namespace DashClone.Core
                 TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
             };
             o.Shape = WorldShape(src, ObjectRegistry.HitboxOf(src.Type, hb));
+            if (o.Category == ObjectCategory.Slope)
+            {
+                o.Slope = SlopeOf(src);
+                o.Shape = Shape.Box(o.Slope.Bounds);
+            }
             return o;
         }
+
+        /// <summary>
+        /// Tam giác dốc của object. Mặc định mặt dốc đi lên sang phải, khối nằm dưới; flipX đảo chiều dốc,
+        /// flipY lật lên trần; xoay 180° = flipX + flipY. Góc khác bị bỏ qua (validator cảnh báo).
+        /// </summary>
+        public static SlopeTriangle SlopeOf(LevelObject src)
+        {
+            float s = src.Scale <= 0f ? 1f : src.Scale;
+            float hw = (src.Type == ObjectType.SlopeWide ? 1f : 0.5f) * s;
+            float hh = 0.5f * s;
+            bool fx = src.FlipX, fy = src.FlipY;
+            if (Math.Abs(NormalizeDeg(src.Rot) - 180f) < 0.001f) { fx = !fx; fy = !fy; }
+            bool rising = true, below = true;
+            if (fx) rising = !rising;
+            if (fy) { below = false; rising = !rising; }
+            return new SlopeTriangle
+            {
+                Left = src.X - hw,
+                Right = src.X + hw,
+                Bottom = src.Y - hh,
+                Top = src.Y + hh,
+                Rising = rising,
+                SolidBelow = below,
+            };
+        }
+
+        static float NormalizeDeg(float d) => ((d % 360f) + 360f) % 360f;
 
         /// <summary>Áp flip, scale, xoay (độ, chiều kim đồng hồ) lên hitbox cục bộ.</summary>
         public static Shape WorldShape(LevelObject src, LocalHitbox lh)
