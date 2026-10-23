@@ -163,6 +163,17 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Validator_Reports_Missing_Target_Group()
+        {
+            var level = TestUtil.Flat();
+            level.Objects.Add(Obj(ObjectType.TriggerMove, 2f, 0f, null, P(("target", 42), ("dy", 1))));
+            level.Objects.Add(Obj(ObjectType.TriggerToggle, 3f, 0f));
+            var issues = LevelValidator.Validate(level);
+            Assert.That(issues, Has.Some.Contains("group 42"));
+            Assert.That(issues, Has.Some.Contains("thiếu tham số target"));
+        }
+
+        [Test]
         public void Triggers_Do_Not_Allocate_In_Step()
         {
 #if DASHCLONE_DOTNET

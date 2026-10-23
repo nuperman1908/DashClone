@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+
+namespace DashClone.Core
+{
+    /// <summary>Nhóm object của palette, cùng thứ tự với cửa sổ Level Editor (FDD 6.1).</summary>
+    public static class EditorPalette
+    {
+        public sealed class Group
+        {
+            public string Name;
+            public ObjectType[] Types;
+        }
+
+        public static readonly Group[] Groups =
+        {
+            new Group { Name = "Khối và hazard", Types = new[] { ObjectType.Block, ObjectType.Slab, ObjectType.Slope, ObjectType.SlopeWide,
+                ObjectType.Spike, ObjectType.SpikeSmall, ObjectType.Saw, ObjectType.FinishLine } },
+            new Group { Name = "Portal form", Types = new[] { ObjectType.PortalCube, ObjectType.PortalShip, ObjectType.PortalBall, ObjectType.PortalUfo,
+                ObjectType.PortalWave, ObjectType.PortalRobot, ObjectType.PortalSpider, ObjectType.PortalSwing } },
+            new Group { Name = "Portal trạng thái", Types = new[] { ObjectType.PortalGravityNormal, ObjectType.PortalGravityFlip, ObjectType.PortalGravityToggle,
+                ObjectType.PortalSizeMini, ObjectType.PortalSizeNormal, ObjectType.PortalMirrorOn, ObjectType.PortalMirrorOff,
+                ObjectType.PortalDualOn, ObjectType.PortalDualOff, ObjectType.PortalTeleportIn, ObjectType.PortalTeleportOut } },
+            new Group { Name = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x } },
+            new Group { Name = "Pad và orb", Types = new[] { ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
+                ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
+                ObjectType.OrbDashGreen, ObjectType.OrbDashPink } },
+            new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF } },
+            new Group { Name = "Trigger (ẩn khi chơi)", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
+                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera } },
+        };
+
+        static ObjectType[] _all;
+
+        /// <summary>Mọi loại trong palette theo thứ tự hiển thị.</summary>
+        public static IReadOnlyList<ObjectType> All
+        {
+            get
+            {
+                if (_all != null) return _all;
+                var list = new List<ObjectType>();
+                foreach (var g in Groups) list.AddRange(g.Types);
+                return _all = list.ToArray();
+            }
+        }
+
+        /// <summary>Tên hiển thị tiếng Việt của loại object (palette, inspector, danh sách lỗi).</summary>
+        public static string DisplayName(ObjectType t)
+        {
+            switch (t)
+            {
+                case ObjectType.Block: return "Khối";
+                case ObjectType.Slab: return "Tấm mỏng";
+                case ObjectType.Slope: return "Dốc 1×1";
+                case ObjectType.SlopeWide: return "Dốc 2×1";
+                case ObjectType.Spike: return "Gai";
+                case ObjectType.SpikeSmall: return "Gai nhỏ";
+                case ObjectType.Saw: return "Cưa";
+                case ObjectType.FinishLine: return "Cột kết thúc";
+                case ObjectType.PortalCube: return "Cổng Cube";
+                case ObjectType.PortalShip: return "Cổng Ship";
+                case ObjectType.PortalBall: return "Cổng Ball";
+                case ObjectType.PortalUfo: return "Cổng UFO";
+                case ObjectType.PortalWave: return "Cổng Wave";
+                case ObjectType.PortalRobot: return "Cổng Robot";
+                case ObjectType.PortalSpider: return "Cổng Spider";
+                case ObjectType.PortalSwing: return "Cổng Swing";
+                case ObjectType.PortalGravityNormal: return "Trọng lực thường";
+                case ObjectType.PortalGravityFlip: return "Trọng lực đảo";
+                case ObjectType.PortalGravityToggle: return "Đổi trọng lực";
+                case ObjectType.PortalSizeMini: return "Thu nhỏ";
+                case ObjectType.PortalSizeNormal: return "Cỡ thường";
+                case ObjectType.PortalMirrorOn: return "Gương bật";
+                case ObjectType.PortalMirrorOff: return "Gương tắt";
+                case ObjectType.PortalDualOn: return "Đôi bật";
+                case ObjectType.PortalDualOff: return "Đôi tắt";
+                case ObjectType.PortalTeleportIn: return "Dịch chuyển (vào)";
+                case ObjectType.PortalTeleportOut: return "Dịch chuyển (ra)";
+                case ObjectType.SpeedHalf: return "Tốc độ 0.5×";
+                case ObjectType.Speed1x: return "Tốc độ 1×";
+                case ObjectType.Speed2x: return "Tốc độ 2×";
+                case ObjectType.Speed3x: return "Tốc độ 3×";
+                case ObjectType.Speed4x: return "Tốc độ 4×";
+                case ObjectType.PadPink: return "Pad hồng";
+                case ObjectType.PadYellow: return "Pad vàng";
+                case ObjectType.PadRed: return "Pad đỏ";
+                case ObjectType.PadBlue: return "Pad xanh dương";
+                case ObjectType.OrbPink: return "Orb hồng";
+                case ObjectType.OrbYellow: return "Orb vàng";
+                case ObjectType.OrbRed: return "Orb đỏ";
+                case ObjectType.OrbBlue: return "Orb xanh dương";
+                case ObjectType.OrbGreen: return "Orb xanh lá";
+                case ObjectType.OrbBlack: return "Orb đen";
+                case ObjectType.OrbDashGreen: return "Dash orb xanh";
+                case ObjectType.OrbDashPink: return "Dash orb hồng";
+                case ObjectType.BlockD: return "Khối D (chết)";
+                case ObjectType.BlockJ: return "Khối J (nhảy)";
+                case ObjectType.BlockS: return "Khối S";
+                case ObjectType.BlockH: return "Khối H";
+                case ObjectType.BlockF: return "Khối F";
+                case ObjectType.TriggerMove: return "Trigger Move";
+                case ObjectType.TriggerToggle: return "Trigger Toggle";
+                case ObjectType.TriggerSpawn: return "Trigger Spawn";
+                case ObjectType.TriggerColor: return "Trigger Color";
+                case ObjectType.TriggerAlpha: return "Trigger Alpha";
+                case ObjectType.TriggerPulse: return "Trigger Pulse";
+                case ObjectType.TriggerCamera: return "Trigger Camera";
+                default: return t.ToString();
+            }
+        }
+
+        /// <summary>Bỏ dấu tiếng Việt và chữ hoa để tìm kiếm ("cong" khớp "Cổng").</summary>
+        public static string Fold(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            // Bảng tay thay cho string.Normalize (không chắc có dữ liệu chuẩn hóa trên mọi nền tảng IL2CPP).
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char raw in s.ToLowerInvariant())
+            {
+                char c = raw;
+                for (int i = 0; i < FoldFrom.Length; i++)
+                {
+                    if (FoldFrom[i].IndexOf(raw) >= 0) { c = FoldTo[i]; break; }
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        static readonly string[] FoldFrom =
+        {
+            "àáảãạăằắẳẵặâầấẩẫậ", "èéẻẽẹêềếểễệ", "ìíỉĩị", "òóỏõọôồốổỗộơờớởỡợ", "ùúủũụưừứửữự", "ỳýỷỹỵ", "đ",
+        };
+        const string FoldTo = "aeiouyd";
+
+        /// <summary>Loại khớp ô tìm kiếm (F3): theo tên hiển thị, tên kỹ thuật hoặc tên nhóm, không phân biệt dấu.</summary>
+        public static List<ObjectType> Search(string query)
+        {
+            var result = new List<ObjectType>();
+            string q = Fold(query).Trim();
+            foreach (var g in Groups)
+            {
+                string group = Fold(g.Name);
+                foreach (var t in g.Types)
+                    if (q.Length == 0 || Fold(DisplayName(t)).Contains(q) || Fold(t.ToString()).Contains(q) || group.Contains(q))
+                        result.Add(t);
+            }
+            return result;
+        }
+
+        /// <summary>Chỉ số nhóm chứa loại này, hoặc -1.</summary>
+        public static int GroupOf(ObjectType t)
+        {
+            for (int i = 0; i < Groups.Length; i++)
+                if (Array.IndexOf(Groups[i].Types, t) >= 0) return i;
+            return -1;
+        }
+
+        /// <summary>Loại kế tiếp (step = 1) hoặc trước đó (step = -1) trong palette, vòng lại ở hai đầu.</summary>
+        public static ObjectType Step(ObjectType current, int step)
+        {
+            var all = All;
+            int i = Array.IndexOf(_all, current);
+            if (i < 0) return all[0];
+            int n = all.Count;
+            return all[((i + step) % n + n) % n];
+        }
+    }
+}

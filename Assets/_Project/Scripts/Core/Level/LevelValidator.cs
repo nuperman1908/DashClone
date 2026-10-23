@@ -70,12 +70,32 @@ namespace DashClone.Core
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) xoay {o.Rot}°: dốc chỉ hỗ trợ 0° hoặc 180° (dùng flipX/flipY)", i);
                 if (o.Scale <= 0f)
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có scale {o.Scale}", i);
+                if (o.GroupIds != null)
+                    foreach (int g in o.GroupIds)
+                        if (g < 1 || g > ParamSchema.MaxGroupId)
+                        {
+                            Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có group {g}, ngoài 1..{ParamSchema.MaxGroupId}", i);
+                            break;
+                        }
                 // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa. Trigger thì được chồng
                 // (mỗi cái mang tham số riêng, ví dụ đổi màu nền và màu sàn cùng lúc).
                 if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script) continue;
                 var key = (o.Type, (int)Math.Round(o.X * 100), (int)Math.Round(o.Y * 100), (int)Math.Round(o.Rot));
                 if (!seen.Add(key))
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trùng vị trí ({o.X}, {o.Y}) với object khác", i);
+            }
+
+            // Trigger cần group đích có thật (trừ Color, Pulse, Camera vốn tác động lên nền/camera).
+            var groups = new HashSet<int>();
+            foreach (var o in level.Objects)
+                if (o.GroupIds != null) foreach (int g in o.GroupIds) groups.Add(g);
+            for (int i = 0; i < level.Objects.Count; i++)
+            {
+                var o = level.Objects[i];
+                if (!EditorQueries.TargetsGroup(o.Type)) continue;
+                int target = (int)o.GetFloat("target", 0f);
+                if (target <= 0) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu tham số target (group đích)", i);
+                else if (!groups.Contains(target)) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trỏ tới group {target} không có object nào", i);
             }
 
             int cycle = FindSpawnCycle(level);
