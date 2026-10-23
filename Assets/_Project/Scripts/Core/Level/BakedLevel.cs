@@ -1,0 +1,48 @@
+namespace DashClone.Core
+{
+    /// <summary>Object đã bake: hình va chạm thế giới và tham số runtime tính sẵn.</summary>
+    public struct BakedObject
+    {
+        public ObjectType Type;
+        public ObjectCategory Category;
+        public ZoneFlags Zone;
+        public Shape Shape;
+        public float X;
+        public float Y;
+        /// <summary>Chỉ số trong <see cref="LevelData.Objects"/> gốc.</summary>
+        public int SourceIndex;
+    }
+
+    /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>
+    public sealed class BakedLevel
+    {
+        public readonly LevelData Source;
+        public readonly BakedObject[] Objects;
+        public readonly SpatialGrid Solids;
+        public readonly SpatialGrid Hazards;
+        public readonly SpatialGrid Triggers;
+        public readonly SpatialGrid Zones;
+        public readonly float FinishX;
+        public readonly bool HasFinish;
+        public readonly float LastObjectX;
+
+        public BakedLevel(LevelData source, BakedObject[] objects, float finishX, bool hasFinish, float lastObjectX)
+        {
+            Source = source;
+            Objects = objects;
+            FinishX = finishX;
+            HasFinish = hasFinish;
+            LastObjectX = lastObjectX;
+
+            var bounds = new Aabb[objects.Length];
+            for (int i = 0; i < objects.Length; i++)
+                bounds[i] = objects[i].Shape.Bounds;
+            Solids = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Solid);
+            Hazards = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Hazard);
+            Triggers = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Trigger);
+            Zones = new SpatialGrid(bounds, i => objects[i].Category == ObjectCategory.Zone);
+        }
+
+        public int Count => Objects.Length;
+    }
+}
