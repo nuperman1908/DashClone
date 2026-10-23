@@ -13,7 +13,7 @@ namespace DashClone.Game
     /// <summary>
     /// Điểm vào của game: dựng Presentation, chạy vòng lặp tick cố định (TECH_PLAN 3) và luồng
     /// Menu → Chọn level → Chơi → (Chết → hồi sinh) / (Thắng → kết quả) → Menu (GDD 6), cùng Level của tôi
-    /// (FDD: lưu level người dùng, xác minh bằng replay).
+    /// (FDD: xác minh, nhạc người chơi, xuất/nhập zip).
     /// Mọi luật chơi nằm trong <see cref="GameSimulation"/>; lớp này chỉ nối input, hình, tiếng, UI.
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -41,6 +41,7 @@ namespace DashClone.Game
         public GameUI UI => _ui;
         public int Attempts => _attempt;
         public bool LastRunCompleted { get; private set; }
+        public UserMusicLoader MusicLoader => _music;
 
         static readonly ProfilerMarker MarkerFrame = new ProfilerMarker("DashClone.Frame");
         static readonly ProfilerMarker MarkerSim = new ProfilerMarker("DashClone.Simulation");
@@ -60,6 +61,8 @@ namespace DashClone.Game
         HitboxView _hitboxes;
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
         GameUI _ui;
+        FilePicker _picker;
+        UserMusicLoader _music;
         AudioSystem _audio;
         InputReader _input;
         readonly FixedStepRunner _runner = new FixedStepRunner();
@@ -124,6 +127,8 @@ namespace DashClone.Game
             _input = new InputReader();
             _ui = new GameUI(transform, new UIFactory(_sprites.White), Application.isEditor);
             WireUi();
+            _music = new UserMusicLoader();
+            _picker = new FilePicker(transform, new UIFactory(_sprites.White));
 
             LoadCatalog();
             ApplyMenuLook();
@@ -145,6 +150,7 @@ namespace DashClone.Game
         void OnDestroy()
         {
             _hitboxes?.Dispose();
+            _music?.Dispose();
             _input?.Dispose();
             GameSettings.Save();
             if (Instance == this) Instance = null;
@@ -192,6 +198,8 @@ namespace DashClone.Game
             _ui.UserLevelPracticeClicked += id => { _audio.Click(); StartUserLevel(id, true); };
             _ui.UserLevelDuplicateClicked += id => UserLevelAction(() => { UserStore.Duplicate(id, UserLevelAuthor); _ui.Toast("Đã nhân bản level"); });
             _ui.UserLevelDeleteClicked += id => UserLevelAction(() => { UserStore.Delete(id); _ui.Toast("Đã xóa level"); });
+            _ui.UserLevelExportClicked += id => { _audio.Click(); ExportUserLevel(id); };
+            _ui.ImportClicked += () => { _audio.Click(); PickImport(); };
             _ui.PauseClicked += Pause;
             _ui.ResumeClicked += Resume;
             _ui.RestartClicked += () => { _audio.Click(); _attempt = 0; _checkpoints.Clear(); Restart(); };
@@ -222,6 +230,7 @@ namespace DashClone.Game
         void ShowMenu()
         {
             EndSession();
+            _music.Unload();
             _ui.Show(UIScreen.Menu);
         }
 
@@ -287,7 +296,10 @@ namespace DashClone.Game
             UserLevelAction(() => { UserStore.Save(copy); _ui.Toast("Đã sao chép vào Level của tôi"); });
         }
 
-        /// <summary>Chơi một level người dùng theo Id; level lỗi chỉ hiện thông báo, không văng.</summary>
+        /// <summary>
+        /// Chơi một level người dùng theo Id; level lỗi chỉ hiện thông báo, không văng. Level dùng nhạc người chơi thì nạp nhạc
+        /// trước (FDD 9.3); nạp hỏng thì chơi với nhạc tự sinh.
+        /// </summary>
         public void StartUserLevel(string id, bool practice)
         {
             LevelData level;
@@ -298,11 +310,24 @@ namespace DashClone.Game
                 _ui.Toast("Không nạp được level: " + e.Message);
                 return;
             }
-            _levelIndex = -1;
-            _customLevel = null;
-            _userLevelId = id;
-            _startX = 0f;
-            BeginSession(level, practice, null);
+            void Go(AudioClip song)
+            {
+                _levelIndex = -1;
+                _customLevel = null;
+                _userLevelId = id;
+                _startX = 0f;
+                BeginSession(level, practice, null, song);
+            }
+            if (!level.HasUserSong) { Go(null); return; }
+            string path = null;
+            try { path = UserStore.ResolveMusic(level); } catch (ArgumentException) { }
+            if (path == null) { _ui.Toast("Không có file nhạc, dùng nhạc tự sinh"); Go(null); return; }
+            _ui.Toast("Đang nạp nhạc…");
+            _music.Load(path, (clip, err) =>
+            {
+                if (err != null) _ui.Toast("Nhạc: " + err + " · dùng nhạc tự sinh");
+                Go(clip);
+            });
         }
 
         void ApplyMenuLook()
@@ -324,7 +349,7 @@ namespace DashClone.Game
             _customLevel = null;
             _userLevelId = null;
             _startX = 0f;
-            BeginSession(_levels[index], practice, autoplay);
+            BeginSession(_levels[index], practice, autoplay, null);
         }
 
         /// <summary>Chơi một level bất kỳ trong bộ nhớ (FDD 5.4: overload nhận LevelData), bắt đầu tại x cho trước.</summary>
@@ -334,13 +359,13 @@ namespace DashClone.Game
             _customLevel = level;
             _userLevelId = null;
             _startX = Mathf.Max(0f, startX);
-            BeginSession(level, practice, autoplay);
+            BeginSession(level, practice, autoplay, null);
         }
 
         /// <summary>Chơi thử một level bất kỳ (từ cửa sổ Level Editor), bắt đầu tại x cho trước.</summary>
         public void StartCustomLevel(LevelData level, float startX, bool practice) => StartLevel(level, startX, practice);
 
-        void BeginSession(LevelData level, bool practice, Replay autoplay)
+        void BeginSession(LevelData level, bool practice, Replay autoplay, AudioClip userSong)
         {
             _config = NewConfig();
             var baked = LevelBaker.Bake(level, _config);
@@ -359,8 +384,8 @@ namespace DashClone.Game
             var bg = Palette.Hex(level.BackgroundColor);
             _cam.Camera.backgroundColor = Color.Lerp(bg, Color.black, 0.1f);
             _world.SetColors(bg, Palette.Hex(level.GroundColor));
-            AudioClip song = null;
-            if (!string.IsNullOrEmpty(level.Song) && !level.HasUserSong)
+            AudioClip song = userSong;
+            if (song == null && !string.IsNullOrEmpty(level.Song) && !level.HasUserSong)
             {
                 song = Resources.Load<AudioClip>(MusicFolder + level.Song);
                 if (song == null)
@@ -526,6 +551,162 @@ namespace DashClone.Game
             }
         }
 
+        // ------------------------------------------------------------------ Xuất / nhập zip (FDD 9.2, E10)
+
+        /// <summary>Xuất level người dùng ra zip: hỏi kèm nhạc, chọn nơi lưu, ghi qua .tmp, đọc lại kiểm tra rồi mới báo xong.</summary>
+        public void ExportUserLevel(string id)
+        {
+            LevelData level;
+            try { level = UserStore.Load(id); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException || e is ArgumentException)
+            {
+                _ui.Toast("Không đọc được level: " + e.Message);
+                return;
+            }
+            var issues = LevelValidator.Check(level, LevelLimits.User);
+            int errors = LevelValidator.CountErrors(issues);
+            string musicPath = null;
+            try { musicPath = level.HasUserSong ? UserStore.FindMusic(id) : null; } catch (ArgumentException) { }
+            Replay replay = null;
+            try { replay = UserStore.LoadVerification(id); } catch (IOException) { }
+
+            void Run(bool withMusic)
+            {
+                string name = LevelPackage.SafeFileName(level.Name);
+                _ui.Toast("Chọn nơi lưu…");
+                _picker.Save("Xuất level", name, "zip", path => WritePackage(path, level, withMusic ? musicPath : null, replay));
+            }
+
+            string warn = errors > 0 ? $"Lưu ý: level chưa chơi được ({errors} lỗi, ví dụ: {issues.Find(i => i.Severity == IssueSeverity.Error)?.Message}).\n" : "";
+            string verified = replay != null ? "Kèm replay xác minh.\n" : "Level chưa xác minh.\n";
+            if (musicPath != null)
+                _ui.ShowChoice($"Xuất \"{level.Name}\"\n{warn}{verified}Kèm nhạc \"{level.MusicName}\"? Bạn chịu trách nhiệm về quyền chia sẻ bản nhạc này.",
+                    ("Kèm nhạc", () => Run(true)), ("Không kèm nhạc", () => Run(false)), ("Hủy", null));
+            else if (errors > 0 || replay == null)
+                _ui.ShowChoice($"Xuất \"{level.Name}\"\n{warn}{verified}", ("Xuất", () => Run(false)), ("Hủy", null));
+            else Run(false);
+        }
+
+        void WritePackage(string path, LevelData level, string musicPath, Replay replay)
+        {
+            string err = ExportTo(path, level, musicPath, replay);
+            _ui.Toast(err == null ? "Đã xuất: " + path : "Không xuất được: " + err, 4f);
+        }
+
+        /// <summary>Ghi gói zip ra <paramref name="path"/> (qua .tmp) rồi đọc lại kiểm tra. Trả về null nếu thành công, ngược lại là lỗi.</summary>
+        public string ExportTo(string path, LevelData level, string musicPath, Replay replay)
+        {
+            try
+            {
+                byte[] music = musicPath != null ? File.ReadAllBytes(musicPath) : null;
+                var fmt = music != null ? AudioSniffer.Detect(music) : AudioFormat.Unknown;
+                PackageMusicInfo info = null;
+                if (level.HasUserSong)
+                    info = new PackageMusicInfo
+                    {
+                        OriginalName = level.MusicName,
+                        Sha256 = level.MusicHash,
+                        DurationSec = _music.Clip != null && _music.ClipPath == musicPath ? _music.Clip.length : 0f,
+                    };
+                var bytes = LevelPackage.Build(level, music, fmt, info, replay, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                UserLevelStore.WriteAtomic(path, bytes);
+                // Đọc lại thử đúng bằng bộ mở gói trước khi báo thành công.
+                var check = LevelPackage.Open(File.ReadAllBytes(path));
+                if (LevelHash.Compute(check.Level) != LevelHash.Compute(level)) throw new PackageException("gói đọc lại không khớp level");
+                return null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is PackageException || e is ArgumentException || e is NotSupportedException)
+            {
+                Debug.LogWarning("Xuất level thất bại: " + e.Message);
+                return e.Message;
+            }
+        }
+
+        void PickImport() => _picker.Open("Nhập level (.zip)", new[] { "zip" }, ImportPackage);
+
+        /// <summary>
+        /// Nhập gói zip (FDD 9.2): đọc có trần, kiểm tra đủ bước bằng <see cref="LevelPackage"/>, giải mã thử nhạc, xem trước,
+        /// xử lý trùng Id gốc, rồi mới ghi vào kho. Lỗi ở bước nào thì dừng ở đó, thư mục người dùng không đổi.
+        /// </summary>
+        public void ImportPackage(string path)
+        {
+            PackageContents p;
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Length > LevelPackage.MaxZipBytes) { _ui.Toast($"File zip lớn hơn {LevelPackage.MaxZipBytes / (1024 * 1024)} MB"); return; }
+                p = LevelPackage.Open(File.ReadAllBytes(path), NewConfig());
+            }
+            catch (PackageException e) { _ui.ShowChoice("Không nhập được gói:\n" + e.Message, ("Đóng", null)); return; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+            {
+                _ui.Toast("Không đọc được file: " + e.Message);
+                return;
+            }
+            if (p.Music == null) { PreviewImport(p, null); return; }
+            // Giải mã thử nhạc trước khi nhận (FDD 9.2 bước 2.6): ghi ra file tạm ngoài thư mục level.
+            string tmp = Path.Combine(Application.temporaryCachePath, "import_check." + AudioSniffer.Extension(p.MusicFormat));
+            try { File.WriteAllBytes(tmp, p.Music); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { _ui.Toast("Không kiểm tra được nhạc: " + e.Message); return; }
+            _ui.Toast("Đang kiểm tra nhạc trong gói…");
+            _music.Load(tmp, (clip, err) =>
+            {
+                float duration = clip != null ? clip.length : 0f;
+                _music.Unload();
+                try { File.Delete(tmp); } catch (IOException) { }
+                if (err != null) { _ui.ShowChoice("Không nhập được gói: nhạc kèm theo hỏng (" + err + ")", ("Đóng", null)); return; }
+                PreviewImport(p, duration);
+            });
+        }
+
+        /// <summary>Ghi gói đã kiểm tra vào kho (bước cuối của nhập). Trả về null nếu thành công, ngược lại là lỗi.</summary>
+        public string ImportContents(PackageContents p, string replaceId, out LevelData imported)
+        {
+            imported = null;
+            try
+            {
+                var music = p.Music;
+                imported = UserStore.Import(p.Level, p.Manifest.LevelId, music, music != null ? AudioSniffer.Extension(p.MusicFormat) : null,
+                    p.ReplayVerified ? p.Replay : null, replaceId);
+                return null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                Debug.LogWarning("Nhập level thất bại: " + e.Message);
+                return e.Message;
+            }
+        }
+
+        void PreviewImport(PackageContents p, float? musicSeconds)
+        {
+            var level = p.Level;
+            float length = EditorQueries.EndX(level);
+            string music = p.Music != null ? $"có nhạc ({musicSeconds ?? 0f:0} s)" : p.MusicMissing ? "cần nhạc nhưng gói không kèm" : "nhạc tự sinh";
+            string text = $"Nhập \"{level.Name}\" của {(string.IsNullOrEmpty(level.Author) ? "?" : level.Author)}\n" +
+                          $"{level.Objects.Count} object · dài {length:0} block · {music} · {(p.ReplayVerified ? "đã xác minh" : "chưa xác minh")}";
+            if (p.Warnings.Count > 0) text += "\n" + string.Join("\n", p.Warnings.GetRange(0, Math.Min(3, p.Warnings.Count)));
+
+            string origin = p.Manifest.LevelId;
+            List<UserLevelEntry> same = origin.Length > 0 ? UserStore.FindByOrigin(origin) : new List<UserLevelEntry>();
+            string hash = LevelHash.Compute(level);
+            if (same.Exists(e => e.Hash == hash))
+            {
+                _ui.ShowChoice(text + "\n\nLevel này đã có trong Level của tôi.", ("Đóng", null));
+                return;
+            }
+            void Do(string replaceId)
+            {
+                string err = ImportContents(p, replaceId, out _);
+                _ui.Toast(err == null ? "Đã nhập level" : "Không ghi được level: " + err);
+                ShowMyLevels();
+            }
+            if (same.Count > 0)
+                _ui.ShowChoice(text + "\n\nĐã có bản khác của level này. Thay thế bản cũ?",
+                    ("Giữ cả hai", () => Do(null)), ("Thay thế", () => Do(same[0].Id)), ("Hủy", null));
+            else
+                _ui.ShowChoice(text, ("Nhập", () => Do(null)), ("Hủy", null));
+        }
+
         // ------------------------------------------------------------------ Vòng lặp
 
         void Update()
@@ -555,6 +736,12 @@ namespace DashClone.Game
         {
             _visualTime += dt;
             _ui.Tick(dt);
+            _music.Update();
+            _picker.Tick();
+            bool escClosesDialog = _ui.DialogOpen && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+            if (escClosesDialog) _ui.HideDialog();
+
+            if (_ui.DialogOpen || _picker.BrowserOpen || escClosesDialog) return;
 
             if (_sim == null)
             {

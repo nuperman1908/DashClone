@@ -42,6 +42,8 @@ namespace DashClone.Game
         public event Action<string> UserLevelDuplicateClicked;
         public event Action<string> UserLevelDeleteClicked;
         public event Action<string> UserLevelPracticeClicked;
+        public event Action<string> UserLevelExportClicked;
+        public event Action ImportClicked;
         public event Action PauseClicked;
         public event Action ResumeClicked;
         public event Action RestartClicked;
@@ -68,6 +70,10 @@ namespace DashClone.Game
         Text _toast;
         float _toastTime;
         Button _editorButton;
+        RectTransform _dialog, _dialogButtons;
+        Text _dialogText;
+
+        public bool DialogOpen => _dialog != null && _dialog.gameObject.activeSelf;
 
         public UIScreen Current { get; private set; }
 
@@ -93,9 +99,52 @@ namespace DashClone.Game
             BuildHud();
             BuildPause();
             BuildResults();
+            BuildDialog();
             BuildToast();
             Show(UIScreen.None);
         }
+
+        void BuildDialog()
+        {
+            var dim = _f.Panel("Dialog", _root, new Color(0f, 0f, 0f, 0.65f));
+            UIFactory.Stretch(dim.rectTransform);
+            var box = _f.Panel("Box", dim.transform, new Color(0.06f, 0.08f, 0.14f, 0.98f));
+            UIFactory.Place(box.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100f, 560f));
+            _dialogText = _f.Label(box.transform, "", 30, TextAnchor.UpperLeft);
+            var tr = _dialogText.rectTransform;
+            tr.anchorMin = new Vector2(0f, 0.25f);
+            tr.anchorMax = new Vector2(1f, 1f);
+            tr.offsetMin = new Vector2(36f, 0f);
+            tr.offsetMax = new Vector2(-36f, -30f);
+            _dialogButtons = UIFactory.Rect("Buttons", box.transform);
+            _dialogButtons.anchorMin = new Vector2(0f, 0f);
+            _dialogButtons.anchorMax = new Vector2(1f, 0.22f);
+            _dialogButtons.offsetMin = new Vector2(36f, 28f);
+            _dialogButtons.offsetMax = new Vector2(-36f, 0f);
+            var h = _dialogButtons.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 20f;
+            h.childControlWidth = h.childControlHeight = true;
+            h.childForceExpandWidth = h.childForceExpandHeight = true;
+            _dialog = (RectTransform)dim.transform;
+            _dialog.gameObject.SetActive(false);
+        }
+
+        /// <summary>Hộp thoại chọn (xuất/nhập zip, mẫu level...). Nút có hành động null chỉ đóng hộp thoại.</summary>
+        public void ShowChoice(string message, params (string label, Action action)[] buttons)
+        {
+            _dialogText.text = message;
+            for (int i = _dialogButtons.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_dialogButtons.GetChild(i).gameObject);
+            foreach (var (label, action) in buttons)
+            {
+                var a = action;
+                _f.Button(_dialogButtons, label, () => { HideDialog(); a?.Invoke(); }, 28);
+            }
+            _dialog.gameObject.SetActive(true);
+            _dialog.SetAsLastSibling();
+            _toast.transform.SetAsLastSibling();
+        }
+
+        public void HideDialog() => _dialog.gameObject.SetActive(false);
 
         RectTransform NewScreen(UIScreen s, bool dim)
         {
@@ -193,6 +242,13 @@ namespace DashClone.Game
             var s = NewScreen(UIScreen.MyLevels, true);
             var col = CenterColumn(s, 1100f);
             Title(col, "Level của tôi", 64);
+            var top = UIFactory.Rect("Top", col);
+            top.gameObject.AddComponent<LayoutElement>().preferredHeight = 84f;
+            var th = top.gameObject.AddComponent<HorizontalLayoutGroup>();
+            th.spacing = 20f;
+            th.childControlWidth = th.childControlHeight = true;
+            th.childForceExpandWidth = th.childForceExpandHeight = true;
+            _f.Button(top, "Nhập zip…", () => ImportClicked?.Invoke(), 34);
             _myLevelList = _f.ScrollList(col, 560f, 14f);
             _f.Button(col, "Quay lại", () => BackClicked?.Invoke());
         }
@@ -248,6 +304,7 @@ namespace DashClone.Game
                 }
                 Place(del, 90f);
                 Place(_f.Button(row.transform, "Nhân bản", () => UserLevelDuplicateClicked?.Invoke(id), 22), 118f);
+                Place(_f.Button(row.transform, "Xuất", () => UserLevelExportClicked?.Invoke(id), 22), 86f);
                 Place(_f.Button(row.transform, "Practice", () => UserLevelPracticeClicked?.Invoke(id), 22), 110f);
                 Place(_f.Button(row.transform, "Chơi", () => UserLevelPlayClicked?.Invoke(id), 22), 86f);
             }
