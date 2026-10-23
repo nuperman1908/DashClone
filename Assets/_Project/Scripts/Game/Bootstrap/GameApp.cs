@@ -12,7 +12,8 @@ namespace DashClone.Game
 {
     /// <summary>
     /// Điểm vào của game: dựng Presentation, chạy vòng lặp tick cố định (TECH_PLAN 3) và luồng
-    /// Menu → Chọn level → Chơi → (Chết → hồi sinh) / (Thắng → kết quả) → Menu (GDD 6).
+    /// Menu → Chọn level → Chơi → (Chết → hồi sinh) / (Thắng → kết quả) → Menu (GDD 6), cùng Level của tôi
+    /// (FDD: lưu level người dùng, xác minh bằng replay).
     /// Mọi luật chơi nằm trong <see cref="GameSimulation"/>; lớp này chỉ nối input, hình, tiếng, UI.
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -79,6 +80,12 @@ namespace DashClone.Game
         bool _paused;
         Replay.Player _autoplay;
         float _visualTime;
+
+        // Xác minh
+        /// <summary>Ghi input lượt hiện tại để làm replay xác minh (FDD 7.1); cấp sẵn để lúc chơi không cấp phát.</summary>
+        readonly Replay _recorder = new Replay(8192);
+        bool _recording;
+        string _sessionHash;
         LevelTimeline _timeline;
 
         // ------------------------------------------------------------------ Khởi tạo
@@ -179,6 +186,12 @@ namespace DashClone.Game
             _ui.QuitClicked += Quit;
             _ui.BackClicked += () => { _audio.Click(); ShowMenu(); };
             _ui.LevelChosen += (i, practice) => StartLevel(i, practice);
+            _ui.BundledLevelCopyClicked += CopyBundledLevel;
+            _ui.MyLevelsClicked += () => { _audio.Click(); ShowMyLevels(); };
+            _ui.UserLevelPlayClicked += id => { _audio.Click(); StartUserLevel(id, false); };
+            _ui.UserLevelPracticeClicked += id => { _audio.Click(); StartUserLevel(id, true); };
+            _ui.UserLevelDuplicateClicked += id => UserLevelAction(() => { UserStore.Duplicate(id, UserLevelAuthor); _ui.Toast("Đã nhân bản level"); });
+            _ui.UserLevelDeleteClicked += id => UserLevelAction(() => { UserStore.Delete(id); _ui.Toast("Đã xóa level"); });
             _ui.PauseClicked += Pause;
             _ui.ResumeClicked += Resume;
             _ui.RestartClicked += () => { _audio.Click(); _attempt = 0; _checkpoints.Clear(); Restart(); };
@@ -227,6 +240,71 @@ namespace DashClone.Game
             _ui.Show(UIScreen.LevelSelect);
         }
 
+        const string UserLevelAuthor = "Người chơi";
+        UserLevelStore _store;
+        string _userLevelId;
+
+        /// <summary>Kho level người dùng, tạo khi cần dùng đầu tiên. Test có thể gán thư mục tạm trước.</summary>
+        public UserLevelStore UserStore => _store ??= new UserLevelStore(Path.Combine(Application.persistentDataPath, "UserLevels"));
+
+        public void UseUserStore(UserLevelStore store) => _store = store;
+
+        void ShowMyLevels()
+        {
+            EndSession();
+            try
+            {
+                _ui.SetUserLevels(UserStore.List());
+                _ui.Show(UIScreen.MyLevels);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogError("Không đọc được thư mục level của tôi: " + e.Message);
+                _ui.Toast("Không đọc được thư mục level của tôi");
+            }
+        }
+
+        void UserLevelAction(Action action)
+        {
+            _audio.Click();
+            try { action(); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException)
+            {
+                Debug.LogError("Thao tác level thất bại: " + e.Message);
+                _ui.Toast("Thao tác thất bại: " + e.Message);
+            }
+            ShowMyLevels();
+        }
+
+        void CopyBundledLevel(int index)
+        {
+            if (index < 0 || index >= _levels.Count) return;
+            var copy = _levels[index].Clone();
+            copy.Id = "";
+            copy.CreatedUtc = 0;
+            copy.Author = UserLevelAuthor;
+            copy.Name += " (bản sao)";
+            UserLevelAction(() => { UserStore.Save(copy); _ui.Toast("Đã sao chép vào Level của tôi"); });
+        }
+
+        /// <summary>Chơi một level người dùng theo Id; level lỗi chỉ hiện thông báo, không văng.</summary>
+        public void StartUserLevel(string id, bool practice)
+        {
+            LevelData level;
+            try { level = UserStore.Load(id); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException || e is ArgumentException)
+            {
+                Debug.LogError("Không nạp được level: " + e.Message);
+                _ui.Toast("Không nạp được level: " + e.Message);
+                return;
+            }
+            _levelIndex = -1;
+            _customLevel = null;
+            _userLevelId = id;
+            _startX = 0f;
+            BeginSession(level, practice, null);
+        }
+
         void ApplyMenuLook()
         {
             _cam.ViewWidth = viewWidth;
@@ -244,6 +322,7 @@ namespace DashClone.Game
             if (index < 0 || index >= _levels.Count) return;
             _levelIndex = index;
             _customLevel = null;
+            _userLevelId = null;
             _startX = 0f;
             BeginSession(_levels[index], practice, autoplay);
         }
@@ -253,6 +332,7 @@ namespace DashClone.Game
         {
             _levelIndex = -1;
             _customLevel = level;
+            _userLevelId = null;
             _startX = Mathf.Max(0f, startX);
             BeginSession(level, practice, autoplay);
         }
@@ -272,6 +352,7 @@ namespace DashClone.Game
             _attempt = 0;
             _autoplay = autoplay != null ? new Replay.Player(autoplay) : null;
             LastRunCompleted = false;
+            _sessionHash = _userLevelId != null ? LevelHash.Compute(level) : null;
 
             _levelView.Bind(baked, _cam.HalfWidth * 2f);
             _hitboxes.Bind(_sim, _cam.Camera);
@@ -295,6 +376,7 @@ namespace DashClone.Game
             _sim = null;
             _autoplay = null;
             _paused = false;
+            _recording = false;
             _audio.StopMusic();
             _levelView.ReleaseAll();
             _world.ClearEffects();
@@ -327,6 +409,9 @@ namespace DashClone.Game
                 else _sim.Reset();
                 _fx.Reset(_sim.Level);
             }
+            // Replay xác minh chỉ có nghĩa khi lượt chạy từ đầu level, không practice, không phát replay.
+            _recording = !fromCheckpoint && !_practice && _startX <= 0f && _autoplay == null && _userLevelId != null;
+            _recorder.Clear();
             ApplyLevelLook();
 
             for (int i = 0; i < GameSimulation.MaxPlayers; i++)
@@ -376,6 +461,7 @@ namespace DashClone.Game
             _audio.Click();
             _practice = !_practice;
             _checkpoints.Clear();
+            _recording = false;
             _ui.SetPracticeLabel(_practice);
             _ui.Toast(_practice ? "Practice: bật — Z đặt checkpoint, X xóa" : "Practice: tắt");
         }
@@ -385,7 +471,8 @@ namespace DashClone.Game
             _audio.Click();
             ReportProgress();
             if (_customLevel != null) _ui.Toast("Kết thúc chơi thử");
-            ShowMenu();
+            if (_userLevelId != null) ShowMyLevels();
+            else ShowMenu();
         }
 
         /// <summary>Đặt checkpoint tại trạng thái hiện tại (chỉ trong practice).</summary>
@@ -413,6 +500,30 @@ namespace DashClone.Game
             int pct = Mathf.FloorToInt(_sim.Progress * 100f);
             if (_levelIndex >= 0)
                 GameSettings.ReportPercent(_levelIds[_levelIndex], _practice, pct);
+            else if (_userLevelId != null && !_practice)
+            {
+                try { UserStore.SetBestPercent(_userLevelId, pct); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                { Debug.LogWarning("Không lưu được điểm: " + e.Message); }
+            }
+        }
+
+        /// <summary>Lượt thắng từ đầu: giữ replay làm bằng chứng xác minh (FDD 7.1).</summary>
+        void OnRunCompleted()
+        {
+            if (!_recording || _sessionHash == null) return;
+            var replay = _recorder.Copy();
+            replay.Level = _sim.Level.Source.Name;
+            replay.LevelHash = _sessionHash;
+            if (_userLevelId == null) return;
+            try
+            {
+                if (UserStore.SaveVerification(_userLevelId, replay)) _ui.Toast("Level đã được xác minh!");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning("Không lưu được replay xác minh: " + e.Message);
+            }
         }
 
         // ------------------------------------------------------------------ Vòng lặp
@@ -447,7 +558,7 @@ namespace DashClone.Game
 
             if (_sim == null)
             {
-                if (_ui.Current == UIScreen.Settings || _ui.Current == UIScreen.LevelSelect || _ui.Current == UIScreen.Menu)
+                if (_ui.Current == UIScreen.Settings || _ui.Current == UIScreen.LevelSelect || _ui.Current == UIScreen.MyLevels || _ui.Current == UIScreen.Menu)
                 {
                     if (InputReader.PausePressed() && _ui.Current != UIScreen.Menu) ShowMenu();
                 }
@@ -498,6 +609,7 @@ namespace DashClone.Game
             for (int i = 0; i < ticks && _sim.Status == SimStatus.Running; i++)
             {
                 var input = _autoplay != null ? _autoplay.Next(_sim.Tick + 1) : _input.NextTick();
+                if (_recording) _recorder.Record(_sim.Tick + 1, input);
                 _sim.Step(input);
                 HandleEvents();
             }
@@ -523,6 +635,7 @@ namespace DashClone.Game
                         LastRunCompleted = true;
                         _audio.Win();
                         _world.Pulse(pos, Color.white, 6f);
+                        OnRunCompleted();
                         break;
                     case SimEventType.Script:
                         _fx.OnTrigger(e.Object);

@@ -22,6 +22,17 @@ namespace DashClone.Core
         public override string ToString() => Message;
     }
 
+    /// <summary>Giới hạn cho level người dùng (FDD 8). Mọi số là giá trị khởi điểm [T].</summary>
+    public sealed class LevelLimits
+    {
+        public float MaxLength = 5000f;
+        public int MaxObjects = 20000;
+        public int MaxTriggers = 500;
+        public int MaxNameLength = UserLevelStore.MaxNameLength;
+
+        public static readonly LevelLimits User = new LevelLimits();
+    }
+
     /// <summary>Kiểm tra hợp lệ khi import level (TECH_PLAN 6) và trong editor (FDD 8: hai mức Lỗi / Cảnh báo).</summary>
     public static class LevelValidator
     {
@@ -41,8 +52,8 @@ namespace DashClone.Core
             return n;
         }
 
-        /// <summary>Kiểm tra đầy đủ.</summary>
-        public static List<LevelIssue> Check(LevelData level)
+        /// <summary>Kiểm tra đầy đủ. <paramref name="limits"/> khác null thì thêm giới hạn của level người dùng.</summary>
+        public static List<LevelIssue> Check(LevelData level, LevelLimits limits = null)
         {
             var issues = new List<LevelIssue>();
             void Add(IssueSeverity s, string msg, int index = -1) => issues.Add(new LevelIssue { Severity = s, Message = msg, ObjectIndex = index });
@@ -51,8 +62,15 @@ namespace DashClone.Core
                 Add(IssueSeverity.Warning, "Level chưa có tên");
             if (level.StartSpeed < 0 || level.StartSpeed > 4)
                 Add(IssueSeverity.Error, $"startSpeed {level.StartSpeed} ngoài khoảng 0..4");
+            if (limits != null)
+            {
+                if (level.Objects.Count > limits.MaxObjects)
+                    Add(IssueSeverity.Error, $"Level có {level.Objects.Count} object, tối đa {limits.MaxObjects}");
+                if (level.Name != null && level.Name.Length > limits.MaxNameLength)
+                    Add(IssueSeverity.Warning, $"Tên level dài hơn {limits.MaxNameLength} ký tự");
+            }
 
-            int finishCount = 0;
+            int finishCount = 0, triggerCount = 0;
             var seen = new HashSet<(ObjectType, int, int, int)>();
             for (int i = 0; i < level.Objects.Count; i++)
             {
@@ -61,7 +79,9 @@ namespace DashClone.Core
                     Add(IssueSeverity.Error, $"Object #{i} có id None", i);
                 if (o.Type == ObjectType.FinishLine)
                     finishCount++;
-                float maxX = LevelData.MaxLength;
+                if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script)
+                    triggerCount++;
+                float maxX = limits != null ? limits.MaxLength : LevelData.MaxLength;
                 if (o.X < -10f || o.X > maxX)
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) ở x = {o.X}, ngoài 0..{maxX}", i);
                 if (o.Y < -1f)
@@ -84,6 +104,8 @@ namespace DashClone.Core
                 if (!seen.Add(key))
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trùng vị trí ({o.X}, {o.Y}) với object khác", i);
             }
+            if (limits != null && triggerCount > limits.MaxTriggers)
+                Add(IssueSeverity.Error, $"Level có {triggerCount} trigger, tối đa {limits.MaxTriggers}");
 
             // Trigger cần group đích có thật (trừ Color, Pulse, Camera vốn tác động lên nền/camera).
             var groups = new HashSet<int>();
