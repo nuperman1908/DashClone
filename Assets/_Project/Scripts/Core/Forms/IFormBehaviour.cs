@@ -1,0 +1,38 @@
+namespace DashClone.Core
+{
+    /// <summary>
+    /// Hành vi của một form (Strategy, TECH_PLAN 1 #5). Chỉ cập nhật vận tốc dọc;
+    /// di chuyển và va chạm do <see cref="GameSimulation"/> làm chung cho mọi form.
+    /// </summary>
+    public interface IFormBehaviour
+    {
+        FormKind Kind { get; }
+
+        /// <summary>Chạm mặt dưới block (theo hệ trọng lực) là an toàn và trượt được.</summary>
+        bool CanTouchCeiling { get; }
+
+        /// <summary>
+        /// Cập nhật <see cref="PlayerState.VelY"/> cho tick này (xung tức thời rồi gia tốc). Mô phỏng cộng vị trí
+        /// bằng vận tốc mới này, đúng thứ tự của game gốc.
+        /// </summary>
+        void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input);
+    }
+
+    /// <summary>Đăng ký form theo <see cref="FormKind"/>.</summary>
+    public static class FormRegistry
+    {
+        static readonly IFormBehaviour[] Forms =
+        {
+            new CubeForm(),
+            // ShipForm, BallForm, UfoForm, WaveForm: tập 9
+            // RobotForm, SpiderForm, SwingForm: tập 10
+        };
+
+        public static IFormBehaviour Get(FormKind kind) => Forms[(int)kind];
+    }
+
+    static class FormMath
+    {
+        public static float Clamp(float v, float min, float max) => v < min ? min : v > max ? max : v;
+    }
+}
