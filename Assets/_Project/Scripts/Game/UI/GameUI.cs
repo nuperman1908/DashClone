@@ -16,6 +16,8 @@ namespace DashClone.Game
         Hud,
         Pause,
         Results,
+        /// <summary>Editor trong game đang mở; GameUI ẩn hết, EditorUI vẽ giao diện riêng.</summary>
+        Editor,
     }
 
     /// <summary>Thông tin một level trên màn chọn level.</summary>
@@ -38,12 +40,16 @@ namespace DashClone.Game
         public event Action<int, bool> LevelChosen;
         public event Action<int> BundledLevelCopyClicked;
         public event Action MyLevelsClicked;
+        public event Action NewUserLevelClicked;
         public event Action<string> UserLevelPlayClicked;
+        public event Action<string> UserLevelEditClicked;
         public event Action<string> UserLevelDuplicateClicked;
         public event Action<string> UserLevelDeleteClicked;
         public event Action<string> UserLevelPracticeClicked;
         public event Action<string> UserLevelExportClicked;
         public event Action ImportClicked;
+        /// <summary>Chơi thử từ editor: quay về editor (FDD 5.4).</summary>
+        public event Action EditorReturnClicked;
         public event Action PauseClicked;
         public event Action ResumeClicked;
         public event Action RestartClicked;
@@ -70,8 +76,10 @@ namespace DashClone.Game
         Text _toast;
         float _toastTime;
         Button _editorButton;
+        Button _hudEditorButton, _pauseExitButton, _resultExitButton;
         RectTransform _dialog, _dialogButtons;
         Text _dialogText;
+        bool _playtest;
 
         public bool DialogOpen => _dialog != null && _dialog.gameObject.activeSelf;
 
@@ -146,6 +154,15 @@ namespace DashClone.Game
 
         public void HideDialog() => _dialog.gameObject.SetActive(false);
 
+        /// <summary>Chơi thử từ editor: HUD có nút "Về editor", nút thoát của tạm dừng và kết quả đổi thành về editor.</summary>
+        public void SetPlaytestMode(bool on)
+        {
+            _playtest = on;
+            _hudEditorButton.gameObject.SetActive(on);
+            UIFactory.SetButtonLabel(_pauseExitButton, on ? "Về editor" : "Thoát");
+            UIFactory.SetButtonLabel(_resultExitButton, on ? "Về editor" : "Menu");
+        }
+
         RectTransform NewScreen(UIScreen s, bool dim)
         {
             var rt = UIFactory.Rect(s.ToString(), _root);
@@ -187,9 +204,9 @@ namespace DashClone.Game
             Title(col, "platformer nhịp điệu một nút", 30).color = new Color(1, 1, 1, 0.7f);
             _f.Button(col, "Chơi", () => PlayClicked?.Invoke());
             _f.Button(col, "Level của tôi", () => MyLevelsClicked?.Invoke());
-            // Chỉ có khi chạy trong Unity Editor: mở cửa sổ Level Editor (DashClone.Editor gắn hàm mở vào GameApp).
-            if (editorAvailable)
-                _editorButton = _f.Button(col, "Level Editor", () => EditorClicked?.Invoke());
+            // FDD 9.1: nút Level Editor mở màn Level của tôi (editor chạy trong game, không cần Unity Editor).
+            _editorButton = _f.Button(col, "Level Editor", () => EditorClicked?.Invoke());
+            _ = editorAvailable;
             _f.Button(col, "Cài đặt", () => SettingsClicked?.Invoke());
             _f.Button(col, "Thoát", () => QuitClicked?.Invoke());
             var hint = _f.Label(s, "Space / W / ↑ / chuột trái / chạm: nhảy   ·   Esc: tạm dừng   ·   Practice: Z đặt, X xóa checkpoint", 24, TextAnchor.LowerCenter, new Color(1, 1, 1, 0.55f));
@@ -248,6 +265,7 @@ namespace DashClone.Game
             th.spacing = 20f;
             th.childControlWidth = th.childControlHeight = true;
             th.childForceExpandWidth = th.childForceExpandHeight = true;
+            _f.Button(top, "+ Level mới", () => NewUserLevelClicked?.Invoke(), 34);
             _f.Button(top, "Nhập zip…", () => ImportClicked?.Invoke(), 34);
             _myLevelList = _f.ScrollList(col, 560f, 14f);
             _f.Button(col, "Quay lại", () => BackClicked?.Invoke());
@@ -305,6 +323,7 @@ namespace DashClone.Game
                 Place(del, 90f);
                 Place(_f.Button(row.transform, "Nhân bản", () => UserLevelDuplicateClicked?.Invoke(id), 22), 118f);
                 Place(_f.Button(row.transform, "Xuất", () => UserLevelExportClicked?.Invoke(id), 22), 86f);
+                Place(_f.Button(row.transform, "Sửa", () => UserLevelEditClicked?.Invoke(id), 22), 82f);
                 Place(_f.Button(row.transform, "Practice", () => UserLevelPracticeClicked?.Invoke(id), 22), 110f);
                 Place(_f.Button(row.transform, "Chơi", () => UserLevelPlayClicked?.Invoke(id), 22), 86f);
             }
@@ -365,6 +384,9 @@ namespace DashClone.Game
 
             var pause = _f.Button(s, "II", () => PauseClicked?.Invoke(), 36);
             UIFactory.Place((RectTransform)pause.transform, new Vector2(1f, 1f), new Vector2(-24f, -16f), new Vector2(90f, 76f));
+            _hudEditorButton = _f.Button(s, "Về editor (Esc)", () => EditorReturnClicked?.Invoke(), 24);
+            UIFactory.Place((RectTransform)_hudEditorButton.transform, new Vector2(1f, 1f), new Vector2(-130f, -16f), new Vector2(220f, 76f));
+            _hudEditorButton.gameObject.SetActive(false);
 
             _practiceButtons = UIFactory.Rect("PracticeButtons", s);
             UIFactory.Place(_practiceButtons, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(620f, 84f));
@@ -385,7 +407,7 @@ namespace DashClone.Game
             _f.Button(col, "Tiếp tục", () => ResumeClicked?.Invoke());
             _f.Button(col, "Chơi lại", () => RestartClicked?.Invoke());
             _practiceToggle = _f.Button(col, "Practice: Tắt", () => PracticeToggleClicked?.Invoke());
-            _f.Button(col, "Thoát", () => ExitClicked?.Invoke());
+            _pauseExitButton = _f.Button(col, "Thoát", () => ExitClicked?.Invoke());
         }
 
         void BuildResults()
@@ -397,7 +419,7 @@ namespace DashClone.Game
             _resultBody = _f.Label(col, "", 40);
             _resultBody.gameObject.AddComponent<LayoutElement>().preferredHeight = 200f;
             _f.Button(col, "Chơi lại", () => RestartClicked?.Invoke());
-            _f.Button(col, "Menu", () => ExitClicked?.Invoke());
+            _resultExitButton = _f.Button(col, "Menu", () => ExitClicked?.Invoke());
         }
 
         void BuildToast()
