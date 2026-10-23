@@ -25,7 +25,6 @@ namespace DashClone.Core
                 p.Form = _form;
                 // Đổi form thì giảm một nửa vận tốc dọc và xóa trạng thái riêng của form cũ.
                 p.VelY *= 0.5f;
-                p.HoldBoost = false;
                 p.RobotBoosting = false;
                 p.Dashing = false;
                 sim.Emit(SimEventType.FormChanged, ref p, obj.SourceIndex);
@@ -142,7 +141,6 @@ namespace DashClone.Core
             p.VelY = localVel * p.Gravity;
             p.OnGround = false;
             p.OnCeiling = false;
-            p.HoldBoost = false;
             p.RobotBoosting = false;
             p.Dashing = false;
         }
@@ -204,7 +202,6 @@ namespace DashClone.Core
             p.DashVelY = (float)Math.Sin(a) * sim.Config.padOrb.dashSpeedFactor * sim.HorizontalSpeed;
             p.VelY = p.DashVelY;
             p.OnGround = false;
-            p.HoldBoost = false;
             p.RobotBoosting = false;
         }
     }

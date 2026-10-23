@@ -349,30 +349,29 @@ namespace DashClone.Core
 
             float dt = PhysicsConfig.TickDt;
             var form = FormRegistry.Get(p.Form);
-            float startVel;
 
             if (p.Dashing && !input.Held)
                 p.Dashing = false;
             if (p.Dashing)
             {
                 p.VelY = p.DashVelY;
-                startVel = p.VelY;
             }
             else if (p.PressBuffered && TouchingUsableOrb(index, in p))
             {
                 // Orb được ưu tiên hơn nhảy/đảo của form: tick này form không nhận nút,
                 // lần bấm để dành cho orb ở bước xử lý trigger.
-                form.UpdateVelocity(this, ref p, TickInput.None, out startVel);
+                form.UpdateVelocity(this, ref p, TickInput.None);
             }
             else
             {
-                form.UpdateVelocity(this, ref p, input, out startVel);
+                form.UpdateVelocity(this, ref p, input);
             }
 
             // 3. Trục x: tốc độ ngang không đổi.
             p.X += Direction * HorizontalSpeed * dt;
-            // 4. Trục y: tích phân hình thang (chính xác với gia tốc không đổi).
-            p.Y += (startVel + p.VelY) * 0.5f * dt;
+            // 4. Trục y: như game gốc (PlayerObject::updateJump chạy trước, rồi mới cộng vị trí) —
+            //    vận tốc đã cập nhật ở bước 2 nhân dt (Euler bán ẩn). Nhờ vậy apex cube = 2.128 ≈ 2.1333 đo được.
+            p.Y += p.VelY * dt;
 
             bool wasGround = p.OnGround;
             ResolveSolids(ref p, form);
@@ -556,7 +555,6 @@ namespace DashClone.Core
                 if (slopeCeil) lv = ceilVel;
                 else if (lv > 0f) lv = 0f;
                 p.OnCeiling = true;
-                p.HoldBoost = false;
                 p.RobotBoosting = false;
             }
 
@@ -736,7 +734,6 @@ namespace DashClone.Core
             p.Gravity = -p.Gravity;
             p.OnGround = false;
             p.OnCeiling = false;
-            p.HoldBoost = false;
             p.RobotBoosting = false;
             Events.Add(SimEventType.GravityFlip, _currentPlayer, -1, Tick);
         }

@@ -28,12 +28,10 @@ MonoBehaviour:
     dualCorridorHeight: 9
     dualCorridorHeightFlying: 10
     cube:
-      gravity: 115
-      jumpApex: 2.1333
-      holdJumpApex: 2.233
-      miniJumpApex: 1.3583
-      miniHoldJumpApex: 1.435
-      maxFallSpeed: 26
+      gravity: 114.98388
+      jumpVelocity: 22.360064
+      miniJumpFactor: 0.8
+      maxFallSpeed: 30
       airSpinDegPerSec: 420
     ship:
       ceiling: 10
@@ -44,7 +42,7 @@ MonoBehaviour:
     ball:
       ceiling: 8
       gravityFactor: 0.6
-      maxVerticalSpeed: 14
+      maxFallSpeed: 30
       flipSpeed: 6
     ufo:
       ceiling: 10
@@ -60,15 +58,19 @@ MonoBehaviour:
     robot:
       maxApex: 3.5111
       miniMaxApex: 2.7666
-      maxHoldTime: 0.3
-      maxFallSpeed: 26
+      gravityFactor: 0.9
+      maxHoldTime: 0.25
+      maxFallSpeed: 30
     spider:
       ceiling: 9
-      maxFallSpeed: 26
+      gravityFactor: 0.6
+      maxFallSpeed: 30
     swing:
       ceiling: 10
-      gravityFactor: 0.7
-      maxVerticalSpeed: 11
+      gravityFactor: 0.4
+      miniGravityFactor: 0.6
+      flipVelocityFactor: 0.8
+      maxVerticalSpeed: 16
     padOrb:
       pinkPad: 0.7
       yellowPad: 1.4

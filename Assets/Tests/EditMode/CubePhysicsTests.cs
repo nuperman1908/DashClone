@@ -6,7 +6,18 @@ namespace DashClone.Tests
     /// <summary>Khóa số liệu cube ở GDD 4.2 và 12.</summary>
     public class CubePhysicsTests
     {
-        const float Tol = 0.05f;
+        // Apex đo được trong game gốc (GD Wiki): 2.1333 và mini 1.3583. Hằng số decompile cho 2.128 và 1.354.
+        const float Tol = 0.01f;
+
+        [Test]
+        public void Cube_Uses_Game_Constants()
+        {
+            var cfg = TestUtil.Config();
+            Assert.That(cfg.CubeJumpVelocity(false), Is.EqualTo(11.180032f * 2f).Within(1e-4f), "yStart 11.180032 unit/frame");
+            Assert.That(cfg.CubeJumpVelocity(true), Is.EqualTo(11.180032f * 2f * 0.8f).Within(1e-4f), "mini ×0.8");
+            Assert.That(cfg.cube.gravity, Is.EqualTo(0.958199f * 120f).Within(1e-3f), "0.958199 unit/frame²");
+            Assert.That(cfg.cube.maxFallSpeed, Is.EqualTo(30f), "15 unit/frame");
+        }
 
         [Test]
         public void Cube_Jump_Apex()
@@ -16,14 +27,20 @@ namespace DashClone.Tests
             Assert.That(apex, Is.EqualTo(2.1333f).Within(Tol));
         }
 
-        [Test]
-        public void Cube_Hold_Jump_Apex()
+        static float HeldApex(bool mini)
         {
-            var sim = TestUtil.Sim(TestUtil.Flat());
-            // Giữ tới khi rơi rồi thả trước khi chạm đất để không auto-jump.
-            float apex = TestUtil.MaxBottom(sim, TestUtil.Seconds(0.3f), TestUtil.HoldFromStart);
-            apex = System.Math.Max(apex, TestUtil.MaxBottom(sim, TestUtil.Seconds(0.3f), _ => TickInput.None));
-            Assert.That(apex, Is.EqualTo(2.233f).Within(Tol));
+            var sim = TestUtil.Sim(TestUtil.Flat(mini: mini));
+            // Giữ qua đỉnh rồi thả trước khi chạm đất để không auto-jump.
+            float apex = TestUtil.MaxBottom(sim, TestUtil.Seconds(0.25f), TestUtil.HoldFromStart);
+            return System.Math.Max(apex, TestUtil.MaxBottom(sim, TestUtil.Seconds(0.3f), _ => TickInput.None));
+        }
+
+        [Test]
+        public void Cube_Holding_Does_Not_Jump_Higher([Values(false, true)] bool mini)
+        {
+            var tap = TestUtil.Sim(TestUtil.Flat(mini: mini));
+            float tapApex = TestUtil.MaxBottom(tap, TestUtil.Seconds(0.6f), TestUtil.TapAt1);
+            Assert.That(HeldApex(mini), Is.EqualTo(tapApex).Within(1e-5f), "Giữ nút chỉ để tự nhảy lại, không đổi độ cao");
         }
 
         [Test]
@@ -32,15 +49,6 @@ namespace DashClone.Tests
             var sim = TestUtil.Sim(TestUtil.Flat(mini: true));
             float apex = TestUtil.MaxBottom(sim, TestUtil.Seconds(0.6f), TestUtil.TapAt1);
             Assert.That(apex, Is.EqualTo(1.3583f).Within(Tol));
-        }
-
-        [Test]
-        public void Cube_Mini_Hold_Jump_Apex()
-        {
-            var sim = TestUtil.Sim(TestUtil.Flat(mini: true));
-            float apex = TestUtil.MaxBottom(sim, TestUtil.Seconds(0.25f), TestUtil.HoldFromStart);
-            apex = System.Math.Max(apex, TestUtil.MaxBottom(sim, TestUtil.Seconds(0.3f), _ => TickInput.None));
-            Assert.That(apex, Is.EqualTo(1.435f).Within(Tol));
         }
 
         [Test]

@@ -17,7 +17,7 @@
 | Mốc | Trạng thái | Ghi chú |
 |---|---|---|
 | M0 Khởi tạo | Xong | Git, 5 asmdef, cấu trúc thư mục, `PhysicsConfig` |
-| M1 Cube | Xong | Tick 240 Hz, auto-jump, giữ nút nhảy cao hơn, khối J |
+| M1 Cube | Xong | Tick 240 Hz, auto-jump (giữ nút không nhảy cao hơn), khối J |
 | M2 Va chạm | Xong | Block, slab, spike (AABB/OBB), saw (tròn), y-snap 0.8, khối D/H/S/F, kẹt thì chết, vẽ hitbox |
 | M3 Level, camera | Xong | JSON → bake → lưới không gian; camera đặt người chơi ở 1/3 màn hình, khóa theo vùng chơi; thanh tiến độ |
 | M4 Portal, pad, orb | Xong | Speed, gravity, size, mirror, teleport; 4 pad; 8 orb gồm dash; ưu tiên orb hơn nhảy |
@@ -58,7 +58,7 @@ Tools/UnityCompileCheck kiểm tra biên dịch Game + Editor bằng dotnet vớ
 
 1. Cập nhật bộ đệm bấm (`PressBuffered`: có lần bấm chưa dùng và nút còn giữ).
 2. Form cập nhật vận tốc. Nếu đang chạm orb chưa dùng và có lần bấm chờ, form không nhận nút ở tick này vì orb được ưu tiên.
-3. Di chuyển x (tốc độ ngang không đổi), rồi y (tích phân hình thang, chính xác với gia tốc không đổi).
+3. Di chuyển x (tốc độ ngang không đổi), rồi y bằng vận tốc vừa cập nhật (Euler bán ẩn, cùng thứ tự với `PlayerObject::updateJump` của game gốc).
 4. Va chạm solid trong hệ trọng lực: y-snap lên mặt block (≤ 0.8 block, vận tốc hướng về block), mặt dưới block (an toàn với ship/ball/UFO/swing hoặc khối H), mặt phẳng sàn/trần của vùng chơi, kẹt thì chết.
 5. Chết nếu hitbox solid bên trong (0.5×0.5) chồng lên block (cạnh bên, đâm đầu). Wave dùng hitbox nhỏ riêng và được khối D cứu. Chết nếu chạm hazard.
 6. Khối J/S, rồi trigger theo thứ tự (x, chỉ số).
@@ -77,8 +77,8 @@ Các test chính (TECH_PLAN 8.1):
 
 | Test | Kết quả đo |
 |---|---|
-| `Cube_Jump_Apex` / giữ nút | 2.1333 / 2.233 ± 0.05 |
-| `Cube_Mini_Jump_Apex` | 1.3583 / 1.435 ± 0.05 |
+| `Cube_Jump_Apex` / `Cube_Holding_Does_Not_Jump_Higher` | 2.128 (đo 2.1333 ± 0.01); giữ nút = bấm |
+| `Cube_Mini_Jump_Apex` | 1.354 (đo 1.3583 ± 0.01) |
 | `Speed_Distance_In_One_Second` | 0.5x–4x khớp bảng GDD 3.2 ± 0.01 |
 | `Wave_Slope` | 45° và 63.435° ± 0.01° |
 | `UFO_Hop_Apex`, `Robot_Hold_Apex` | 1.5666 / 1.2 và 3.5111 / 2.7666 ± 0.05 |
@@ -104,8 +104,9 @@ PlayMode chạy frame bằng `GameApp.AdvanceFrame(dt)` nên không phụ thuộ
 
 Một số quy tắc phải tự chọn vì GDD không nói rõ (đều chỉnh được trong `PhysicsConfig` hoặc code tương ứng):
 
-- **Giữ nút khi nhảy cube**: trọng lực giảm trong lúc đi lên và còn giữ nút, sao cho apex = 2.233 với cùng vận tốc ban đầu.
-- **Robot**: giữ vận tốc ban đầu tối đa 0.3 s (72 tick) rồi rơi tự do. Vận tốc ban đầu được tính để apex tối đa đúng 3.5111.
+- **Giữ nút khi nhảy cube**: không ảnh hưởng độ cao (như game gốc); giữ nút chỉ để tự nhảy lại khi chạm đất. Số 2.233 trên GD Wiki là chênh lệch một bước 1/240 s, xem GDD 4.2.
+- **Robot**: giữ vận tốc ban đầu tối đa 0.25 s (60 tick, theo decompile) rồi rơi với trọng lực × 0.9. Vận tốc ban đầu được tính để apex tối đa đúng 3.5111 (ra ≈11.5 block/s, gần 0.5 × 22.36 của game gốc).
+- **Hằng số lấy từ decompile** (GDD 14): vận tốc nhảy, trọng lực, rơi tối đa 30 block/s, hệ số trọng lực ball/spider 0.6, robot 0.9, swing 0.4 (mini 0.6). Ship, UFO, lực pad/orb vẫn là số [T].
 - **Vùng chơi của form có biên**: đáy = làm tròn (y portal − cao/2), không thấp hơn sàn. Có thể đặt tay bằng tham số `corridorBottom` của portal.
 - **Orb**: kích hoạt khi có một lần bấm chưa dùng mà nút vẫn đang giữ. Vì vậy giữ nút từ cú nhảy trên đất bay vào orb thì không kích hoạt (test `Holding_From_Ground_Jump_Does_Not_Trigger_Orb`).
 - **Reverse của pad/orb**: đảo hướng chạy ngang.

@@ -40,8 +40,6 @@ namespace DashClone.Core
 
         /// <summary>Có một lần bấm chưa dùng và nút vẫn đang giữ (dùng cho orb, ball, UFO, spider...).</summary>
         public bool PressBuffered;
-        /// <summary>Nhảy cube đang được giữ nút (giảm trọng lực khi đi lên để đạt apex giữ nút).</summary>
-        public bool HoldBoost;
         public bool RobotBoosting;
         public int RobotHoldTicks;
         public bool Dashing;

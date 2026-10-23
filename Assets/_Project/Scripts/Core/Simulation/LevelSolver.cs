@@ -187,7 +187,6 @@ namespace DashClone.Core
                     h = h * 31 + (p.Mini ? 1 : 0);
                     h = h * 31 + (p.OnGround ? 1 : 0);
                     h = h * 31 + (p.PressBuffered ? 1 : 0);
-                    h = h * 31 + (p.HoldBoost ? 1 : 0);
                     h = h * 31 + (p.RobotBoosting ? 1 : 0);
                     h = h * 31 + (p.Dashing ? 1 : 0);
                 }

@@ -5,15 +5,17 @@ namespace DashClone.Core
     // Mọi số vật lý tính bằng block và giây (GDD 2). Nhãn [V]/[D]/[T] theo GDD 0.
     // Các class này được ScriptableObject PhysicsConfigAsset bọc lại để chỉnh trong Inspector.
 
+    // [V] ghi "decompile" = lấy từ PlayerObject::updateJump của game gốc (github.com/camila314/gdp), quy đổi:
+    // vận tốc unit/frame (60 FPS) × 60 / 30 = block/s; gia tốc unit/frame² × 3600 / 30 = block/s².
+
     [Serializable]
     public sealed class CubeConfig
     {
-        public float gravity = 115f;            // [D]
-        public float jumpApex = 2.1333f;        // [V]
-        public float holdJumpApex = 2.233f;     // [V]
-        public float miniJumpApex = 1.3583f;    // [V]
-        public float miniHoldJumpApex = 1.435f; // [V]
-        public float maxFallSpeed = 26f;        // [T]
+        public float gravity = 114.98388f;      // [V] decompile: m_gravity 0.958199 unit/frame²
+        /// <summary>Vận tốc nhảy (block/s). Giữ nút không làm nhảy cao hơn.</summary>
+        public float jumpVelocity = 22.360064f; // [V] decompile: m_yStart 11.180032 unit/frame → apex 2.128 ≈ 2.1333 (wiki)
+        public float miniJumpFactor = 0.8f;     // [V] decompile: vehicleSize ≠ 1 → ×0.8 → apex 1.354 ≈ 1.3583 (wiki)
+        public float maxFallSpeed = 30f;        // [V] decompile: rơi tối đa 15 unit/frame
         /// <summary>Tốc độ xoay hình trên không (độ/giây), chỉ là hiệu ứng.</summary>
         public float airSpinDegPerSec = 420f;   // [T]
     }
@@ -32,9 +34,9 @@ namespace DashClone.Core
     public sealed class BallConfig
     {
         public float ceiling = 8f;           // [V]
-        public float gravityFactor = 0.6f;   // [T]
-        public float maxVerticalSpeed = 14f; // [T]
-        public float flipSpeed = 6f;         // [T] vận tốc ngay sau khi đảo
+        public float gravityFactor = 0.6f;   // [V] decompile: float_b 0.6
+        public float maxFallSpeed = 30f;     // [V] decompile: rơi tối đa 15 unit/frame (không giới hạn chiều lên)
+        public float flipSpeed = 6f;        // [T] vận tốc ngay sau khi đảo
     }
 
     [Serializable]
@@ -61,23 +63,28 @@ namespace DashClone.Core
     {
         public float maxApex = 3.5111f;     // [V]
         public float miniMaxApex = 2.7666f; // [V]
-        public float maxHoldTime = 0.3f;    // [T]
-        public float maxFallSpeed = 26f;    // [T]
+        public float gravityFactor = 0.9f;  // [V] decompile: float_b 0.9
+        /// <summary>Giữ nút tối đa bấy nhiêu giây thì vận tốc còn được giữ nguyên.</summary>
+        public float maxHoldTime = 0.25f;   // [V] decompile: m_accelerationOrSpeed += dt/10 tới 1.5 = 60 tick
+        public float maxFallSpeed = 30f;    // [V] decompile: rơi tối đa 15 unit/frame
     }
 
     [Serializable]
     public sealed class SpiderConfig
     {
-        public float ceiling = 9f;       // [V]
-        public float maxFallSpeed = 26f; // [T]
+        public float ceiling = 9f;          // [V]
+        public float gravityFactor = 0.6f;  // [V] decompile: float_b 0.6
+        public float maxFallSpeed = 30f;    // [V] decompile: rơi tối đa 15 unit/frame
     }
 
     [Serializable]
     public sealed class SwingConfig
     {
-        public float ceiling = 10f;          // [V]
-        public float gravityFactor = 0.7f;   // [T]
-        public float maxVerticalSpeed = 11f; // [T]
+        public float ceiling = 10f;              // [V]
+        public float gravityFactor = 0.4f;       // [V] decompile: × 0.4 (cỡ thường)
+        public float miniGravityFactor = 0.6f;   // [V] decompile: × 0.6 (mini)
+        public float flipVelocityFactor = 0.8f;  // [V] decompile: đảo trọng lực giữ 80% vận tốc
+        public float maxVerticalSpeed = 16f;     // [V] decompile: ±8 unit/frame
     }
 
     /// <summary>Hệ số lực pad/orb so với vận tốc nhảy cube thường (GDD 5.3, [T]).</summary>
@@ -154,9 +161,9 @@ namespace DashClone.Core
             return speeds[index];
         }
 
-        /// <summary>Vận tốc nhảy cube cơ bản: v0 = sqrt(2·g·apex) (GDD 4.1).</summary>
+        /// <summary>Vận tốc nhảy cube (block/s), dùng làm gốc cho lực pad/orb (GDD 4.2).</summary>
         public float CubeJumpVelocity(bool mini)
-            => VelocityForApex(cube.gravity, mini ? cube.miniJumpApex : cube.jumpApex);
+            => cube.jumpVelocity * (mini ? cube.miniJumpFactor : 1f);
 
         public static float VelocityForApex(float gravity, float apex)
             => (float)Math.Sqrt(2.0 * gravity * apex);
