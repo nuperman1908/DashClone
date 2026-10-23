@@ -127,14 +127,15 @@ namespace DashClone.Game
                 case FormKind.Swing:
                 {
                     float target = Mathf.Atan2(p.VelY, Mathf.Max(1f, speed)) * Mathf.Rad2Deg * (p.Form == FormKind.Swing ? 0.5f : 1f);
-                    _angle = Mathf.MoveTowardsAngle(_angle, target * s, 600f * dt);
+                    // VelY là vận tốc thế giới nên mũi tàu bám theo luôn, không nhân s.
+                    _angle = Mathf.MoveTowardsAngle(_angle, target, 600f * dt);
                     break;
                 }
                 case FormKind.Wave:
                 {
                     float slope = p.Mini ? cfg.wave.miniSlope : cfg.wave.slope;
                     float deg = Mathf.Atan(slope) * Mathf.Rad2Deg;
-                    float target = p.OnGround || p.OnCeiling ? 0f : Mathf.Sign(p.VelY) * deg * s;
+                    float target = p.OnGround || p.OnCeiling ? 0f : Mathf.Sign(p.VelY) * deg;
                     _angle = target;
                     break;
                 }
