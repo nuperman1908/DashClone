@@ -100,6 +100,24 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void JBlock_Disables_AutoJump()
+        {
+            var level = TestUtil.Flat();
+            for (int x = 0; x < 60; x++)
+                level.Add(ObjectType.BlockJ, x + 0.5f, 0.5f);
+            var sim = TestUtil.Sim(level);
+            int jumps = 0;
+            for (int t = 1; t <= TestUtil.Seconds(2f); t++)
+            {
+                sim.Step(TestUtil.HoldFromStart(t));
+                for (int e = 0; e < sim.Events.Count; e++)
+                    if (sim.Events[e].Type == SimEventType.Jump) jumps++;
+                sim.Events.Clear();
+            }
+            Assert.That(jumps, Is.EqualTo(1), "Chỉ lần bấm đầu được nhảy, giữ nút không auto-jump");
+        }
+
+        [Test]
         public void Cube_Falls_At_Most_MaxFallSpeed()
         {
             var cfg = TestUtil.Config();

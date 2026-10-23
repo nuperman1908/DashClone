@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using DashClone.Core;
 using NUnit.Framework;
@@ -72,6 +73,31 @@ namespace DashClone.Tests
                 LevelSerializer.FromJson(@"{""objects"": [{""id"": ""Banana"", ""x"": 1, ""y"": 1}]}"));
             Assert.Throws<System.FormatException>(() =>
                 LevelSerializer.FromJson(@"{""objects"": [{""id"": 999, ""x"": 1, ""y"": 1}]}"));
+        }
+
+        [Test]
+        public void Validator_Reports_Missing_Finish_And_Duplicates()
+        {
+            var l = new LevelData { Name = "x" }
+                .Add(ObjectType.Block, 1, 0.5f)
+                .Add(ObjectType.Block, 1, 0.5f);
+            var issues = LevelValidator.Validate(l);
+            Assert.That(issues.Any(i => i.Contains("FinishLine")), Is.True);
+            Assert.That(issues.Any(i => i.Contains("trùng")), Is.True);
+        }
+
+        [Test]
+        public void Shipped_Levels_Are_Valid()
+        {
+            var files = Directory.GetFiles(TestUtil.LevelsDir(), "*.json")
+                .Where(f => !f.EndsWith(".replay.json")).ToArray();
+            Assert.That(files.Length, Is.GreaterThanOrEqualTo(1), "Có ít nhất một level mẫu");
+            foreach (var f in files)
+            {
+                var level = LevelSerializer.FromJson(File.ReadAllText(f));
+                var issues = LevelValidator.Validate(level);
+                Assert.That(issues, Is.Empty, Path.GetFileName(f));
+            }
         }
     }
 }

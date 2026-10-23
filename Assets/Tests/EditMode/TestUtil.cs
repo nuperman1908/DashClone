@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using DashClone.Core;
 
 namespace DashClone.Tests
@@ -62,5 +63,23 @@ namespace DashClone.Tests
         }
 
         public static int Seconds(float s) => (int)Math.Round(s * PhysicsConfig.TickRate);
+
+        /// <summary>Tìm thư mục gốc dự án (chứa Assets/) từ thư mục làm việc, chạy được cả trong Unity lẫn dotnet.</summary>
+        public static string ProjectRoot()
+        {
+            foreach (var start in new[] { Directory.GetCurrentDirectory(), AppDomain.CurrentDomain.BaseDirectory })
+            {
+                var dir = new DirectoryInfo(start);
+                while (dir != null)
+                {
+                    if (Directory.Exists(Path.Combine(dir.FullName, "Assets", "_Project")))
+                        return dir.FullName;
+                    dir = dir.Parent;
+                }
+            }
+            throw new DirectoryNotFoundException("Không tìm thấy thư mục dự án chứa Assets/_Project");
+        }
+
+        public static string LevelsDir() => Path.Combine(ProjectRoot(), "Assets", "_Project", "Data", "Levels");
     }
 }

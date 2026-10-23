@@ -11,6 +11,7 @@ namespace DashClone.Core
     {
         public const int MaxPlayers = 2;
         const float Eps = 0.0005f;
+        const int QueryCapacity = 256;
 
         public readonly PhysicsConfig Config;
         public readonly BakedLevel Level;
@@ -27,6 +28,8 @@ namespace DashClone.Core
         /// <summary>Icon gây ra cái chết, -1 nếu chưa chết.</summary>
         public int DeadPlayer { get; private set; } = -1;
 
+        readonly int[] _query = new int[QueryCapacity];
+        readonly int[] _query2 = new int[QueryCapacity];
         int _currentPlayer;
 
         public GameSimulation(BakedLevel level, PhysicsConfig config)
@@ -35,6 +38,15 @@ namespace DashClone.Core
             Config = config ?? throw new ArgumentNullException(nameof(config));
             Reset();
         }
+
+        // ------------------------------------------------------------------ Hình va chạm của object
+
+        public Aabb BoundsOf(int i) => Level.Objects[i].Shape.Bounds;
+
+        public Shape ShapeOf(int i) => Level.Objects[i].Shape;
+
+        /// <summary>Truy vấn lưới một loại object. Kết quả tăng dần theo chỉ số (tức theo x) để xử lý tất định.</summary>
+        int Query(SpatialGrid grid, in Aabb area, int[] buf) => grid.Query(area, buf);
 
         public float HorizontalSpeed => Config.Speed(SpeedIndex);
         public float ElapsedSeconds => Tick * PhysicsConfig.TickDt;
@@ -123,14 +135,21 @@ namespace DashClone.Core
             ResolveSolids(ref p, form);
             if (p.OnGround && !wasGround)
                 Emit(SimEventType.Land, ref p);
+            if (!p.Alive)
+            {
+                Die(index);
+                return;
+            }
 
-            // Rơi khỏi thế giới (trọng lực ngược mà không có trần) thì chết.
-            if (Math.Abs(p.Y) > Config.worldKillY)
+            // Chết khi chồng hitbox solid (cạnh bên, mặt dưới) và khi chạm hazard.
+            if (CheckSolidDeath(in p) || CheckHazards(in p) || Math.Abs(p.Y) > Config.worldKillY)
             {
                 p.Alive = false;
                 Die(index);
                 return;
             }
+
+            UpdateZones(ref p);
 
             if (p.X >= Level.FinishX)
             {
@@ -147,7 +166,7 @@ namespace DashClone.Core
             Events.Add(SimEventType.Died, index, -1, Tick);
         }
 
-        // ------------------------------------------------------------------ Va chạm (tập này: chỉ sàn y = 0)
+        // ------------------------------------------------------------------ Va chạm solid
 
         void ResolveSolids(ref PlayerState p, IFormBehaviour form)
         {
@@ -166,6 +185,47 @@ namespace DashClone.Core
 
             float groundSurface = float.NegativeInfinity;
             float ceilSurface = float.PositiveInfinity;
+            bool flipFromF = false;
+
+            {
+                var box = Aabb.FromCenter(p.X, p.Y, h, h);
+                int n = Query(Level.Solids, box.Expanded(0.05f), _query);
+                float bottomL = ly - h;
+                float topL = ly + h;
+                for (int k = 0; k < n; k++)
+                {
+                    var b = BoundsOf(_query[k]);
+                    if (box.OverlapX(b) <= Eps)
+                        continue;
+                    float blockTopL = s > 0 ? b.MaxY : -b.MinY;
+                    float blockBotL = s > 0 ? b.MinY : -b.MaxY;
+
+                    // Y-snap: vận tốc bằng 0 hoặc hướng về block và cách mặt block trong ySnap (GDD 3.1).
+                    float pen = blockTopL - bottomL;
+                    if (lv <= 0f && pen >= -Eps && pen <= Config.ySnap)
+                    {
+                        // Mặt trên bị block khác đè kín (khe giữa hai block chồng nhau) thì không phải sàn.
+                        if (!FaceExposed(k, n, box, b, blockTopL, s, true))
+                            continue;
+                        if (blockTopL > groundSurface) groundSurface = blockTopL;
+                        continue;
+                    }
+
+                    // Chạm mặt dưới block.
+                    float penC = topL - blockBotL;
+                    if (lv >= 0f && penC >= -Eps && penC <= Config.ySnap
+                        && FaceExposed(k, n, box, b, blockBotL, s, false))
+                    {
+                        ZoneFlags z = ZonesAt(b);
+                        if ((z & ZoneFlags.F) != 0)
+                            flipFromF = true;
+                        if (form.CanTouchCeiling || (z & (ZoneFlags.H | ZoneFlags.F)) != 0)
+                        {
+                            if (blockBotL < ceilSurface) ceilSurface = blockBotL;
+                        }
+                    }
+                }
+            }
 
             if (localFloor > groundSurface && ly - h <= localFloor + Eps)
                 groundSurface = localFloor;
@@ -182,6 +242,11 @@ namespace DashClone.Core
             }
             if (ceiled)
             {
+                if (grounded && ceilSurface - groundSurface < 2f * h - 0.01f)
+                {
+                    p.Alive = false; // kẹt giữa sàn và trần
+                    return;
+                }
                 if (ly + h > ceilSurface)
                     ly = ceilSurface - h;
                 if (lv > 0f) lv = 0f;
@@ -191,11 +256,119 @@ namespace DashClone.Core
 
             p.Y = ly * s;
             p.VelY = lv * s;
+
+            if (flipFromF && p.OnCeiling)
+                FlipGravity(ref p);
+        }
+
+        /// <summary>
+        /// Mặt trên (<paramref name="top"/> = true) hoặc mặt dưới của block _query[self] có lộ ra trong
+        /// khoảng x người chơi chồng lên nó không. Mặt bị các solid khác áp sát che kín (block chồng nhau)
+        /// thì không được tính là sàn/trần, nếu không người chơi đứng cạnh chồng block sẽ bị snap vào khe.
+        /// </summary>
+        bool FaceExposed(int self, int n, in Aabb box, in Aabb b, float faceL, int s, bool top)
+        {
+            float lo = Math.Max(box.MinX, b.MinX);
+            float hi = Math.Min(box.MaxX, b.MaxX);
+            // Điểm có thể lộ: đầu khoảng, và mép phải của từng block che.
+            if (!FacePointCovered(lo, self, n, faceL, s, top))
+                return true;
+            for (int k = 0; k < n; k++)
+            {
+                if (k == self) continue;
+                var c = BoundsOf(_query[k]);
+                if (c.MaxX >= hi - Eps || c.MaxX < lo) continue;
+                if (!FacePointCovered(c.MaxX, self, n, faceL, s, top))
+                    return true;
+            }
+            return false;
+        }
+
+        bool FacePointCovered(float x, int self, int n, float faceL, int s, bool top)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                if (k == self) continue;
+                var c = BoundsOf(_query[k]);
+                if (c.MinX > x + Eps || c.MaxX <= x + Eps) continue;
+                float cTopL = s > 0 ? c.MaxY : -c.MinY;
+                float cBotL = s > 0 ? c.MinY : -c.MaxY;
+                // Block che phải chiếm ngay phần không gian phía ngoài mặt.
+                bool covers = top
+                    ? cBotL <= faceL + Eps && cTopL > faceL + Eps
+                    : cTopL >= faceL - Eps && cBotL < faceL - Eps;
+                if (covers) return true;
+            }
+            return false;
+        }
+
+        ZoneFlags ZonesAt(in Aabb area)
+        {
+            int n = Query(Level.Zones, area, _query2);
+            ZoneFlags z = ZoneFlags.None;
+            for (int k = 0; k < n; k++)
+            {
+                if (BoundsOf(_query2[k]).Overlaps(area, Eps))
+                    z |= Level.Objects[_query2[k]].Zone;
+            }
+            return z;
+        }
+
+        Aabb DeathBox(in PlayerState p)
+        {
+            float h = HalfSize(p);
+            float half = h * Config.innerHitboxSize / Config.playerSize;
+            return Aabb.FromCenter(p.X, p.Y, half, half);
+        }
+
+        bool CheckSolidDeath(in PlayerState p)
+        {
+            var inner = DeathBox(p);
+            int n = Query(Level.Solids, inner, _query);
+            for (int k = 0; k < n; k++)
+            {
+                if (!BoundsOf(_query[k]).Overlaps(inner, Eps))
+                    continue;
+                return true;
+            }
+            return false;
+        }
+
+        bool CheckHazards(in PlayerState p)
+        {
+            float h = HalfSize(p);
+            var box = Aabb.FromCenter(p.X, p.Y, h, h);
+            int n = Query(Level.Hazards, box, _query);
+            for (int k = 0; k < n; k++)
+                if (ShapeOf(_query[k]).Intersects(box))
+                    return true;
+            return false;
+        }
+
+        void UpdateZones(ref PlayerState p)
+        {
+            float h = HalfSize(p);
+            // Kéo dài hộp một chút về phía sàn để bắt khối J đặt trên block đang đứng.
+            float probe = 0.1f;
+            var box = p.Gravity > 0
+                ? new Aabb(p.X - h, p.Y - h - probe, p.X + h, p.Y + h)
+                : new Aabb(p.X - h, p.Y - h, p.X + h, p.Y + h + probe);
+            ZoneFlags z = ZonesAt(box);
+            p.OnJZone = p.OnGround && (z & ZoneFlags.J) != 0;
         }
 
         // ------------------------------------------------------------------ API cho form và object
 
         public void Emit(SimEventType type, ref PlayerState p, int obj = -1)
             => Events.Add(type, _currentPlayer, obj, Tick);
+
+        public void FlipGravity(ref PlayerState p)
+        {
+            p.Gravity = -p.Gravity;
+            p.OnGround = false;
+            p.OnCeiling = false;
+            p.RobotBoosting = false;
+            Events.Add(SimEventType.GravityFlip, _currentPlayer, -1, Tick);
+        }
     }
 }

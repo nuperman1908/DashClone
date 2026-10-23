@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+
+namespace DashClone.Core
+{
+    public enum IssueSeverity
+    {
+        /// <summary>Level chưa sẵn sàng để chơi (ví dụ thiếu cột kết thúc). Vẫn được lưu nháp.</summary>
+        Error,
+        /// <summary>Đáng xem lại nhưng không chặn (ví dụ object trùng vị trí).</summary>
+        Warning,
+    }
+
+    /// <summary>Một vấn đề của level, có object liên quan để editor nhảy tới (FDD F12).</summary>
+    public sealed class LevelIssue
+    {
+        public IssueSeverity Severity;
+        public string Message;
+        /// <summary>Chỉ số trong <see cref="LevelData.Objects"/>, hoặc -1 nếu là vấn đề của cả level.</summary>
+        public int ObjectIndex = -1;
+
+        public override string ToString() => Message;
+    }
+
+    /// <summary>Kiểm tra hợp lệ khi import level (TECH_PLAN 6) và trong editor (FDD 8: hai mức Lỗi / Cảnh báo).</summary>
+    public static class LevelValidator
+    {
+        /// <summary>Danh sách thông báo (giữ cho cửa sổ Unity Editor và test cũ).</summary>
+        public static List<string> Validate(LevelData level)
+        {
+            var issues = Check(level);
+            var list = new List<string>(issues.Count);
+            foreach (var i in issues) list.Add(i.Message);
+            return list;
+        }
+
+        public static int CountErrors(List<LevelIssue> issues)
+        {
+            int n = 0;
+            foreach (var i in issues) if (i.Severity == IssueSeverity.Error) n++;
+            return n;
+        }
+
+        /// <summary>Kiểm tra đầy đủ.</summary>
+        public static List<LevelIssue> Check(LevelData level)
+        {
+            var issues = new List<LevelIssue>();
+            void Add(IssueSeverity s, string msg, int index = -1) => issues.Add(new LevelIssue { Severity = s, Message = msg, ObjectIndex = index });
+
+            if (string.IsNullOrWhiteSpace(level.Name))
+                Add(IssueSeverity.Warning, "Level chưa có tên");
+            if (level.StartSpeed < 0 || level.StartSpeed > 4)
+                Add(IssueSeverity.Error, $"startSpeed {level.StartSpeed} ngoài khoảng 0..4");
+
+            int finishCount = 0;
+            var seen = new HashSet<(ObjectType, int, int, int)>();
+            for (int i = 0; i < level.Objects.Count; i++)
+            {
+                var o = level.Objects[i];
+                if (o.Type == ObjectType.None)
+                    Add(IssueSeverity.Error, $"Object #{i} có id None", i);
+                if (o.Type == ObjectType.FinishLine)
+                    finishCount++;
+                float maxX = LevelData.MaxLength;
+                if (o.X < -10f || o.X > maxX)
+                    Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) ở x = {o.X}, ngoài 0..{maxX}", i);
+                if (o.Y < -1f)
+                    Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) nằm dưới sàn (y = {o.Y})", i);
+
+                if (o.Scale <= 0f)
+                    Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có scale {o.Scale}", i);
+                // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa. Trigger thì được chồng
+                // (mỗi cái mang tham số riêng, ví dụ đổi màu nền và màu sàn cùng lúc).
+                if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script) continue;
+                var key = (o.Type, (int)Math.Round(o.X * 100), (int)Math.Round(o.Y * 100), (int)Math.Round(o.Rot));
+                if (!seen.Add(key))
+                    Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trùng vị trí ({o.X}, {o.Y}) với object khác", i);
+            }
+
+            if (finishCount == 0)
+                Add(IssueSeverity.Error, "Level không có cột kết thúc (FinishLine)");
+            else if (finishCount > 1)
+                Add(IssueSeverity.Error, $"Level có {finishCount} cột kết thúc");
+            return issues;
+        }
+    }
+}
