@@ -8,7 +8,7 @@ namespace DashClone.Game
 {
     /// <summary>
     /// Phần vẽ của editor trong game (FDD 5.2): object thật qua <see cref="LevelView"/> (thấy gì chơi nấy, kể cả khối ẩn),
-    /// lưới dạng mesh (trên hoặc dưới object, F26), lớp phủ GL (F10, F11: hitbox, vạch trigger, nối trigger → group,
+    /// lưới dạng mesh (trên hoặc dưới object, F26), lớp phủ mesh (F10, F11: hitbox, vạch trigger, nối trigger → group,
     /// viền theo group, vùng chọn, khung chọn, biên level, điểm xuất phát, đường đi và điểm chết của lượt thử, vạch nhịp,
     /// dạng sóng) và bản mờ 45% của cọ dưới con trỏ.
     /// </summary>
@@ -17,7 +17,10 @@ namespace DashClone.Game
         static readonly Color GridMinor = new Color(1f, 1f, 1f, 0.07f);
         static readonly Color GridMajor = new Color(1f, 1f, 1f, 0.16f);
         static readonly Color SelectColor = new Color(0.49f, 1f, 0.31f, 1f);
-        static readonly Color BoxFill = new Color(0.49f, 1f, 0.31f, 0.12f);
+        static readonly Color SelectFill = new Color(0.49f, 1f, 0.31f, 0.28f);
+        static readonly Color PreviewColor = new Color(1f, 1f, 0.5f, 1f);
+        static readonly Color PreviewFill = new Color(1f, 1f, 0.5f, 0.22f);
+        static readonly Color BoxFill = new Color(0.49f, 1f, 0.31f, 0.14f);
         static readonly Color TriggerLine = new Color(0.3f, 1f, 0.4f, 0.35f);
         static readonly Color LinkColor = new Color(0.3f, 1f, 1f, 0.9f);
         static readonly Color BoundColor = new Color(1f, 0.35f, 0.3f, 0.7f);
@@ -39,6 +42,7 @@ namespace DashClone.Game
         readonly LevelObject _ghostObj = new LevelObject(ObjectType.Block, 0f, 0f);
         readonly MeshRenderer _gridRenderer;
         readonly Mesh _gridMesh;
+        readonly OverlayMesh _overlay;
         readonly List<Vector3> _gridVerts = new List<Vector3>();
         readonly List<Color> _gridColors = new List<Color>();
         readonly List<int> _gridIdx = new List<int>();
@@ -89,12 +93,12 @@ namespace DashClone.Game
             _gridRenderer.receiveShadows = false;
             grid.SetActive(false);
 
-            RenderPipelineManager.endCameraRendering += OnEndCamera;
+            _overlay = new OverlayMesh(parent, material, 90, "EditorOverlay");
         }
 
         public void Dispose()
         {
-            RenderPipelineManager.endCameraRendering -= OnEndCamera;
+            _overlay.Dispose();
             if (_gridMesh != null) UnityEngine.Object.Destroy(_gridMesh);
         }
 
@@ -116,6 +120,7 @@ namespace DashClone.Game
             _baked = null;
             _ghost.gameObject.SetActive(false);
             _gridRenderer.gameObject.SetActive(false);
+            _overlay.SetActive(false);
             _levelView.ReleaseAll();
         }
 
@@ -138,6 +143,7 @@ namespace DashClone.Game
             var v = _camera.View;
             _levelView.UpdateWindow(v.LeftX, v.RightX, null, time);
             UpdateGrid(v);
+            UpdateOverlay(v, _camera.Camera.pixelWidth);
             UpdateGhost();
         }
 
@@ -230,76 +236,85 @@ namespace DashClone.Game
             _gridColors.Add(c);
         }
 
-        // ------------------------------------------------------------ Lớp phủ GL
+        // ------------------------------------------------------------ Lớp phủ (mesh)
 
-        void OnEndCamera(ScriptableRenderContext ctx, Camera cam)
+        void UpdateOverlay(EditorViewport v, float pixelWidth)
         {
-            if (_tools == null || _material == null || _camera == null || cam != _camera.Camera || !OverlaysEnabled) return;
-            var v = _camera.View;
-            _material.SetPass(0);
-            GL.PushMatrix();
-            GL.LoadProjectionMatrix(cam.projectionMatrix);
-            GL.modelview = cam.worldToCameraMatrix;
+            bool show = OverlaysEnabled;
+            _overlay.SetActive(show);
+            if (!show) return;
+            var o = _overlay;
+            o.Clear();
+            if (WaveXs != null && WaveAmps != null) DrawWave(o, v);
 
-            if (WaveXs != null && WaveAmps != null) DrawWave(v);
+            // Nét dày theo pixel màn hình nên vẽ bằng quad.
+            float px = v.Width / Mathf.Max(1f, pixelWidth);
+            DrawStartPos(o, v, px);
+            DrawSelection(o, v, px);
+            if (_tools.BoxActive) DrawBox(o, v, px);
 
-            GL.Begin(GL.LINES);
-            DrawBounds(v);
-            DrawBeats(v);
-            if (EditorSettings.ShowTriggerLines) DrawTriggerLines(v);
-            if (EditorSettings.ShowHitboxes && _baked != null) HitboxView.DrawObjects(_baked.Objects, v.LeftX - 2f, v.RightX + 2f);
-            if (EditorSettings.ShowGroupColors) DrawGroupColors(v);
-            DrawStartPos(v);
-            if (Trace != null && EditorSettings.ShowPath) DrawTrace(v);
-            DrawSelection(v);
-            if (EditorSettings.ShowGroupLinks) DrawGroupLinks();
-            if (_tools.BoxActive) Rect(_tools.BoxMinX, _tools.BoxMinY, _tools.BoxMaxX, _tools.BoxMaxY, SelectColor);
+            DrawBounds(o, v);
+            DrawBeats(o, v);
+            if (EditorSettings.ShowTriggerLines) DrawTriggerLines(o, v);
+            if (EditorSettings.ShowHitboxes && _baked != null) HitboxView.DrawObjects(o, _baked.Objects, v.LeftX - 2f, v.RightX + 2f);
+            if (EditorSettings.ShowGroupColors) DrawGroupColors(o, v);
+            if (Trace != null && EditorSettings.ShowPath) DrawTrace(o, v);
+            if (EditorSettings.ShowGroupLinks) DrawGroupLinks(o);
             if (PointerOnCanvas && (_tools.Tool == EditorTool.Erase || _tools.PickArmed))
-                Rect(_tools.CursorX - 0.5f, _tools.CursorY - 0.5f, _tools.CursorX + 0.5f, _tools.CursorY + 0.5f, _tools.PickArmed ? LinkColor : EraseColor);
-            if (!float.IsNaN(PlayheadX)) VLine(PlayheadX, v, PlayheadColor);
-            GL.End();
-
-            if (_tools.BoxActive)
             {
-                GL.Begin(GL.QUADS);
-                GL.Color(BoxFill);
-                GL.Vertex3(_tools.BoxMinX, _tools.BoxMinY, 0f);
-                GL.Vertex3(_tools.BoxMinX, _tools.BoxMaxY, 0f);
-                GL.Vertex3(_tools.BoxMaxX, _tools.BoxMaxY, 0f);
-                GL.Vertex3(_tools.BoxMaxX, _tools.BoxMinY, 0f);
-                GL.End();
+                o.Color = _tools.PickArmed ? LinkColor : EraseColor;
+                o.Rect(_tools.CursorX - 0.5f, _tools.CursorY - 0.5f, _tools.CursorX + 0.5f, _tools.CursorY + 0.5f);
             }
-            GL.PopMatrix();
+            if (!float.IsNaN(PlayheadX)) VLine(o, PlayheadX, v, PlayheadColor);
+            o.Apply();
         }
 
-        static void VLine(float x, EditorViewport v, Color c)
+        /// <summary>Khung kéo chọn: nền mờ, viền 2px, và xem trước các object sẽ được chọn khi thả chuột.</summary>
+        void DrawBox(OverlayMesh o, EditorViewport v, float px)
+        {
+            float x0 = _tools.BoxMinX, x1 = _tools.BoxMaxX, y0 = _tools.BoxMinY, y1 = _tools.BoxMaxY;
+            var model = _tools.Model;
+            var objs = model.Level.Objects;
+            for (int i = 0; i < objs.Count; i++)
+            {
+                var obj = objs[i];
+                if (obj.X < x0 || obj.X > x1 || obj.X < v.LeftX - 2f || obj.X > v.RightX + 2f) continue;
+                if (obj.Type != ObjectType.FinishLine && (obj.Y < y0 || obj.Y > y1)) continue;
+                if (!model.IsEditable(obj)) continue;
+                Outline(o, obj, v, px, PreviewFill, PreviewColor);
+            }
+            o.Color = BoxFill;
+            o.Fill(x0, y0, x1, y1);
+            o.Color = SelectColor;
+            o.Frame(x0, y0, x1, y1, px * 2f);
+        }
+
+        static void VLine(OverlayMesh o, float x, EditorViewport v, Color c)
         {
             if (x < v.LeftX || x > v.RightX) return;
-            GL.Color(c);
-            GL.Vertex3(x, Mathf.Max(0f, v.BottomY), 0f);
-            GL.Vertex3(x, v.TopY, 0f);
+            o.Color = c;
+            o.Line(x, Mathf.Max(0f, v.BottomY), x, v.TopY);
         }
 
-        void DrawBounds(EditorViewport v)
+        void DrawBounds(OverlayMesh o, EditorViewport v)
         {
-            VLine(0f, v, BoundColor);
-            VLine(EditorToolController.MaxUserLength, v, BoundColor);
+            if (StartX() > 0f) VLine(o, 0f, v, BoundColor); // vạch xuất phát ở x=0 đã là biên trái
+            VLine(o, EditorToolController.MaxUserLength, v, BoundColor);
         }
 
-        void DrawBeats(EditorViewport v)
+        void DrawBeats(OverlayMesh o, EditorViewport v)
         {
             if (BeatXs != null && v.Width < 120f)
-                foreach (float x in BeatXs) VLine(x, v, BeatColor);
+                foreach (float x in BeatXs) VLine(o, x, v, BeatColor);
             if (GuideXs != null)
-                foreach (float x in GuideXs) VLine(x, v, GuideColor);
+                foreach (float x in GuideXs) VLine(o, x, v, GuideColor);
         }
 
-        void DrawWave(EditorViewport v)
+        void DrawWave(OverlayMesh o, EditorViewport v)
         {
             float baseY = Mathf.Max(0f, v.BottomY) + 0.2f;
             float h = Mathf.Min(3f, v.Height * 0.15f);
-            GL.Begin(GL.QUADS);
-            GL.Color(WaveColor);
+            o.Color = WaveColor;
             int n = Mathf.Min(WaveXs.Length, WaveAmps.Length);
             int i = LowerBound(WaveXs, n, v.LeftX - 1f);
             float stepX = Mathf.Max(0.02f, v.Width / 1200f);
@@ -311,12 +326,8 @@ namespace DashClone.Game
                 lastX = x;
                 float a = Mathf.Clamp01(WaveAmps[i]) * h;
                 float w = Mathf.Max(stepX, WaveXs[i + 1] - x);
-                GL.Vertex3(x, baseY, 0f);
-                GL.Vertex3(x, baseY + a, 0f);
-                GL.Vertex3(x + w, baseY + a, 0f);
-                GL.Vertex3(x + w, baseY, 0f);
+                o.Fill(x, baseY, x + w, baseY + a);
             }
-            GL.End();
         }
 
         static int LowerBound(float[] a, int n, float x)
@@ -330,38 +341,39 @@ namespace DashClone.Game
             return lo;
         }
 
-        void DrawTriggerLines(EditorViewport v)
+        void DrawTriggerLines(OverlayMesh o, EditorViewport v)
         {
             if (!EditorSettings.ShowTriggers) return;
             var objs = _tools.Model.Level.Objects;
             for (int i = 0; i < objs.Count; i++)
             {
-                var o = objs[i];
-                if (o.X < v.LeftX || o.X > v.RightX || ObjectRegistry.CategoryOf(o.Type) != ObjectCategory.Script) continue;
-                VLine(o.X, v, TriggerLine);
+                var obj = objs[i];
+                if (obj.X < v.LeftX || obj.X > v.RightX || ObjectRegistry.CategoryOf(obj.Type) != ObjectCategory.Script) continue;
+                VLine(o, obj.X, v, TriggerLine);
             }
         }
 
         static Color GroupColor(int g) => Color.HSVToRGB(Mathf.Repeat(g * 0.618034f, 1f), 0.75f, 1f);
 
-        void DrawGroupColors(EditorViewport v)
+        void DrawGroupColors(OverlayMesh o, EditorViewport v)
         {
             var objs = _tools.Model.Level.Objects;
             for (int i = 0; i < objs.Count; i++)
             {
-                var o = objs[i];
-                if (o.GroupIds == null || o.GroupIds.Length == 0 || o.X < v.LeftX - 2f || o.X > v.RightX + 2f) continue;
-                HalfSize(o, out float hw, out float hh);
-                for (int k = 0; k < o.GroupIds.Length && k < 3; k++)
+                var obj = objs[i];
+                if (obj.GroupIds == null || obj.GroupIds.Length == 0 || obj.X < v.LeftX - 2f || obj.X > v.RightX + 2f) continue;
+                HalfSize(obj, out float hw, out float hh);
+                for (int k = 0; k < obj.GroupIds.Length && k < 3; k++)
                 {
                     float pad = 0.06f * (k + 1);
-                    Rect(o.X - hw - pad, o.Y - hh - pad, o.X + hw + pad, o.Y + hh + pad, GroupColor(o.GroupIds[k]));
+                    o.Color = GroupColor(obj.GroupIds[k]);
+                    o.Rect(obj.X - hw - pad, obj.Y - hh - pad, obj.X + hw + pad, obj.Y + hh + pad);
                 }
             }
         }
 
         /// <summary>Trigger đang chọn: nét đứt tới mọi object trong group đích (FDD 4.3, F10).</summary>
-        void DrawGroupLinks()
+        void DrawGroupLinks(OverlayMesh o)
         {
             var sel = _tools.Model.Selection;
             int drawn = 0;
@@ -373,66 +385,74 @@ namespace DashClone.Game
                 foreach (var m in EditorQueries.InGroup(_tools.Model.Level, g))
                 {
                     if (++drawn > 2000) break;
-                    Dashed(new Vector2(t.X, t.Y), new Vector2(m.X, m.Y), LinkColor);
+                    Dashed(o, new Vector2(t.X, t.Y), new Vector2(m.X, m.Y), LinkColor);
                 }
             }
         }
 
-        static void Dashed(Vector2 a, Vector2 b, Color c)
+        static void Dashed(OverlayMesh o, Vector2 a, Vector2 b, Color c)
         {
-            GL.Color(c);
+            o.Color = c;
             float len = Vector2.Distance(a, b);
             int n = Mathf.Clamp(Mathf.CeilToInt(len / 0.5f), 1, 400);
             for (int k = 0; k < n; k += 2)
             {
                 var p = Vector2.Lerp(a, b, k / (float)n);
                 var q = Vector2.Lerp(a, b, Mathf.Min(1f, (k + 1) / (float)n));
-                GL.Vertex3(p.x, p.y, 0f);
-                GL.Vertex3(q.x, q.y, 0f);
+                o.Line(p.x, p.y, q.x, q.y);
             }
         }
 
-        void DrawStartPos(EditorViewport v)
+        /// <summary>x người chơi xuất phát khi bấm Enter: điểm xuất phát đã đặt, không thì đầu level.</summary>
+        float StartX()
         {
             var ed = _tools.Model.Level.Editor;
-            if (!ed.HasStartPos) return;
-            float x = ed.StartPosX;
-            if (x < v.LeftX - 1f || x > v.RightX + 1f) return;
-            VLine(x, v, StartColor);
-            // Mũi tên nhỏ trên sàn.
-            GL.Color(StartColor);
-            GL.Vertex3(x, 0.2f, 0f); GL.Vertex3(x + 0.8f, 0.6f, 0f);
-            GL.Vertex3(x + 0.8f, 0.6f, 0f); GL.Vertex3(x, 1f, 0f);
+            return ed.HasStartPos ? ed.StartPosX : 0f;
         }
 
-        void DrawTrace(EditorViewport v)
+        /// <summary>Vạch xanh dày 3px suốt chiều cao màn hình, kèm mũi tên chỉ hướng chạy.</summary>
+        void DrawStartPos(OverlayMesh o, EditorViewport v, float px)
+        {
+            float x = StartX();
+            if (x < v.LeftX - 2f || x > v.RightX + 2f) return;
+            float t = px * 3f;
+            o.Color = StartColor;
+            o.Fill(x - t * 0.5f, Mathf.Max(0f, v.BottomY), x + t * 0.5f, v.TopY);
+            // Mũi tên trên sàn và cờ ở đỉnh vạch.
+            o.Tri(x, 0.2f, x + 1.2f, 1f, x, 1.8f);
+            float top = v.TopY;
+            float flag = Mathf.Min(2.5f, v.Height * 0.12f);
+            o.Tri(x, top, x + flag, top - flag * 0.35f, x, top - flag * 0.7f);
+        }
+
+        void DrawTrace(OverlayMesh o, EditorViewport v)
         {
             var path = Trace.Path;
-            GL.Color(PathColor);
+            o.Color = PathColor;
             for (int i = 1; i < path.Count; i++)
             {
                 var a = path[i - 1];
                 var b = path[i];
                 if (b.x < v.LeftX - 1f || a.x > v.RightX + 1f) continue;
                 if (Mathf.Abs(b.x - a.x) > 6f) continue; // dịch chuyển: không nối
-                GL.Vertex3(a.x, a.y, 0f);
-                GL.Vertex3(b.x, b.y, 0f);
+                o.Line(a.x, a.y, b.x, b.y);
             }
+            o.Color = ClickColor;
             foreach (var c in Trace.Clicks)
             {
                 if (c.x < v.LeftX - 1f || c.x > v.RightX + 1f) continue;
-                Rect(c.x - 0.15f, c.y - 0.15f, c.x + 0.15f, c.y + 0.15f, ClickColor);
+                o.Rect(c.x - 0.15f, c.y - 0.15f, c.x + 0.15f, c.y + 0.15f);
             }
             if (Trace.HasDeath)
             {
                 var d = Trace.Death;
-                GL.Color(DeathColor);
+                o.Color = DeathColor;
                 // Cờ: cột và lá cờ tam giác tại điểm chết gần nhất (FDD 5.4).
-                GL.Vertex3(d.x, d.y - 0.5f, 0f); GL.Vertex3(d.x, d.y + 1.5f, 0f);
-                GL.Vertex3(d.x, d.y + 1.5f, 0f); GL.Vertex3(d.x + 0.9f, d.y + 1.15f, 0f);
-                GL.Vertex3(d.x + 0.9f, d.y + 1.15f, 0f); GL.Vertex3(d.x, d.y + 0.8f, 0f);
-                GL.Vertex3(d.x - 0.4f, d.y - 0.4f, 0f); GL.Vertex3(d.x + 0.4f, d.y + 0.4f, 0f);
-                GL.Vertex3(d.x - 0.4f, d.y + 0.4f, 0f); GL.Vertex3(d.x + 0.4f, d.y - 0.4f, 0f);
+                o.Line(d.x, d.y - 0.5f, d.x, d.y + 1.5f);
+                o.Line(d.x, d.y + 1.5f, d.x + 0.9f, d.y + 1.15f);
+                o.Line(d.x + 0.9f, d.y + 1.15f, d.x, d.y + 0.8f);
+                o.Line(d.x - 0.4f, d.y - 0.4f, d.x + 0.4f, d.y + 0.4f);
+                o.Line(d.x - 0.4f, d.y + 0.4f, d.x + 0.4f, d.y - 0.4f);
             }
         }
 
@@ -451,31 +471,30 @@ namespace DashClone.Game
             hh *= s;
         }
 
-        void DrawSelection(EditorViewport v)
+        /// <summary>Object đang chọn: nền xanh mờ và viền 2px.</summary>
+        void DrawSelection(OverlayMesh o, EditorViewport v, float px)
         {
             var sel = _tools.Model.Selection;
-            for (int i = 0; i < sel.Count; i++)
-            {
-                var o = sel[i];
-                if (o.Type == ObjectType.FinishLine)
-                {
-                    if (o.X < v.LeftX - 1f || o.X > v.RightX + 1f) continue;
-                    Rect(o.X - 0.5f, 0f, o.X + 0.5f, v.TopY, SelectColor);
-                    continue;
-                }
-                HalfSize(o, out float hw, out float hh);
-                if (o.X + hw < v.LeftX || o.X - hw > v.RightX) continue;
-                Rect(o.X - hw, o.Y - hh, o.X + hw, o.Y + hh, SelectColor);
-            }
+            for (int i = 0; i < sel.Count; i++) Outline(o, sel[i], v, px, SelectFill, SelectColor);
         }
 
-        static void Rect(float x0, float y0, float x1, float y1, Color c)
+        void Outline(OverlayMesh o, LevelObject obj, EditorViewport v, float px, Color fill, Color border)
         {
-            GL.Color(c);
-            GL.Vertex3(x0, y0, 0f); GL.Vertex3(x1, y0, 0f);
-            GL.Vertex3(x1, y0, 0f); GL.Vertex3(x1, y1, 0f);
-            GL.Vertex3(x1, y1, 0f); GL.Vertex3(x0, y1, 0f);
-            GL.Vertex3(x0, y1, 0f); GL.Vertex3(x0, y0, 0f);
+            float x0, x1, y0, y1;
+            if (obj.Type == ObjectType.FinishLine)
+            {
+                x0 = obj.X - 0.5f; x1 = obj.X + 0.5f; y0 = 0f; y1 = v.TopY;
+            }
+            else
+            {
+                HalfSize(obj, out float hw, out float hh);
+                x0 = obj.X - hw; x1 = obj.X + hw; y0 = obj.Y - hh; y1 = obj.Y + hh;
+            }
+            if (x1 < v.LeftX || x0 > v.RightX) return;
+            o.Color = fill;
+            o.Fill(x0, y0, x1, y1);
+            o.Color = border;
+            o.Frame(x0, y0, x1, y1, px * 2f);
         }
     }
 }

@@ -123,7 +123,7 @@ namespace DashClone.Game
             _playerViews[1] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerSecondary, "Player2");
             _playerViews[0].SetVisible(false);
             _playerViews[1].SetVisible(false);
-            _hitboxes = new HitboxView(spriteMaterial);
+            _hitboxes = new HitboxView(transform, spriteMaterial);
             _audio = new AudioSystem(gameObject);
 
             if (CreateEventSystem) EnsureEventSystem();
@@ -1049,6 +1049,7 @@ namespace DashClone.Game
                 _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
                 _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
             }
+            _hitboxes.Render();
         }
 
         // ------------------------------------------------------------------ Chơi thử từ editor
