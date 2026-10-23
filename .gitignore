@@ -1,0 +1,43 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+crashlytics-build.properties
+/[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# IDE / generated
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.slnx
+*.suo
+*.user
+*.userprefs
+*.unityproj
+
+# Out-of-Unity test harness
+/Tools/CoreTests/bin/
+/Tools/CoreTests/obj/
+/Tools/LevelGen/bin/
+/Tools/LevelGen/obj/
+/Tools/UnityCompileCheck/bin/
+/Tools/UnityCompileCheck/obj/
+
+# Local Claude settings
+.claude/settings.local.json
+
+# Project file of the out-of-Unity tools (tutorial keeps them; Unity-generated .csproj stay ignored)
+!/Tools/CoreTests/CoreTests.csproj
+!/Tools/LevelGen/LevelGen.csproj
