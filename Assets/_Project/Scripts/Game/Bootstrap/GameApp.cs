@@ -519,10 +519,10 @@ namespace DashClone.Game
             {
                 song = Resources.Load<AudioClip>(MusicFolder + level.Song);
                 if (song == null)
-                    Debug.LogWarning($"Không tìm thấy nhạc '{level.Song}' trong Resources/{MusicFolder}, dùng nhạc tự sinh.");
+                    Debug.LogWarning($"Không tìm thấy nhạc '{level.Song}' trong Resources/{MusicFolder}, dùng vòng nhạc nền đi kèm.");
             }
             _musicOn = _playtest == null || _playtest.Music;
-            _audio.PrepareMusic(level.Bpm, level.Name, song, level.SongOffset);
+            _audio.PrepareMusic(level.Bpm, song, level.SongOffset);
             _ui.SetPracticeLabel(_practice);
             Restart();
         }
@@ -985,18 +985,15 @@ namespace DashClone.Game
                         _fx.OnTrigger(e.Object);
                         break;
                     case SimEventType.Orb:
-                        _audio.Orb();
                         _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color);
                         break;
                     case SimEventType.Pad:
-                        _audio.Pad();
                         _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 1.6f);
                         break;
                     case SimEventType.Portal:
                     case SimEventType.Teleport:
                         if (e.Object >= 0)
                         {
-                            _audio.Portal();
                             _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 3.5f);
                         }
                         break;

@@ -92,8 +92,6 @@ namespace DashClone.Game
         LevelTimeline _timeline;
         string _loadedMusicHash;
         string _musicError;
-        AudioClip _synthClip;
-        float _synthBpm;
         float[] _peaks;
         AudioClip _peaksClip;
         readonly TapTempo _tap = new TapTempo();
@@ -147,7 +145,6 @@ namespace DashClone.Game
         public void Dispose()
         {
             Canvas.Dispose();
-            if (_synthClip != null) UnityEngine.Object.Destroy(_synthClip);
         }
 
         float MaxScrollX => Mathf.Clamp(EditorQueries.EndX(Model.Level) + 30f, 100f, EditorToolController.MaxUserLength);
@@ -621,14 +618,7 @@ namespace DashClone.Game
                 if (c != null) return c;
             }
             loops = true;
-            float bpm = Mathf.Clamp(level.Bpm, 60f, 220f);
-            if (_synthClip == null || !Mathf.Approximately(bpm, _synthBpm))
-            {
-                if (_synthClip != null) UnityEngine.Object.Destroy(_synthClip);
-                _synthClip = MusicSynth.Build(bpm, level.Name?.GetHashCode() ?? 0, 44100);
-                _synthBpm = bpm;
-            }
-            return _synthClip;
+            return AudioSystem.FallbackLoop(level.Bpm);
         }
 
         public bool PreviewPlaying => _preview.isPlaying && !CameraMusicPlaying;
