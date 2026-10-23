@@ -38,6 +38,17 @@ namespace DashClone.Core
         readonly int[] _query2 = new int[QueryCapacity];
         int _currentPlayer;
 
+        // ---- Trạng thái trigger (GDD 5.5) ----
+        public const int MaxTasks = 64;
+        readonly float[] _offX;
+        readonly float[] _offY;
+        readonly bool[] _hidden;
+        readonly MoveTask[] _moves = new MoveTask[MaxTasks];
+        int _moveCount;
+        readonly SpawnTask[] _spawns = new SpawnTask[MaxTasks];
+        int _spawnCount;
+        int _nextXTrigger;
+
         public GameSimulation(BakedLevel level, PhysicsConfig config)
         {
             Level = level ?? throw new ArgumentNullException(nameof(level));
@@ -45,19 +56,71 @@ namespace DashClone.Core
             _activated = new bool[MaxPlayers][];
             for (int i = 0; i < MaxPlayers; i++)
                 _activated[i] = new bool[level.Count];
+            _offX = new float[level.Count];
+            _offY = new float[level.Count];
+            _hidden = new bool[level.Count];
             Reset();
         }
 
-        // ------------------------------------------------------------------ Hình va chạm của object
+        // ------------------------------------------------------------------ Object động (trigger)
 
-        public Aabb BoundsOf(int i) => Level.Objects[i].Shape.Bounds;
+        /// <summary>Độ dời hiện tại của object do trigger Move (0 với object tĩnh).</summary>
+        public float OffsetX(int i) => _offX[i];
+        public float OffsetY(int i) => _offY[i];
 
-        public Shape ShapeOf(int i) => Level.Objects[i].Shape;
+        /// <summary>Object bị Toggle tắt: không va chạm, không vẽ.</summary>
+        public bool IsHidden(int i) => _hidden[i];
 
-        public SlopeTriangle SlopeOf(int i) => Level.Objects[i].Slope;
+        public Aabb BoundsOf(int i)
+        {
+            var b = Level.Objects[i].Shape.Bounds;
+            if (!Level.IsDynamic[i]) return b;
+            return new Aabb(b.MinX + _offX[i], b.MinY + _offY[i], b.MaxX + _offX[i], b.MaxY + _offY[i]);
+        }
 
-        /// <summary>Truy vấn lưới một loại object. Kết quả tăng dần theo chỉ số (tức theo x) để xử lý tất định.</summary>
-        int Query(SpatialGrid grid, in Aabb area, int[] buf) => grid.Query(area, buf);
+        public Shape ShapeOf(int i)
+        {
+            var s = Level.Objects[i].Shape;
+            if (!Level.IsDynamic[i]) return s;
+            s.CenterX += _offX[i];
+            s.CenterY += _offY[i];
+            s.Bounds = new Aabb(s.Bounds.MinX + _offX[i], s.Bounds.MinY + _offY[i], s.Bounds.MaxX + _offX[i], s.Bounds.MaxY + _offY[i]);
+            return s;
+        }
+
+        public SlopeTriangle SlopeOf(int i)
+        {
+            var t = Level.Objects[i].Slope;
+            if (!Level.IsDynamic[i]) return t;
+            t.Left += _offX[i];
+            t.Right += _offX[i];
+            t.Bottom += _offY[i];
+            t.Top += _offY[i];
+            return t;
+        }
+
+        /// <summary>
+        /// Truy vấn object một loại: lưới tĩnh + danh sách object động, bỏ object đang ẩn.
+        /// Kết quả tăng dần theo chỉ số (tức theo x) để xử lý tất định.
+        /// </summary>
+        int Query(SpatialGrid grid, ObjectCategory category, in Aabb area, int[] buf)
+        {
+            int n = grid.Query(area, buf);
+            int m = 0;
+            for (int k = 0; k < n; k++)
+                if (!_hidden[buf[k]]) buf[m++] = buf[k];
+            var dyn = Level.DynamicByCategory[(int)category];
+            var wide = area.Expanded(0.01f);
+            for (int d = 0; d < dyn.Length && m < buf.Length; d++)
+            {
+                int i = dyn[d];
+                if (_hidden[i] || !BoundsOf(i).Overlaps(wide)) continue;
+                int pos = m++;
+                while (pos > 0 && buf[pos - 1] > i) { buf[pos] = buf[pos - 1]; pos--; }
+                buf[pos] = i;
+            }
+            return m;
+        }
 
         public float HorizontalSpeed => Config.Speed(SpeedIndex);
         public float ElapsedSeconds => Tick * PhysicsConfig.TickDt;
@@ -90,6 +153,7 @@ namespace DashClone.Core
             PlayerCount = 1;
             for (int i = 0; i < MaxPlayers; i++)
                 Array.Clear(_activated[i], 0, _activated[i].Length);
+            ResetTriggers();
 
             var p = new PlayerState
             {
@@ -126,6 +190,10 @@ namespace DashClone.Core
             for (int i = 0; i < MaxPlayers; i++)
                 PreviousPlayers[i] = Players[i];
 
+            // Trigger: object di chuyển trước khi người chơi va chạm trong tick này.
+            UpdateMoves();
+            ProcessSpawns();
+
             // Dual có thể bật giữa tick: chỉ chạy những icon có từ đầu tick.
             int count = PlayerCount;
             for (int i = 0; i < count && Status == SimStatus.Running; i++)
@@ -136,6 +204,114 @@ namespace DashClone.Core
             // Icon thứ hai vừa sinh ra trong tick này: bắt đầu nội suy từ chính nó.
             if (PlayerCount > count)
                 PreviousPlayers[1] = Players[1];
+
+            if (Status != SimStatus.Dead)
+            {
+                FireXTriggers();
+                ProcessSpawns();
+            }
+        }
+
+        // ------------------------------------------------------------------ Trigger (GDD 5.5)
+
+        /// <summary>Kích hoạt các trigger có x ≤ x của icon chính, theo thứ tự x.</summary>
+        void FireXTriggers()
+        {
+            var xt = Level.XTriggers;
+            float x = Players[0].X;
+            while (_nextXTrigger < xt.Length && Level.Objects[xt[_nextXTrigger]].X <= x)
+                Fire(xt[_nextXTrigger++]);
+        }
+
+        void Fire(int idx)
+        {
+            ref readonly var o = ref Level.Objects[idx];
+            switch (o.Type)
+            {
+                case ObjectType.TriggerMove:
+                    if (_moveCount < MaxTasks)
+                        _moves[_moveCount++] = new MoveTask
+                        {
+                            Group = o.TargetGroup,
+                            StartTick = Tick,
+                            Ticks = Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate)),
+                            Dx = o.MoveX,
+                            Dy = o.MoveY,
+                            Easing = o.Easing,
+                        };
+                    break;
+                case ObjectType.TriggerToggle:
+                    foreach (int m in Level.GroupMembers(o.TargetGroup))
+                        _hidden[m] = !o.On;
+                    break;
+                case ObjectType.TriggerSpawn:
+                    if (_spawnCount < MaxTasks)
+                        _spawns[_spawnCount++] = new SpawnTask
+                        {
+                            Group = o.TargetGroup,
+                            FireTick = Tick + (int)Math.Round(o.Delay * PhysicsConfig.TickRate),
+                        };
+                    break;
+            }
+            // Color, Alpha, Pulse, Camera chỉ ảnh hưởng hình ảnh: Presentation đọc sự kiện này.
+            Events.Add(SimEventType.Script, 0, idx, Tick);
+        }
+
+        /// <summary>Dời object theo các Move đang chạy. Áp phần chênh mỗi tick để nhiều Move cộng dồn được.</summary>
+        void UpdateMoves()
+        {
+            int w = 0;
+            for (int i = 0; i < _moveCount; i++)
+            {
+                var t = _moves[i];
+                float k = Math.Min(1f, (Tick - t.StartTick) / (float)t.Ticks);
+                float e = t.Easing == 1 ? k * k * (3f - 2f * k) : k;
+                float tx = t.Dx * e, ty = t.Dy * e;
+                float ddx = tx - t.DoneX, ddy = ty - t.DoneY;
+                foreach (int m in Level.GroupMembers(t.Group))
+                {
+                    _offX[m] += ddx;
+                    _offY[m] += ddy;
+                }
+                t.DoneX = tx;
+                t.DoneY = ty;
+                if (k < 1f) _moves[w++] = t; // giữ thứ tự để tất định
+            }
+            _moveCount = w;
+        }
+
+        /// <summary>Spawn tới hạn gọi mọi trigger trong group đích. Spawn mới sinh ra được xử lý ở lượt sau.</summary>
+        void ProcessSpawns()
+        {
+            int count = _spawnCount;
+            int w = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var s = _spawns[i];
+                if (s.FireTick > Tick)
+                {
+                    _spawns[w++] = s;
+                    continue;
+                }
+                foreach (int m in Level.GroupMembers(s.Group))
+                    if (Level.Objects[m].Category == ObjectCategory.Script)
+                        Fire(m);
+            }
+            // Spawn được thêm trong lúc gọi Fire nằm sau vị trí count: dồn lên giữ thứ tự.
+            for (int i = count; i < _spawnCount; i++)
+                _spawns[w++] = _spawns[i];
+            _spawnCount = w;
+        }
+
+        void ResetTriggers()
+        {
+            Array.Clear(_offX, 0, _offX.Length);
+            Array.Clear(_offY, 0, _offY.Length);
+            for (int i = 0; i < _hidden.Length; i++)
+                _hidden[i] = Level.Objects[i].StartHidden;
+            _moveCount = 0;
+            _spawnCount = 0;
+            _nextXTrigger = 0;
         }
 
         void StepPlayer(int index, in TickInput input)
@@ -233,7 +409,7 @@ namespace DashClone.Core
             if (p.Form != FormKind.Wave)
             {
                 var box = Aabb.FromCenter(p.X, p.Y, h, h);
-                int n = Query(Level.Solids, box.Expanded(0.05f), _query);
+                int n = Query(Level.Solids, ObjectCategory.Solid, box.Expanded(0.05f), _query);
                 float bottomL = ly - h;
                 float topL = ly + h;
                 for (int k = 0; k < n; k++)
@@ -278,7 +454,7 @@ namespace DashClone.Core
             float groundVel = 0f, ceilVel = 0f;
             {
                 var box = Aabb.FromCenter(p.X, p.Y, h, h);
-                int n = Query(Level.Slopes, box.Expanded(0.05f), _query);
+                int n = Query(Level.Slopes, ObjectCategory.Slope, box.Expanded(0.05f), _query);
                 float vx = Direction * HorizontalSpeed;
                 for (int k = 0; k < n; k++)
                 {
@@ -402,7 +578,7 @@ namespace DashClone.Core
 
         ZoneFlags ZonesAt(in Aabb area)
         {
-            int n = Query(Level.Zones, area, _query2);
+            int n = Query(Level.Zones, ObjectCategory.Zone, area, _query2);
             ZoneFlags z = ZoneFlags.None;
             for (int k = 0; k < n; k++)
             {
@@ -423,7 +599,7 @@ namespace DashClone.Core
         bool CheckSolidDeath(in PlayerState p)
         {
             var inner = DeathBox(p, out bool isWave);
-            int n = Query(Level.Solids, inner, _query);
+            int n = Query(Level.Solids, ObjectCategory.Solid, inner, _query);
             for (int k = 0; k < n; k++)
             {
                 if (!BoundsOf(_query[k]).Overlaps(inner, Eps))
@@ -432,7 +608,7 @@ namespace DashClone.Core
                     return false; // khối D: wave chạm an toàn (GDD 5.4)
                 return true;
             }
-            n = Query(Level.Slopes, inner, _query);
+            n = Query(Level.Slopes, ObjectCategory.Slope, inner, _query);
             for (int k = 0; k < n; k++)
             {
                 if (!SlopeOf(_query[k]).Overlaps(inner, Eps))
@@ -448,7 +624,7 @@ namespace DashClone.Core
         {
             float h = HalfSize(p);
             var box = p.Form == FormKind.Wave ? DeathBox(p, out _) : Aabb.FromCenter(p.X, p.Y, h, h);
-            int n = Query(Level.Hazards, box, _query);
+            int n = Query(Level.Hazards, ObjectCategory.Hazard, box, _query);
             for (int k = 0; k < n; k++)
                 if (ShapeOf(_query[k]).Intersects(box))
                     return true;
@@ -475,7 +651,7 @@ namespace DashClone.Core
         {
             float h = HalfSize(p);
             var box = Aabb.FromCenter(p.X, p.Y, h, h);
-            int n = Query(Level.Triggers, box, _query);
+            int n = Query(Level.Triggers, ObjectCategory.Trigger, box, _query);
             var activated = _activated[index];
             for (int k = 0; k < n; k++)
             {
@@ -503,7 +679,7 @@ namespace DashClone.Core
         {
             float h = HalfSize(p);
             var box = Aabb.FromCenter(p.X, p.Y, h, h);
-            int n = Query(Level.Triggers, box, _query2);
+            int n = Query(Level.Triggers, ObjectCategory.Trigger, box, _query2);
             var activated = _activated[index];
             for (int k = 0; k < n; k++)
             {
@@ -611,7 +787,7 @@ namespace DashClone.Core
             var sweep = s > 0
                 ? new Aabb(p.X - h, p.Y, p.X + h, p.Y + h + range)
                 : new Aabb(p.X - h, p.Y - h - range, p.X + h, p.Y);
-            int n = Query(Level.Solids, sweep, _query);
+            int n = Query(Level.Solids, ObjectCategory.Solid, sweep, _query);
             for (int k = 0; k < n; k++)
             {
                 var b = BoundsOf(_query[k]);
@@ -639,5 +815,25 @@ namespace DashClone.Core
 
         /// <summary>Đã kích hoạt object này chưa (để view ẩn orb đã dùng...).</summary>
         public bool IsActivated(int player, int objectIndex) => _activated[player][objectIndex];
+    }
+
+    /// <summary>Một trigger Move đang chạy.</summary>
+    internal struct MoveTask
+    {
+        public int Group;
+        public int StartTick;
+        public int Ticks;
+        public float Dx;
+        public float Dy;
+        public byte Easing;
+        public float DoneX;
+        public float DoneY;
+    }
+
+    /// <summary>Một trigger Spawn đang chờ tới hạn.</summary>
+    internal struct SpawnTask
+    {
+        public int Group;
+        public int FireTick;
     }
 }

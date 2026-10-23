@@ -31,6 +31,7 @@ namespace DashClone.Game
         ObjectVisuals _visuals;
         CameraRig _cam;
         LevelView _levelView;
+        TriggerEffects _fx;
         WorldView _world;
         readonly PlayerView[] _playerViews = new PlayerView[GameSimulation.MaxPlayers];
         InputReader _input;
@@ -67,6 +68,7 @@ namespace DashClone.Game
 
             _world = new WorldView(transform, _sprites, spriteMaterial);
             _levelView = new LevelView(transform, _visuals, spriteMaterial);
+            _fx = new TriggerEffects(_levelView, _cam);
             _playerViews[0] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerPrimary, "Player");
             _playerViews[1] = new PlayerView(transform, _sprites, spriteMaterial, Palette.PlayerSecondary, "Player2");
             _playerViews[0].SetVisible(false);
@@ -146,6 +148,8 @@ namespace DashClone.Game
             _world.ClearEffects();
 
             _sim.Reset();
+            _fx.Reset(_sim.Level);
+            ApplyLevelLook();
 
             for (int i = 0; i < GameSimulation.MaxPlayers; i++)
             {
@@ -156,6 +160,12 @@ namespace DashClone.Game
             _cam.Snap(_sim.Players[0], _sim.Mirrored);
             _world.Render(_cam, _sim.Players[0], 0f, true);
             _levelView.ReleaseAll();
+        }
+
+        void ApplyLevelLook()
+        {
+            _cam.Camera.backgroundColor = Color.Lerp(_fx.Background, Color.black, 0.1f);
+            _world.SetColors(_fx.Background, _fx.Ground);
         }
 
         // ------------------------------------------------------------------ Vòng lặp
@@ -219,6 +229,9 @@ namespace DashClone.Game
                         LastRunCompleted = true;
                         _world.Pulse(pos, Color.white, 6f);
                         break;
+                    case SimEventType.Script:
+                        _fx.OnTrigger(e.Object);
+                        break;
                     case SimEventType.Orb:
                         _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color);
                         break;
@@ -257,6 +270,8 @@ namespace DashClone.Game
                 }
                 _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, dt, _config);
             }
+
+            if (_fx.Update(dt)) ApplyLevelLook();
 
             var main = _sim.Players[0];
             var rp = _playerViews[0].Position;

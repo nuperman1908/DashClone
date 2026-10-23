@@ -78,11 +78,64 @@ namespace DashClone.Core
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trùng vị trí ({o.X}, {o.Y}) với object khác", i);
             }
 
+            int cycle = FindSpawnCycle(level);
+            if (cycle >= 0)
+                Add(IssueSeverity.Error, $"Object #{cycle} (TriggerSpawn) nằm trong vòng Spawn gọi lẫn nhau (A gọi B gọi A)", cycle);
+
             if (finishCount == 0)
                 Add(IssueSeverity.Error, "Level không có cột kết thúc (FinishLine)");
             else if (finishCount > 1)
                 Add(IssueSeverity.Error, $"Level có {finishCount} cột kết thúc");
             return issues;
+        }
+
+        /// <summary>
+        /// Tìm vòng Spawn (FDD 8): trigger Spawn A gọi group chứa Spawn B, B gọi group chứa A... Trả về chỉ số
+        /// một trigger trong vòng, hoặc -1.
+        /// </summary>
+        public static int FindSpawnCycle(LevelData level)
+        {
+            var spawns = new List<int>();
+            for (int i = 0; i < level.Objects.Count; i++)
+                if (level.Objects[i].Type == ObjectType.TriggerSpawn) spawns.Add(i);
+            if (spawns.Count == 0) return -1;
+
+            // Spawn A → mọi Spawn thuộc group đích của A.
+            var edges = new Dictionary<int, List<int>>();
+            foreach (int a in spawns)
+            {
+                int target = (int)level.Objects[a].GetFloat("target", 0f);
+                var list = new List<int>();
+                foreach (int b in spawns)
+                {
+                    var ids = level.Objects[b].GroupIds;
+                    if (target > 0 && ids != null && Array.IndexOf(ids, target) >= 0) list.Add(b);
+                }
+                edges[a] = list;
+            }
+            // DFS ba màu, không đệ quy (level độc có thể có chuỗi rất dài).
+            var color = new Dictionary<int, byte>();
+            foreach (int start in spawns)
+            {
+                if (color.ContainsKey(start)) continue;
+                var stack = new Stack<(int node, int next)>();
+                stack.Push((start, 0));
+                color[start] = 1;
+                while (stack.Count > 0)
+                {
+                    var (node, next) = stack.Pop();
+                    var outs = edges[node];
+                    if (next < outs.Count)
+                    {
+                        stack.Push((node, next + 1));
+                        int m = outs[next];
+                        if (!color.TryGetValue(m, out byte c)) { color[m] = 1; stack.Push((m, 0)); }
+                        else if (c == 1) return m;
+                    }
+                    else color[node] = 2;
+                }
+            }
+            return -1;
         }
     }
 }

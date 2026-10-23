@@ -63,6 +63,15 @@ namespace DashClone.Core
                 DashAngle = (float)(-src.Rot * Math.PI / 180.0),
                 CorridorBottom = src.HasParam("corridorBottom") ? src.GetFloat("corridorBottom", 0f) : float.NaN,
                 TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
+                TargetGroup = (int)src.GetFloat("target", 0f),
+                MoveX = src.GetFloat("dx", 0f),
+                MoveY = src.GetFloat("dy", 0f),
+                Duration = Math.Max(0f, src.GetFloat("duration", 0f)),
+                Delay = Math.Max(0f, src.GetFloat("delay", 0f)),
+                Easing = (byte)(src.GetString("easing", "linear") == "inOut" ? 1 : 0),
+                On = src.GetBool("on", false),
+                SpawnOnly = src.GetBool("spawnOnly", false),
+                StartHidden = src.GetBool("hidden", false),
             };
             o.Shape = WorldShape(src, ObjectRegistry.HitboxOf(src.Type, hb));
             if (o.Category == ObjectCategory.Slope)
