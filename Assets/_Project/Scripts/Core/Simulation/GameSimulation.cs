@@ -123,6 +123,8 @@ namespace DashClone.Core
         }
 
         public float HorizontalSpeed => Config.Speed(SpeedIndex);
+        /// <summary>Bước thời gian của trục dọc (vận tốc dọc và trọng lực), = tick × <see cref="PhysicsConfig.verticalTimeScale"/>.</summary>
+        public float DtY => PhysicsConfig.TickDt * Config.verticalTimeScale;
         public float ElapsedSeconds => Tick * PhysicsConfig.TickDt;
         public float FinishX => Level.FinishX;
 
@@ -359,8 +361,12 @@ namespace DashClone.Core
             else if (p.PressBuffered && TouchingUsableOrb(index, in p))
             {
                 // Orb được ưu tiên hơn nhảy/đảo của form: tick này form không nhận nút,
-                // lần bấm để dành cho orb ở bước xử lý trigger.
+                // lần bấm để dành cho orb ở bước xử lý trigger. Ẩn cả cờ bấm chờ: UFO, ball, spider, swing
+                // đọc thẳng cờ này nên trước đây vẫn tự hop/đảo và nuốt mất lần bấm của orb.
+                bool buffered = p.PressBuffered;
+                p.PressBuffered = false;
                 form.UpdateVelocity(this, ref p, TickInput.None);
+                p.PressBuffered = buffered;
             }
             else
             {
@@ -371,7 +377,7 @@ namespace DashClone.Core
             p.X += Direction * HorizontalSpeed * dt;
             // 4. Trục y: như game gốc (PlayerObject::updateJump chạy trước, rồi mới cộng vị trí) —
             //    vận tốc đã cập nhật ở bước 2 nhân dt (Euler bán ẩn). Nhờ vậy apex cube = 2.128 ≈ 2.1333 đo được.
-            p.Y += p.VelY * dt;
+            p.Y += p.VelY * DtY;
 
             bool wasGround = p.OnGround;
             ResolveSolids(ref p, form);
@@ -421,7 +427,9 @@ namespace DashClone.Core
             float h = HalfSize(p);
             int s = p.Gravity;
             float ly = p.Y * s;
-            float lv = p.VelY * s;
+            // Vận tốc dọc thật (block/s) để so với mặt dốc; ghi lại theo đơn vị thời gian game gốc ở cuối.
+            float ky = Config.verticalTimeScale;
+            float lv = p.VelY * s * ky;
             bool wasGround = p.OnGround;
             p.OnGround = false;
             p.OnCeiling = false;
@@ -559,7 +567,7 @@ namespace DashClone.Core
             }
 
             p.Y = ly * s;
-            p.VelY = lv * s;
+            p.VelY = lv * s / ky;
             if (grounded || ceiled)
                 p.Dashing = false;
 

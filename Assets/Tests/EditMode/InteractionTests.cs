@@ -90,6 +90,49 @@ namespace DashClone.Tests
             Assert.That(red, Is.GreaterThan(yellow));
         }
 
+        /// <summary>
+        /// Vận tốc ngay sau lần kích hoạt pad/orb đầu tiên. Nhấn (rồi giữ) khi người chơi tới <paramref name="pressX"/>;
+        /// vô cực = không bấm (pad).
+        /// </summary>
+        static float LaunchVelocity(LevelData level, float pressX = float.PositiveInfinity)
+        {
+            var sim = TestUtil.Sim(level);
+            bool held = false;
+            for (int t = 1; t < TestUtil.Seconds(3f); t++)
+            {
+                bool press = !held && sim.Players[0].X >= pressX;
+                if (press) held = true;
+                sim.Events.Clear();
+                sim.Step(press ? TickInput.Press : held ? TickInput.Hold : TickInput.None);
+                for (int e = 0; e < sim.Events.Count; e++)
+                    if (sim.Events[e].Type == SimEventType.Orb || sim.Events[e].Type == SimEventType.Pad)
+                        return sim.Players[0].VelY;
+            }
+            Assert.Fail("Không chạm pad/orb");
+            return 0f;
+        }
+
+        [Test]
+        public void Orb_Uses_Speed_Dependent_Jump_Velocity()
+        {
+            // ringJump dùng m_yStart, đổi theo portal tốc độ (updateTimeMod): 1x 11.180032, 2x 11.420032 unit/frame.
+            float v1 = LaunchVelocity(TestUtil.Flat(speed: 1).Add(ObjectType.OrbYellow, 0.5f, 1.2f), 0f);
+            float v2 = LaunchVelocity(TestUtil.Flat(speed: 2).Add(ObjectType.OrbYellow, 0.5f, 1.2f), 0f);
+            Assert.That(v1, Is.EqualTo(11.180032f * 2f).Within(1e-3f));
+            Assert.That(v2, Is.EqualTo(11.420032f * 2f).Within(1e-3f));
+        }
+
+        [Test]
+        public void Swing_Gets_Reduced_Pad_And_Orb()
+        {
+            // propellPlayer: swing × 0.6 (16 × 0.6 unit/frame); ringJump: swing × 0.6.
+            float pad = LaunchVelocity(TestUtil.Flat(FormKind.Swing).Add(ObjectType.PadYellow, 20.5f, 0.5f));
+            Assert.That(pad, Is.EqualTo(32f * 0.6f).Within(1e-3f));
+            // Swing lúc đầu chưa chạm sàn: đặt orb xa, chỉ nhấn khi đã chạm orb (nhấn sớm là swing tự đảo).
+            float orb = LaunchVelocity(TestUtil.Flat(FormKind.Swing).Add(ObjectType.OrbYellow, 20.5f, 1.2f), 20f);
+            Assert.That(System.Math.Abs(orb), Is.EqualTo(11.180032f * 2f * 0.6f).Within(1e-3f));
+        }
+
         [Test]
         public void Pad_Velocities_Match_Gd()
         {

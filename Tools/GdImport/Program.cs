@@ -96,7 +96,7 @@ namespace DashClone.Tools
         /// </summary>
         static void Probe(BakedLevel baked, PhysicsConfig cfg)
         {
-            const int step = 3;
+            const int step = 6; // như LevelSolver.DecisionTicks: khoá trạng thái làm tròn y nên bước khác cho kết quả khác
             var sim = new GameSimulation(baked, cfg);
             var snaps = new System.Collections.Generic.List<SimSnapshot> { sim.Capture() };
             var tried = new System.Collections.Generic.List<int> { 0 };
@@ -132,7 +132,25 @@ namespace DashClone.Tools
                     if (p.X > best - 3f && Math.Abs(p.Y) > cfg.worldKillY - 1f) deaths[-1] = deaths.TryGetValue(-1, out int c2) ? c2 + 1 : 1;
                     continue;
                 }
-                long key = sim.Tick * 1_000_003L + (long)Math.Round(p.Y * 8f) * 7919 + (long)Math.Round(p.VelY * 0.5f) * 31 + (p.OnGround ? 1 : 0) + (int)p.Form * 3 + p.Gravity * 5;
+                // Cùng các trường với LevelSolver.StateKey (thiếu trường nào là gộp nhầm nhánh khác nhau).
+                long key;
+                unchecked
+                {
+                    key = sim.Tick;
+                    key = key * 31 + (long)Math.Round(p.Y * 8f);
+                    key = key * 31 + (long)Math.Round(p.VelY * 0.5f);
+                    key = key * 31 + p.Gravity;
+                    key = key * 31 + (int)p.Form;
+                    key = key * 31 + (p.Mini ? 1 : 0);
+                    key = key * 31 + (p.OnGround ? 1 : 0);
+                    key = key * 31 + (p.PressBuffered ? 1 : 0);
+                    key = key * 31 + (p.RobotBoosting ? 1 : 0);
+                    key = key * 31 + (p.Dashing ? 1 : 0);
+                    key = key * 31 + (p.Boosted ? 1 : 0);
+                    key = key * 31 + sim.SpeedIndex;
+                    key = key * 31 + (sim.Dual ? 1 : 0);
+                    key = key * 31 + (held ? 1 : 0);
+                }
                 if (!visited.Add(key)) continue;
                 path.Add(held);
                 if (p.X > best) { best = p.X; bestPath = path.ToArray(); }
