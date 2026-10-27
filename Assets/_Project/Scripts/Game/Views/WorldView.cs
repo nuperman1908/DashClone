@@ -45,12 +45,14 @@ namespace DashClone.Game
             _root = new GameObject("World").transform;
             _root.SetParent(parent, false);
 
-            _ground = Quad("Ground", 2);
-            _groundLine = Quad("GroundLine", 3);
-            _ceiling = Quad("Ceiling", 2);
-            _ceilingLine = Quad("CeilingLine", 3);
-            _floorBand = Quad("FloorBand", 2);
-            _floorBandLine = Quad("FloorBandLine", 3);
+            // Trên mọi object của level (tối đa 30), dưới player (40+).
+            const int GroundOrder = 35;
+            _ground = Quad("Ground", GroundOrder);
+            _groundLine = Quad("GroundLine", GroundOrder + 1);
+            _ceiling = Quad("Ceiling", GroundOrder);
+            _ceilingLine = Quad("CeilingLine", GroundOrder + 1);
+            _floorBand = Quad("FloorBand", GroundOrder);
+            _floorBandLine = Quad("FloorBandLine", GroundOrder + 1);
 
             var rng = new System.Random(3);
             for (int i = 0; i < 14; i++)
