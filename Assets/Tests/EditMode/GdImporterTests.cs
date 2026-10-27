@@ -154,13 +154,70 @@ namespace DashClone.Tests
         }
 
         [Test]
-        public void Decoration_Is_Dropped_And_Counted()
+        public void Decoration_Can_Be_Dropped_And_Counted()
         {
-            var l = Import("1,955,2,15,3,15;1,916,2,45,3,15;1,1,2,75,3,15;", out var r);
+            var l = GdImporter.ImportGmd(Gmd(Header + ";1,955,2,15,3,15;1,916,2,45,3,15;1,1,2,75,3,15;"), out var r, decoration: false);
             Assert.That(r.Total, Is.EqualTo(3));
             Assert.That(r.Decoration, Is.EqualTo(2));
+            Assert.That(r.DecorationKept, Is.EqualTo(0));
             Assert.That(r.Converted, Is.EqualTo(1));
             Assert.That(l.Objects.Count(o => o.Type != ObjectType.FinishLine), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Decoration_Is_Converted_With_Channel_Color_Opacity_And_Layer()
+        {
+            // Kênh 1 đỏ, độ mờ 0.5; kênh 2 chép kênh 1000 (nền).
+            const string header = "kS38,1_10_2_20_3_30_6_1000|1_40_2_50_3_60_6_1001|1_255_2_0_3_0_6_1_7_0.5|1_9_2_9_3_9_6_2_9_1000|,kA2,0,kA4,0";
+            var l = Import(
+                "1,916,2,15,3,15;" +             // ô vuông màu, kênh mặc định 1, lớp mặc định B1
+                "1,85,2,45,3,15,21,1005,24,5;" + // bánh răng, kênh P1, lớp T1
+                "1,41,2,75,3,15,6,0,21,2;" +     // xích: thanh dọc, kênh 2 chép màu nền
+                "1,955,2,105,3,15,32,2;" +       // khối trang trí scale 2
+                "1,98765,2,135,3,15;", out var r, header); // ID lạ: vẫn bỏ
+            Assert.That(r.DecorationKept, Is.EqualTo(4));
+            Assert.That(r.Decoration, Is.EqualTo(1));
+            Assert.That(r.UnknownIds.ContainsKey(98765));
+
+            var sq = One(l, ObjectType.DecoSquare);
+            Assert.That(sq.GetString("color", ""), Is.EqualTo("#FF0000"));
+            Assert.That(sq.GetFloat("opacity", 1f), Is.EqualTo(0.5f).Within(1e-4));
+            Assert.That(sq.GetString("z", ""), Is.EqualTo("B1"));
+
+            var gear = One(l, ObjectType.DecoGear);
+            Assert.That(gear.GetString("color", ""), Is.EqualTo("#7CFF4F"));
+            Assert.That(gear.GetString("z", ""), Is.EqualTo("T1"));
+            Assert.That(gear.HasParam("opacity"), Is.False);
+
+            var line = One(l, ObjectType.DecoLine);
+            Assert.That(line.Rot, Is.EqualTo(90f));
+            Assert.That(line.GetString("color", ""), Is.EqualTo("#0A141E"), "kênh chép kênh nền");
+
+            var block = One(l, ObjectType.DecoBlock);
+            Assert.That(block.Scale, Is.EqualTo(2f));
+            Assert.That(block.GetString("color", ""), Is.EqualTo("#FFFFFF"), "kênh Obj chưa khai báo = trắng");
+
+            Assert.That(LevelValidator.CountErrors(LevelValidator.Check(l)), Is.EqualTo(0));
+            var back = LevelSerializer.FromJson(LevelSerializer.ToJson(l));
+            Assert.That(back.Objects.Count(o => ObjectRegistry.IsDecoration(o.Type)), Is.EqualTo(4));
+        }
+
+        [Test]
+        public void Passable_Block_And_NoTouch_Spike_Become_Decoration()
+        {
+            var l = Import("1,1,2,15,3,15,134,1;1,8,2,45,3,15,121,1;", out var r);
+            Assert.That(r.DecorationKept, Is.EqualTo(2));
+            Assert.That(One(l, ObjectType.DecoBlock).GetString("z", ""), Is.EqualTo("T1"));
+            One(l, ObjectType.DecoTriangle);
+            Assert.That(l.Objects.Any(o => o.Type == ObjectType.Block || o.Type == ObjectType.Spike), Is.False);
+        }
+
+        [Test]
+        public void Trigger_Targeting_Decoration_Group_Is_Kept()
+        {
+            var l = Import("1,916,2,15,3,15,57,7;1,1007,2,45,3,15,51,7,35,0.2;", out var r);
+            Assert.That(One(l, ObjectType.TriggerAlpha).GetFloat("target", 0f), Is.EqualTo(7f));
+            CollectionAssert.AreEqual(new[] { 7 }, One(l, ObjectType.DecoSquare).GroupIds);
         }
 
         [Test]

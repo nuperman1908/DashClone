@@ -80,6 +80,18 @@ namespace DashClone.Core
         TriggerPulse = 74,
         TriggerSpawn = 75,
         TriggerCamera = 76,
+
+        // Trang trí: chỉ là hình, không va chạm, không ảnh hưởng mô phỏng. Tham số color, z (lớp vẽ), spin.
+        DecoSquare = 90,
+        DecoBlock = 91,
+        DecoCircle = 92,
+        DecoRing = 93,
+        DecoTriangle = 94,
+        DecoSlope = 95,
+        DecoGlow = 96,
+        DecoArrow = 97,
+        DecoGear = 98,
+        DecoLine = 99,
     }
 
     public enum FormKind : byte

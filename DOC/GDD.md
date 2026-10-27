@@ -217,6 +217,10 @@ Trong editor các khối này phải hiện ra (đánh dấu), khi chơi thì �
 
 Chỉ làm khi cần: Move, Toggle, Color, Alpha, Spawn, Camera, Pulse. Dùng hệ thống **Group ID** (số nguyên) để trigger tìm đúng object.
 
+### 5.6 Trang trí
+
+Object chỉ để vẽ, không va chạm, không ảnh hưởng mô phỏng (id 90–99): ô vuông màu, khối trang trí, hình tròn, vòng tròn, tam giác, dốc, đốm sáng, mũi tên, bánh răng (tự quay), thanh mảnh. Tham số: `color` (#RRGGBB), `z` = lớp vẽ B4..B1 (sau khối) hoặc T1..T3 (trước khối, vẫn sau mặt đất và player), `opacity`, `spin` (độ/giây), `hidden`. Có group như object khác nên Move, Toggle, Alpha, Spawn tác động được.
+
 ---
 
 ## 6. Chế độ chơi và luồng game
