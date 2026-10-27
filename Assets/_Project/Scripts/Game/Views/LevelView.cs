@@ -181,13 +181,20 @@ namespace DashClone.Game
         public static Vector2 Pose(Transform t, in VisualDef def, LevelObject src)
         {
             float scale = src.Scale <= 0f ? 1f : src.Scale;
+            Vector2 size = def.Size, offset = def.Offset;
+            // Khối có hitbox ghi đè (level nhập từ GD) vẽ đúng bằng hitbox: thanh mỏng, nửa khối...
+            if (src.Type == ObjectType.Block && src.Params != null && src.HasParam(LevelBaker.HitboxWidthParam))
+            {
+                size = new Vector2(src.GetFloat(LevelBaker.HitboxWidthParam, 1f), src.GetFloat(LevelBaker.HitboxHeightParam, 1f));
+                offset = new Vector2(src.GetFloat(LevelBaker.HitboxOffsetXParam, 0f), src.GetFloat(LevelBaker.HitboxOffsetYParam, 0f));
+            }
             // Lệch tâm cục bộ xoay cùng object (góc trong level theo chiều kim đồng hồ).
-            var off = new Vector2(src.FlipX ? -def.Offset.x : def.Offset.x, src.FlipY ? -def.Offset.y : def.Offset.y) * scale;
+            var off = new Vector2(src.FlipX ? -offset.x : offset.x, src.FlipY ? -offset.y : offset.y) * scale;
             var rot = Quaternion.Euler(0f, 0f, -src.Rot);
             Vector2 world = new Vector2(src.X, src.Y) + (Vector2)(rot * off);
             t.localPosition = new Vector3(world.x, world.y, 0f);
             t.localRotation = rot;
-            t.localScale = new Vector3(def.Size.x * scale * (src.FlipX ? -1f : 1f), def.Size.y * scale * (src.FlipY ? -1f : 1f), 1f);
+            t.localScale = new Vector3(size.x * scale * (src.FlipX ? -1f : 1f), size.y * scale * (src.FlipY ? -1f : 1f), 1f);
             return world;
         }
 

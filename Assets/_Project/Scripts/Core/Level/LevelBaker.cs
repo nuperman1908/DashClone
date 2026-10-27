@@ -73,7 +73,7 @@ namespace DashClone.Core
                 SpawnOnly = src.GetBool("spawnOnly", false),
                 StartHidden = src.GetBool("hidden", false),
             };
-            o.Shape = WorldShape(src, ObjectRegistry.HitboxOf(src.Type, hb));
+            o.Shape = WorldShape(src, LocalHitboxOf(src, hb));
             if (o.Category == ObjectCategory.Slope)
             {
                 o.Slope = SlopeOf(src);
@@ -81,6 +81,27 @@ namespace DashClone.Core
             }
             return o;
         }
+
+        /// <summary>
+        /// Hitbox cục bộ của object: theo loại, hoặc theo tham số ghi đè (block, trước scale/xoay):
+        /// "hbR" = hình tròn bán kính hbR; "hbW", "hbH" (+ "hbX", "hbY" lệch tâm) = hình hộp.
+        /// Dùng cho level nhập từ Geometry Dash, nơi mỗi loại khối có hitbox riêng.
+        /// </summary>
+        public static LocalHitbox LocalHitboxOf(LevelObject src, HitboxConfig hb)
+        {
+            if (src.Params != null)
+            {
+                float r = src.GetFloat(HitboxRadiusParam, 0f);
+                if (r > 0f) return LocalHitbox.Circle(r);
+                float w = src.GetFloat(HitboxWidthParam, 0f), h = src.GetFloat(HitboxHeightParam, 0f);
+                if (w > 0f && h > 0f)
+                    return LocalHitbox.Box(src.GetFloat(HitboxOffsetXParam, 0f), src.GetFloat(HitboxOffsetYParam, 0f), w, h);
+            }
+            return ObjectRegistry.HitboxOf(src.Type, hb);
+        }
+
+        public const string HitboxWidthParam = "hbW", HitboxHeightParam = "hbH",
+            HitboxOffsetXParam = "hbX", HitboxOffsetYParam = "hbY", HitboxRadiusParam = "hbR";
 
         /// <summary>
         /// Tam giác dốc của object. Mặc định mặt dốc đi lên sang phải, khối nằm dưới; flipX đảo chiều dốc,

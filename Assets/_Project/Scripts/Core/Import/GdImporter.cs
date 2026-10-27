@@ -1,0 +1,654 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+
+namespace DashClone.Core
+{
+    /// <summary>Kết quả nhập level Geometry Dash: số object theo từng nhóm và những gì bị bỏ hoặc làm gần đúng.</summary>
+    public sealed class GdImportReport
+    {
+        public string Name = "", Author = "", Description = "", Song = "";
+        public int Total, Converted, Decoration;
+        /// <summary>Lý do → số object bị bỏ (trigger chưa hỗ trợ, portal 2.2...).</summary>
+        public readonly SortedDictionary<string, int> Skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        /// <summary>Lý do → số object được giữ nhưng đổi gần đúng.</summary>
+        public readonly SortedDictionary<string, int> Approximated = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        /// <summary>ID không có trong bảng (trang trí, hoặc object của GD 2.2) → số lần.</summary>
+        public readonly Dictionary<int, int> UnknownIds = new Dictionary<int, int>();
+
+        internal void Skip(string reason) => Skipped[reason] = Skipped.TryGetValue(reason, out int n) ? n + 1 : 1;
+        internal void Approx(string reason) => Approximated[reason] = Approximated.TryGetValue(reason, out int n) ? n + 1 : 1;
+
+        public override string ToString()
+        {
+            var sb = new StringBuilder();
+            sb.Append("Level: ").Append(Name);
+            if (Author.Length > 0) sb.Append(" (").Append(Author).Append(')');
+            sb.AppendLine();
+            if (Song.Length > 0) sb.Append("Nhạc gốc: ").AppendLine(Song);
+            sb.Append("Object GD: ").Append(Total).Append(" → đã đổi ").Append(Converted)
+              .Append(", trang trí bỏ qua ").Append(Decoration).AppendLine();
+            if (Approximated.Count > 0)
+            {
+                sb.AppendLine("Đổi gần đúng:");
+                foreach (var kv in Approximated) sb.Append("  ").Append(kv.Value).Append(" × ").AppendLine(kv.Key);
+            }
+            if (Skipped.Count > 0)
+            {
+                sb.AppendLine("Bỏ qua (chưa hỗ trợ):");
+                foreach (var kv in Skipped) sb.Append("  ").Append(kv.Value).Append(" × ").AppendLine(kv.Key);
+            }
+            if (UnknownIds.Count > 0)
+            {
+                var list = new List<KeyValuePair<int, int>>(UnknownIds);
+                list.Sort((a, b) => b.Value != a.Value ? b.Value.CompareTo(a.Value) : a.Key.CompareTo(b.Key));
+                sb.Append("ID trang trí/không rõ nhiều nhất: ");
+                for (int i = 0; i < list.Count && i < 15; i++)
+                    sb.Append(i > 0 ? ", " : "").Append(list[i].Key).Append('×').Append(list[i].Value);
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Nhập level Geometry Dash (file .gmd hoặc chuỗi level) thành <see cref="LevelData"/>.
+    /// Tọa độ GD: 30 đơn vị = 1 block, tâm object; góc xoay theo chiều kim đồng hồ như game này.
+    /// Khối, gai, cưa giữ hitbox gốc qua tham số ghi đè (<see cref="LevelBaker.LocalHitboxOf"/>);
+    /// trang trí bị bỏ; trigger đổi sang bộ trigger của game nếu có tương đương.
+    /// </summary>
+    public static class GdImporter
+    {
+        const float Unit = 30f;
+        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        // ------------------------------------------------------------------ Đọc file
+
+        /// <summary>Nhập từ nội dung file .gmd (plist XML một level, GDShare/GD 2.2 xuất ra).</summary>
+        public static LevelData ImportGmd(string gmdText, out GdImportReport report)
+        {
+            var keys = ParsePlist(gmdText);
+            if (!keys.TryGetValue("k4", out string data) || string.IsNullOrEmpty(data))
+                throw new FormatException("File .gmd không có dữ liệu level (khóa k4)");
+            string name = keys.TryGetValue("k2", out var n) ? n : "GD Level";
+            var level = ImportLevelString(data, name, out report);
+            if (keys.TryGetValue("k5", out var author)) { level.Author = author; report.Author = author; }
+            if (keys.TryGetValue("k3", out var desc)) report.Description = TryDecodeBase64Text(desc);
+            if (keys.TryGetValue("k45", out var custom) && custom != "0") report.Song = "Newgrounds/custom song ID " + custom;
+            else if (keys.TryGetValue("k8", out var official)) report.Song = "Nhạc chính thức số " + official;
+            return level;
+        }
+
+        /// <summary>Nhập từ chuỗi level (mã hóa base64+gzip như trong file lưu, hoặc đã giải nén).</summary>
+        public static LevelData ImportLevelString(string data, string name, out GdImportReport report)
+        {
+            string raw = DecodeLevelString(data);
+            report = new GdImportReport { Name = name };
+            var level = new LevelData { Name = name };
+            var parts = raw.Split(';');
+            ReadHeader(parts[0], level);
+
+            float maxX = 0f;
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (parts[i].Length == 0) continue;
+                var o = ParseObject(parts[i]);
+                if (!o.TryGetValue(1, out var idText) || !int.TryParse(idText, NumberStyles.Integer, Inv, out int id)) continue;
+                report.Total++;
+                float gx = F(o, 2, 0f);
+                maxX = Math.Max(maxX, gx / Unit);
+                int before = level.Objects.Count;
+                Convert(id, o, level.Objects, report);
+                if (level.Objects.Count > before) report.Converted++;
+            }
+
+            // Bỏ object nằm quá xa phía trước điểm xuất phát (validator chỉ nhận x ≥ -10).
+            int dropped = level.Objects.RemoveAll(ob => ob.X < -10f);
+            for (int i = 0; i < dropped; i++) report.Skip("object nằm trước điểm xuất phát (x < -10)");
+            report.Converted -= dropped;
+
+            // GD cho Spawn gọi vòng (lặp hiệu ứng); game coi là lỗi: bỏ trigger khép vòng tới khi hết vòng.
+            for (int cycle = LevelValidator.FindSpawnCycle(level); cycle >= 0; cycle = LevelValidator.FindSpawnCycle(level))
+            {
+                level.Objects.RemoveAt(cycle);
+                report.Converted--;
+                report.Skip("trigger Spawn tạo vòng lặp");
+            }
+            Cleanup(level, report);
+
+            level.Objects.Add(new LevelObject(ObjectType.FinishLine, (float)Math.Ceiling(maxX) + 3f, 0f));
+            return level;
+        }
+
+        /// <summary>
+        /// Bỏ những object chắc chắn vô dụng sau khi đổi: trigger nhắm group chỉ còn trang trí (đã bỏ), bản sao y hệt,
+        /// object không group nằm hẳn dưới mặt đất (không trigger nào kéo lên được).
+        /// </summary>
+        static void Cleanup(LevelData level, GdImportReport report)
+        {
+            var objs = level.Objects;
+            int before = objs.Count;
+
+            int under = objs.RemoveAll(o => o.GroupIds.Length == 0 && ObjectRegistry.CategoryOf(o.Type) != ObjectCategory.Script
+                                            && o.Y + 0.5f * Math.Max(1f, o.Scale) < 0f);
+            for (int i = 0; i < under; i++) report.Skip("object không group nằm dưới mặt đất");
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            int dup = objs.RemoveAll(o => ObjectRegistry.CategoryOf(o.Type) != ObjectCategory.Script && !seen.Add(Key(o)));
+            for (int i = 0; i < dup; i++) report.Skip("bản sao trùng hoàn toàn");
+
+            // Lặp tới khi ổn định: bỏ trigger có thể làm rỗng group mà Spawn khác nhắm tới.
+            while (true)
+            {
+                var groups = new HashSet<int>();
+                foreach (var o in objs) foreach (int g in o.GroupIds) groups.Add(g);
+                int dead = objs.RemoveAll(o => EditorQueries.TargetsGroup(o.Type) && !groups.Contains((int)o.GetFloat("target", 0f)));
+                for (int i = 0; i < dead; i++) report.Skip("trigger nhắm group chỉ có trang trí");
+                if (dead == 0) break;
+            }
+            report.Converted -= before - objs.Count;
+        }
+
+        static string Key(LevelObject o)
+        {
+            var sb = new StringBuilder();
+            sb.Append((int)o.Type).Append('|').Append(o.X.ToString("R", Inv)).Append('|').Append(o.Y.ToString("R", Inv))
+              .Append('|').Append(o.Rot.ToString("R", Inv)).Append('|').Append(o.FlipX).Append(o.FlipY)
+              .Append('|').Append(o.Scale.ToString("R", Inv)).Append('|').Append(string.Join(".", o.GroupIds));
+            if (o.Params != null)
+                foreach (var kv in new SortedDictionary<string, object>(o.Params, StringComparer.Ordinal))
+                    sb.Append('|').Append(kv.Key).Append('=').Append(System.Convert.ToString(kv.Value, Inv));
+            return sb.ToString();
+        }
+
+        /// <summary>Giải mã chuỗi level: base64 URL-safe rồi gzip/zlib. Chuỗi đã giải nén thì trả lại nguyên.</summary>
+        public static string DecodeLevelString(string data)
+        {
+            data = data.Trim();
+            if (data.StartsWith("kS", StringComparison.Ordinal) || data.StartsWith("kA", StringComparison.Ordinal) || data.Contains(";"))
+                return data;
+            var b64 = new StringBuilder(data.Length + 4);
+            foreach (char c in data)
+            {
+                if (c == '-') b64.Append('+');
+                else if (c == '_') b64.Append('/');
+                else if (!char.IsWhiteSpace(c) && c != '=') b64.Append(c);
+            }
+            while (b64.Length % 4 != 0) b64.Append('=');
+            byte[] bytes = System.Convert.FromBase64String(b64.ToString());
+            return Inflate(bytes);
+        }
+
+        static string Inflate(byte[] bytes)
+        {
+            Stream input = new MemoryStream(bytes);
+            Stream z;
+            if (bytes.Length > 2 && bytes[0] == 0x1F && bytes[1] == 0x8B)
+                z = new GZipStream(input, CompressionMode.Decompress);
+            else
+            {
+                if (bytes.Length > 2 && bytes[0] == 0x78) input.Position = 2; // header zlib
+                z = new DeflateStream(input, CompressionMode.Decompress);
+            }
+            using (z)
+            using (var r = new StreamReader(z, Encoding.UTF8))
+                return r.ReadToEnd();
+        }
+
+        /// <summary>Đọc các cặp &lt;k&gt;khóa&lt;/k&gt;&lt;s|i|r&gt;giá trị&lt;/..&gt; ở mức ngoài cùng; &lt;t/&gt; = "1".</summary>
+        public static Dictionary<string, string> ParsePlist(string xml)
+        {
+            var d = new Dictionary<string, string>(StringComparer.Ordinal);
+            int p = 0;
+            while (true)
+            {
+                int k = xml.IndexOf("<k>", p, StringComparison.Ordinal);
+                if (k < 0) break;
+                int ke = xml.IndexOf("</k>", k, StringComparison.Ordinal);
+                if (ke < 0) break;
+                string key = xml.Substring(k + 3, ke - k - 3);
+                p = ke + 4;
+                while (p < xml.Length && char.IsWhiteSpace(xml[p])) p++;
+                if (p >= xml.Length || xml[p] != '<') continue;
+                int tagEnd = xml.IndexOf('>', p);
+                if (tagEnd < 0) break;
+                string tag = xml.Substring(p + 1, tagEnd - p - 1);
+                if (tag.EndsWith("/", StringComparison.Ordinal))
+                {
+                    d[key] = tag.StartsWith("t", StringComparison.Ordinal) ? "1" : "";
+                    p = tagEnd + 1;
+                    continue;
+                }
+                if (tag != "s" && tag != "i" && tag != "r") { p = tagEnd + 1; continue; }
+                string close = "</" + tag + ">";
+                int ve = xml.IndexOf(close, tagEnd, StringComparison.Ordinal);
+                if (ve < 0) break;
+                d[key] = UnescapeXml(xml.Substring(tagEnd + 1, ve - tagEnd - 1));
+                p = ve + close.Length;
+            }
+            return d;
+        }
+
+        static string UnescapeXml(string s)
+            => s.IndexOf('&') < 0 ? s
+             : s.Replace("&lt;", "<").Replace("&gt;", ">").Replace("&quot;", "\"").Replace("&apos;", "'").Replace("&amp;", "&");
+
+        static string TryDecodeBase64Text(string s)
+        {
+            try
+            {
+                string t = s.Replace('-', '+').Replace('_', '/');
+                while (t.Length % 4 != 0) t += "=";
+                return Encoding.UTF8.GetString(System.Convert.FromBase64String(t));
+            }
+            catch (FormatException) { return s; }
+        }
+
+        static Dictionary<int, string> ParseObject(string s)
+        {
+            var d = new Dictionary<int, string>();
+            var kv = s.Split(',');
+            for (int i = 0; i + 1 < kv.Length; i += 2)
+                if (int.TryParse(kv[i], NumberStyles.Integer, Inv, out int k)) d[k] = kv[i + 1];
+            return d;
+        }
+
+        static float F(Dictionary<int, string> o, int key, float fallback)
+            => o.TryGetValue(key, out var v) && float.TryParse(v, NumberStyles.Float, Inv, out float f) && !float.IsNaN(f) && !float.IsInfinity(f) ? f : fallback;
+
+        static bool B(Dictionary<int, string> o, int key) => o.TryGetValue(key, out var v) && v == "1";
+
+        // ------------------------------------------------------------------ Header
+
+        static void ReadHeader(string header, LevelData level)
+        {
+            var kv = header.Split(',');
+            var h = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i + 1 < kv.Length; i += 2) h[kv[i]] = kv[i + 1];
+
+            if (h.TryGetValue("kA2", out var mode) && int.TryParse(mode, out int m) && m >= 0 && m <= 7)
+                level.StartForm = (FormKind)m; // cùng thứ tự: cube, ship, ball, ufo, wave, robot, spider, swing
+            level.StartMini = h.TryGetValue("kA3", out var mini) && mini == "1";
+            if (h.TryGetValue("kA4", out var sp) && int.TryParse(sp, out int s))
+                level.StartSpeed = s == 0 ? 1 : s == 1 ? 0 : Math.Min(4, Math.Max(0, s)); // GD: 0 = 1x, 1 = 0.5x
+            level.StartGravityFlipped = h.TryGetValue("kA11", out var flip) && flip == "1";
+            if (h.TryGetValue("kA13", out var off) && float.TryParse(off, NumberStyles.Float, Inv, out float so))
+                level.SongOffset = so;
+
+            if (h.TryGetValue("kS38", out var colors))
+            {
+                foreach (var entry in colors.Split('|'))
+                {
+                    var c = entry.Split('_');
+                    var props = new Dictionary<int, string>();
+                    for (int i = 0; i + 1 < c.Length; i += 2)
+                        if (int.TryParse(c[i], out int k)) props[k] = c[i + 1];
+                    if (!props.TryGetValue(6, out var ch)) continue;
+                    string hex = Hex(props, 1, 2, 3);
+                    if (ch == "1000") level.BackgroundColor = hex;
+                    else if (ch == "1001") level.GroundColor = hex;
+                }
+            }
+            else if (h.ContainsKey("kS1"))
+            {
+                level.BackgroundColor = HexOf(h, "kS1", "kS2", "kS3");
+                if (h.ContainsKey("kS4")) level.GroundColor = HexOf(h, "kS4", "kS5", "kS6");
+            }
+        }
+
+        static string Hex(Dictionary<int, string> d, int r, int g, int b)
+            => "#" + Byte(d.TryGetValue(r, out var x) ? x : "255") + Byte(d.TryGetValue(g, out var y) ? y : "255") + Byte(d.TryGetValue(b, out var z) ? z : "255");
+
+        static string HexOf(Dictionary<string, string> d, string r, string g, string b)
+            => "#" + Byte(d.TryGetValue(r, out var x) ? x : "255") + Byte(d.TryGetValue(g, out var y) ? y : "255") + Byte(d.TryGetValue(b, out var z) ? z : "255");
+
+        static string Byte(string s)
+        {
+            float.TryParse(s, NumberStyles.Float, Inv, out float v);
+            return ((int)Math.Max(0, Math.Min(255, Math.Round(v)))).ToString("X2", Inv);
+        }
+
+        static string Hex(Dictionary<int, string> o) => Hex(o, 7, 8, 9);
+
+        // ------------------------------------------------------------------ Object
+
+        struct TableEntry
+        {
+            public int Type;
+            public float H, W, X, Y, Radius;
+            public bool SpikeShape;
+        }
+
+        static Dictionary<int, TableEntry> _table;
+
+        static Dictionary<int, TableEntry> Table
+        {
+            get
+            {
+                if (_table != null) return _table;
+                var t = new Dictionary<int, TableEntry>();
+                foreach (var item in GdObjectTable.Data.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var f = item.Split(':');
+                    var e = new TableEntry { Type = int.Parse(f[1], Inv), SpikeShape = f[4] == "s" };
+                    var hb = f[2].Split(',');
+                    e.H = float.Parse(hb[0], Inv); e.W = float.Parse(hb[1], Inv);
+                    e.X = float.Parse(hb[2], Inv); e.Y = float.Parse(hb[3], Inv);
+                    if (f[3].Length > 1) e.Radius = float.Parse(f[3].Substring(1), Inv);
+                    t[int.Parse(f[0], Inv)] = e;
+                }
+                return _table = t;
+            }
+        }
+
+        /// <summary>Portal, pad, orb của GD → loại tương ứng (hitbox theo cấu hình của game).</summary>
+        static readonly Dictionary<int, ObjectType> Direct = new Dictionary<int, ObjectType>
+        {
+            { 12, ObjectType.PortalCube }, { 13, ObjectType.PortalShip }, { 47, ObjectType.PortalBall },
+            { 111, ObjectType.PortalUfo }, { 660, ObjectType.PortalWave }, { 745, ObjectType.PortalRobot },
+            { 1331, ObjectType.PortalSpider }, { 1933, ObjectType.PortalSwing },
+            { 10, ObjectType.PortalGravityNormal }, { 11, ObjectType.PortalGravityFlip }, { 2926, ObjectType.PortalGravityToggle },
+            { 99, ObjectType.PortalSizeNormal }, { 101, ObjectType.PortalSizeMini },
+            { 45, ObjectType.PortalMirrorOn }, { 46, ObjectType.PortalMirrorOff },
+            { 286, ObjectType.PortalDualOn }, { 287, ObjectType.PortalDualOff },
+            { 747, ObjectType.PortalTeleportIn },
+            { 200, ObjectType.SpeedHalf }, { 201, ObjectType.Speed1x }, { 202, ObjectType.Speed2x },
+            { 203, ObjectType.Speed3x }, { 1334, ObjectType.Speed4x },
+            { 35, ObjectType.PadYellow }, { 140, ObjectType.PadPink }, { 1332, ObjectType.PadRed }, { 67, ObjectType.PadBlue },
+            { 36, ObjectType.OrbYellow }, { 141, ObjectType.OrbPink }, { 1333, ObjectType.OrbRed }, { 84, ObjectType.OrbBlue },
+            { 1022, ObjectType.OrbGreen }, { 1330, ObjectType.OrbBlack }, { 1704, ObjectType.OrbDashGreen },
+            { 1751, ObjectType.OrbDashPink },
+        };
+
+        /// <summary>Chiều cao hitbox pad trong GD (px): pad nằm sát mặt đỡ, tâm cao bằng nửa hitbox.</summary>
+        static readonly Dictionary<int, float> PadHeight = new Dictionary<int, float> { { 35, 4f }, { 140, 5f }, { 1332, 7f }, { 67, 6f } };
+
+        /// <summary>Trigger và object GD không có tương đương (tên hiện trong báo cáo).</summary>
+        static readonly Dictionary<int, string> Unsupported = new Dictionary<int, string>
+        {
+            { 1346, "trigger Rotate" }, { 1347, "trigger Follow" }, { 1520, "trigger Shake" }, { 1585, "trigger Animate" },
+            { 1595, "trigger Touch" }, { 1611, "trigger Count" }, { 1811, "trigger Instant Count" }, { 1612, "trigger Hide Player" },
+            { 1613, "trigger Show Player" }, { 1616, "trigger Stop" }, { 1812, "trigger On Death" }, { 1814, "trigger Follow Player Y" },
+            { 1815, "trigger Collision" }, { 1817, "trigger Pickup" }, { 1818, "trigger BG Effect On" }, { 1819, "trigger BG Effect Off" },
+            { 1912, "trigger Random" }, { 1914, "trigger Camera Static" }, { 1916, "trigger Camera Offset" }, { 1917, "trigger Reverse" },
+            { 1915, "trigger Don't Fade" }, { 1932, "trigger Stop Jump/Player Control" }, { 1934, "trigger Song" },
+            { 1935, "trigger Time Warp" }, { 2015, "trigger Camera Rotate" }, { 2016, "trigger Camera Guide" },
+            { 2062, "trigger Camera Edge" }, { 2067, "trigger Scale" }, { 2068, "trigger Advanced Random" },
+            { 2899, "trigger Options (2.2)" }, { 3022, "trigger Teleport (2.2)" }, { 3600, "trigger End (2.2)" },
+            { 3610, "trigger Edit Area (2.2)" }, { 32, "trigger Enable Trail" }, { 33, "trigger Disable Trail" },
+            { 22, "trigger Transition" }, { 23, "trigger Transition" }, { 24, "trigger Transition" }, { 25, "trigger Transition" },
+            { 26, "trigger Transition" }, { 27, "trigger Transition" }, { 28, "trigger Transition" }, { 55, "trigger Transition" },
+            { 56, "trigger Transition" }, { 57, "trigger Transition" }, { 58, "trigger Transition" }, { 59, "trigger Transition" },
+            { 1594, "orb Toggle" }, { 3004, "orb Spider (2.2)" }, { 3005, "pad Spider (2.2)" }, { 3027, "orb Teleport (2.2)" },
+            { 1329, "coin bí mật" }, { 142, "coin bí mật" }, { 1275, "chìa khóa / vật nhặt" }, { 1587, "vật nhặt" },
+            { 1589, "vật nhặt" }, { 1598, "vật nhặt" }, { 1614, "vật nhặt" }, { 1816, "khối Collision" },
+            { 31, "Start Pos" }, { 3812, "object 2.2" }, { 3823, "object 2.2" },
+        };
+
+        static void Convert(int id, Dictionary<int, string> o, List<LevelObject> output, GdImportReport report)
+        {
+            float x = F(o, 2, 0f) / Unit, y = F(o, 3, 0f) / Unit;
+            bool fx = B(o, 4), fy = B(o, 5);
+            float rot = F(o, 6, 0f);
+            float s = F(o, 32, 1f);
+            float sx = s * F(o, 128, 1f), sy = s * F(o, 129, 1f);
+            if (sx <= 0f) sx = 1f;
+            if (sy <= 0f) sy = 1f;
+
+            LevelObject Make(ObjectType t)
+            {
+                var ob = new LevelObject(t, x, y, Norm(rot)) { FlipX = fx, FlipY = fy };
+                ob.GroupIds = Groups(o);
+                ob.Layer = Math.Max(0, Math.Min(LevelSerializer.MaxLayer, (int)F(o, 20, 0f)));
+                output.Add(ob);
+                return ob;
+            }
+
+            if (TryTrigger(id, o, x, Make, report)) return;
+
+            if (Direct.TryGetValue(id, out var direct))
+            {
+                var ob = Make(direct);
+                float us = (float)Math.Sqrt(sx * sy);
+                if (Math.Abs(us - 1f) > 0.01f) ob.Scale = Clamp(us, 0.1f, LevelSerializer.MaxScale);
+                float shift = 0f;
+                if (PadHeight.TryGetValue(id, out float ph))
+                {
+                    // Tâm pad GD cao nửa hitbox trên mặt đỡ; pad của game vẽ tại tâm ô.
+                    shift = 0.5f - ph / Unit * 0.5f;
+                    float oy = shift * (fy ? -1f : 1f);
+                    double r = rot * Math.PI / 180.0;
+                    ob.X = x + oy * (float)Math.Sin(r);
+                    ob.Y = y + oy * (float)Math.Cos(r);
+                }
+                // Hitbox đúng như GD (pad, portal có trong bảng), tâm tại vị trí gốc của object GD.
+                if (Table.TryGetValue(id, out var de))
+                {
+                    float k = ob.Scale;
+                    SetBox(ob, de.W / Unit * sx / k, de.H / Unit * sy / k,
+                           (de.X + de.W * 0.5f) / Unit * sx / k, ((de.Y + de.H * 0.5f) / Unit * sy - shift) / k);
+                }
+                if (direct == ObjectType.PortalTeleportIn)
+                    ob.Params = new Dictionary<string, object> { { "dy", (double)(F(o, 54, 100f) / Unit) } };
+                return;
+            }
+
+            if (Unsupported.TryGetValue(id, out var what)) { report.Skip(what); return; }
+
+            if (!Table.TryGetValue(id, out var e))
+            {
+                report.Decoration++;
+                report.UnknownIds[id] = report.UnknownIds.TryGetValue(id, out int n) ? n + 1 : 1;
+                return;
+            }
+            // Khối "không va chạm" (passable) / gai "no touch" chỉ còn là trang trí.
+            if (B(o, 134) || B(o, 121)) { report.Decoration++; return; }
+
+            float cx = (e.X + e.W * 0.5f) / Unit, cy = (e.Y + e.H * 0.5f) / Unit;
+            float w = e.W / Unit, h = e.H / Unit;
+            switch (e.Type)
+            {
+                case 0:  // khối
+                case 21: // khối vỡ: giữ như khối thường
+                {
+                    if (e.Type == 21) report.Approx("khối vỡ được (đổi thành khối thường)");
+                    var ob = Make(ObjectType.Block);
+                    float bw = w * sx, bh = h * sy, bx = cx * sx, by = cy * sy;
+                    if (Math.Abs(bw - 1f) > 0.001f || Math.Abs(bh - 1f) > 0.001f || Math.Abs(bx) > 0.001f || Math.Abs(by) > 0.001f)
+                        SetBox(ob, bw, bh, bx, by);
+                    return;
+                }
+                case 2: // nguy hiểm
+                {
+                    if (e.Radius > 0f)
+                    {
+                        // Cưa: hình vẽ đường kính ≈ hitbox / 0.85, hitbox tròn đúng bán kính GD.
+                        var ob = Make(ObjectType.Saw);
+                        float big = Math.Max(sx, sy);
+                        float r = e.Radius / Unit * big;
+                        ob.Scale = Clamp(2f * r / 0.85f, 0.05f, LevelSerializer.MaxScale);
+                        Param(ob, LevelBaker.HitboxRadiusParam, (double)(r / ob.Scale));
+                        return;
+                    }
+                    else
+                    {
+                        // Gai và hố gai: hình gai, cỡ theo chiều cao hitbox (gai GD 12 px cao trong ô 30 px).
+                        var ob = Make(ObjectType.Spike);
+                        float us = (float)Math.Sqrt(sx * sy) * Clamp(e.H / 12f, 0.25f, 1.5f);
+                        ob.Scale = Clamp(us, 0.05f, LevelSerializer.MaxScale);
+                        if (!e.SpikeShape) report.Approx("vật nguy hiểm khác (vẽ thành gai, giữ hitbox)");
+                        SetBox(ob, w * sx / ob.Scale, h * sy / ob.Scale, cx * sx / ob.Scale, cy * sy / ob.Scale);
+                        return;
+                    }
+                }
+                case 25: // dốc
+                    ConvertSlope(e, x, y, fx, fy, rot, sx, sy, o, output, report);
+                    return;
+                default:
+                    report.Skip("object GD loại " + e.Type + " (id " + id + ")");
+                    return;
+            }
+        }
+
+        static void ConvertSlope(TableEntry e, float x, float y, bool fx, bool fy, float rot, float sx, float sy,
+                                 Dictionary<int, string> o, List<LevelObject> output, GdImportReport report)
+        {
+            bool wide = e.W > e.H * 1.5f;
+            float nr = Norm(rot);
+            int k = (int)Math.Round(nr / 90f) & 3;
+            if (Math.Abs(nr - k * 90f) > 0.5f && Math.Abs(nr - 360f) > 0.5f) report.Approx("dốc xoay góc lẻ (làm tròn về bội 90°)");
+            if (Math.Abs(sx - sy) > 0.01f) report.Approx("dốc co giãn không đều");
+
+            // Dốc mặc định của GD và của game: đi lên sang phải, góc vuông ở dưới-phải.
+            // Lật trong hệ cục bộ rồi xoay theo chiều kim đồng hồ: (x, y) → (y, -x).
+            int cx = fx ? -1 : 1, cy = fy ? 1 : -1;
+            for (int i = 0; i < k; i++) { int t = cx; cx = cy; cy = -t; }
+
+            if (wide && (k & 1) == 1)
+            {
+                // Dốc đứng 1×2 game chưa có: thay bằng khối rộng nửa ô nằm về phía cạnh vuông.
+                report.Approx("dốc 2×1 xoay dọc (thay bằng khối hẹp)");
+                var block = new LevelObject(ObjectType.Block, x, y)
+                {
+                    GroupIds = Groups(o),
+                    Layer = Math.Max(0, Math.Min(LevelSerializer.MaxLayer, (int)F(o, 20, 0f))),
+                };
+                SetBox(block, 0.5f * sx, 2f * sy, 0.25f * cx * sx, 0f);
+                output.Add(block);
+                return;
+            }
+            var ob = new LevelObject(wide ? ObjectType.SlopeWide : ObjectType.Slope, x, y)
+            {
+                FlipX = cx < 0,
+                FlipY = cy > 0,
+                GroupIds = Groups(o),
+                Layer = Math.Max(0, Math.Min(LevelSerializer.MaxLayer, (int)F(o, 20, 0f))),
+            };
+            float us = (float)Math.Sqrt(sx * sy);
+            if (Math.Abs(us - 1f) > 0.01f) ob.Scale = Clamp(us, 0.1f, LevelSerializer.MaxScale);
+            output.Add(ob);
+        }
+
+        // ------------------------------------------------------------------ Trigger
+
+        static bool TryTrigger(int id, Dictionary<int, string> o, float x, Func<ObjectType, LevelObject> make, GdImportReport report)
+        {
+            LevelObject t;
+            switch (id)
+            {
+                case 901: // Move
+                    if (B(o, 58) || B(o, 59) || B(o, 100)) { report.Skip("trigger Move khóa theo người chơi / tới đích"); return true; }
+                    t = make(ObjectType.TriggerMove);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", (double)(int)F(o, 51, 0f) },
+                        { "dx", (double)(F(o, 28, 0f) / Unit) },
+                        { "dy", (double)(F(o, 29, 0f) / Unit) },
+                        { "duration", (double)F(o, 10, 0.5f) },
+                        { "easing", F(o, 30, 0f) == 0f ? "linear" : "inOut" },
+                    };
+                    if (F(o, 30, 0f) > 1f) report.Approx("easing Move khác in-out (đổi thành in-out)");
+                    break;
+                case 1049: // Toggle
+                    t = make(ObjectType.TriggerToggle);
+                    t.Params = new Dictionary<string, object> { { "target", (double)(int)F(o, 51, 0f) }, { "on", B(o, 56) } };
+                    break;
+                case 1268: // Spawn
+                    t = make(ObjectType.TriggerSpawn);
+                    t.Params = new Dictionary<string, object> { { "target", (double)(int)F(o, 51, 0f) }, { "delay", (double)F(o, 63, 0f) } };
+                    break;
+                case 1007: // Alpha
+                    t = make(ObjectType.TriggerAlpha);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", (double)(int)F(o, 51, 0f) },
+                        { "opacity", (double)Clamp(F(o, 35, 1f), 0f, 1f) },
+                        { "duration", (double)F(o, 10, 0.5f) },
+                    };
+                    break;
+                case 899: case 29: case 30: // Color
+                {
+                    int ch = id == 29 ? 1000 : id == 30 ? 1001 : (int)F(o, 23, 1f);
+                    string channel = ch == 1000 ? "bg" : ch == 1001 || ch == 1009 ? "ground" : null;
+                    if (channel == null) { report.Skip("trigger Color cho kênh màu object"); return true; }
+                    t = make(ObjectType.TriggerColor);
+                    t.Params = new Dictionary<string, object> { { "channel", channel }, { "color", Hex(o) }, { "duration", (double)F(o, 10, 0.5f) } };
+                    break;
+                }
+                case 1006: // Pulse
+                {
+                    int ch = (int)F(o, 51, 0f);
+                    string channel = ch == 1000 ? "bg" : ch == 1001 || ch == 1009 ? "ground" : null;
+                    if (F(o, 52, 0f) != 0f || channel == null) { report.Skip("trigger Pulse cho group / kênh màu object"); return true; }
+                    t = make(ObjectType.TriggerPulse);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "channel", channel }, { "color", Hex(o) },
+                        { "fadeIn", (double)F(o, 45, 0f) }, { "hold", (double)F(o, 46, 0f) }, { "fadeOut", (double)F(o, 47, 0f) },
+                    };
+                    break;
+                }
+                case 1913: // Camera Zoom: zoom GD > 1 là phóng to; game nhân độ rộng khung nhìn.
+                {
+                    float z = F(o, 371, 1f);
+                    t = make(ObjectType.TriggerCamera);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "zoom", (double)Clamp(z > 0f ? 1f / z : 1f, 0.4f, 3f) }, { "offsetY", 0d }, { "duration", (double)F(o, 10, 0.5f) },
+                    };
+                    report.Approx("trigger Camera Zoom (đặt lại lệch Y về 0)");
+                    break;
+                }
+                default:
+                    return false;
+            }
+            t.Rot = 0f;
+            t.FlipX = t.FlipY = false;
+            // Trigger chỉ dùng x; GD hay giấu trigger dưới sàn, đưa lên cho dễ thấy trong editor.
+            if (t.Y < 0.5f) t.Y = 0.5f;
+            if (B(o, 62)) t.Params["spawnOnly"] = true;
+            if (B(o, 11)) report.Approx("trigger kích hoạt khi chạm (đổi thành theo vị trí x)");
+            return true;
+        }
+
+        // ------------------------------------------------------------------ Tiện ích
+
+        static int[] Groups(Dictionary<int, string> o)
+        {
+            if (!o.TryGetValue(57, out var g) || g.Length == 0) return Array.Empty<int>();
+            var list = new List<int>();
+            foreach (var p in g.Split('.'))
+                if (int.TryParse(p, NumberStyles.Integer, Inv, out int id) && id >= 1 && id <= ParamSchema.MaxGroupId && !list.Contains(id))
+                    list.Add(id);
+            return list.ToArray();
+        }
+
+        static void SetBox(LevelObject ob, float w, float h, float x, float y)
+        {
+            Param(ob, LevelBaker.HitboxWidthParam, Round(w));
+            Param(ob, LevelBaker.HitboxHeightParam, Round(h));
+            if (Math.Abs(x) > 0.0001f) Param(ob, LevelBaker.HitboxOffsetXParam, Round(x));
+            if (Math.Abs(y) > 0.0001f) Param(ob, LevelBaker.HitboxOffsetYParam, Round(y));
+        }
+
+        static double Round(float v) => Math.Round(v, 4);
+
+        static void Param(LevelObject ob, string key, object value)
+        {
+            if (ob.Params == null) ob.Params = new Dictionary<string, object>();
+            ob.Params[key] = value is double d ? Math.Round(d, 4) : value;
+        }
+
+        static float Norm(float deg)
+        {
+            float r = deg % 360f;
+            if (r < 0f) r += 360f;
+            return Math.Abs(r) < 0.0001f || Math.Abs(r - 360f) < 0.0001f ? 0f : r;
+        }
+
+        static float Clamp(float v, float min, float max) => v < min ? min : v > max ? max : v;
+    }
+}

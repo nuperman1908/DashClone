@@ -32,6 +32,8 @@ crashlytics-build.properties
 /Tools/CoreTests/obj/
 /Tools/LevelGen/bin/
 /Tools/LevelGen/obj/
+/Tools/GdImport/bin/
+/Tools/GdImport/obj/
 /Tools/UnityCompileCheck/bin/
 /Tools/UnityCompileCheck/obj/
 

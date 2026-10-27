@@ -654,7 +654,7 @@ namespace DashClone.EditorTools
                 return;
             }
 
-            var shape = LevelBaker.WorldShape(o, ObjectRegistry.HitboxOf(o.Type, cfg.hitboxes));
+            var shape = LevelBaker.WorldShape(o, LevelBaker.LocalHitboxOf(o, cfg.hitboxes));
             Handles.color = o.Type == ObjectType.Spike || o.Type == ObjectType.SpikeSmall ? new Color(1f, 0.2f, 0.2f, alpha) : line;
             switch (shape.Kind)
             {

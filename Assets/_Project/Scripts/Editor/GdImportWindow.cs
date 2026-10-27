@@ -1,0 +1,133 @@
+using System;
+using System.IO;
+using System.Text;
+using DashClone.Core;
+using UnityEditor;
+using UnityEngine;
+
+namespace DashClone.EditorTools
+{
+    /// <summary>
+    /// Nhập level Geometry Dash (file .gmd) vào game: thành level phát hành trong Data/Levels (catalog tự cập nhật)
+    /// hoặc vào kho "My Levels" của người chơi. Bộ đổi nằm ở <see cref="GdImporter"/> (Core).
+    /// </summary>
+    public sealed class GdImportWindow : EditorWindow
+    {
+        const string LevelsDir = "Assets/_Project/Data/Levels";
+
+        enum Target { GameLevels, MyLevels }
+
+        string _path = "";
+        string _name = "";
+        string _fileName = "";
+        Target _target = Target.GameLevels;
+        LevelData _level;
+        GdImportReport _report;
+        string _issues = "";
+        string _error = "";
+        Vector2 _scroll;
+
+        [MenuItem("DashClone/Import Geometry Dash Level...", priority = 23)]
+        static void Open() => GetWindow<GdImportWindow>("Import GD Level").minSize = new Vector2(460, 420);
+
+        void OnGUI()
+        {
+            EditorGUILayout.LabelField("Level Geometry Dash (.gmd)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "Xuất level từ GD bằng GDShare / mod Geode thành file .gmd. Khối, gai, cưa, dốc, portal, pad, orb và các trigger " +
+                "Move/Toggle/Spawn/Alpha/Color/Pulse/Zoom được đổi; trang trí và trigger chưa hỗ trợ bị bỏ (xem báo cáo).",
+                MessageType.None);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.TextField(_path);
+                if (GUILayout.Button("Chọn...", GUILayout.Width(70)))
+                {
+                    string p = EditorUtility.OpenFilePanel("Chọn level Geometry Dash", Path.GetDirectoryName(_path) ?? "", "gmd,txt");
+                    if (!string.IsNullOrEmpty(p)) Load(p);
+                }
+            }
+            if (_error.Length > 0) EditorGUILayout.HelpBox(_error, MessageType.Error);
+            if (_level == null) return;
+
+            EditorGUILayout.Space();
+            _name = EditorGUILayout.TextField("Tên level", _name);
+            _target = (Target)EditorGUILayout.EnumPopup("Lưu vào", _target);
+            if (_target == Target.GameLevels)
+                _fileName = EditorGUILayout.TextField("File trong Data/Levels", _fileName);
+            else
+                EditorGUILayout.HelpBox("Kho My Levels giới hạn 500 trigger và 20000 object; vượt thì editor trong game báo lỗi nhưng vẫn mở được.",
+                    MessageType.Info);
+
+            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            EditorGUILayout.TextArea(_report + "\n" + _issues, EditorStyles.wordWrappedLabel);
+            EditorGUILayout.EndScrollView();
+
+            if (GUILayout.Button(_target == Target.GameLevels ? "Nhập vào level của game" : "Nhập vào My Levels", GUILayout.Height(28)))
+                Save();
+        }
+
+        void Load(string path)
+        {
+            _path = path;
+            _error = "";
+            _level = null;
+            try
+            {
+                _level = GdImporter.ImportGmd(File.ReadAllText(path), out _report);
+                _name = _level.Name;
+                _fileName = NextFileName(_level.Name);
+                var issues = LevelValidator.Check(_level);
+                int errors = LevelValidator.CountErrors(issues);
+                var sb = new StringBuilder();
+                sb.Append("Kiểm tra: ").Append(errors).Append(" lỗi, ").Append(issues.Count - errors).AppendLine(" cảnh báo");
+                foreach (var i in issues)
+                    if (i.Severity == IssueSeverity.Error) sb.Append("  LỖI: ").AppendLine(i.Message);
+                _issues = sb.ToString();
+            }
+            catch (Exception e) when (e is FormatException || e is IOException || e is InvalidDataException)
+            {
+                _error = "Không đọc được file: " + e.Message;
+            }
+        }
+
+        static string NextFileName(string name)
+        {
+            int n = 1;
+            while (File.Exists($"{LevelsDir}/level_{n:00}.json") || Directory.GetFiles(LevelsDir, $"level_{n:00}_*.json").Length > 0) n++;
+            var slug = new StringBuilder();
+            foreach (char c in name.ToLowerInvariant())
+            {
+                if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') slug.Append(c);
+                else if (slug.Length > 0 && slug[slug.Length - 1] != '_') slug.Append('_');
+            }
+            string s = slug.ToString().Trim('_');
+            return $"level_{n:00}" + (s.Length > 0 ? "_" + s : "") + ".json";
+        }
+
+        void Save()
+        {
+            _level.Name = _name;
+            if (_target == Target.GameLevels)
+            {
+                string file = _fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? _fileName : _fileName + ".json";
+                string path = $"{LevelsDir}/{Path.GetFileName(file)}";
+                if (File.Exists(path) && !EditorUtility.DisplayDialog("Ghi đè?", $"{path} đã có. Ghi đè?", "Ghi đè", "Hủy"))
+                    return;
+                File.WriteAllText(path, LevelSerializer.ToJson(_level));
+                // LevelImportValidator kiểm tra file và cập nhật LevelCatalog khi Unity import.
+                AssetDatabase.ImportAsset(path);
+                EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<TextAsset>(path));
+                Debug.Log($"[GD Import] Đã ghi {path} ({_level.Objects.Count} object).\n{_report}");
+            }
+            else
+            {
+                var store = new UserLevelStore(Path.Combine(Application.persistentDataPath, "UserLevels"));
+                var copy = _level.Clone();
+                copy.Id = "";
+                store.Save(copy);
+                Debug.Log($"[GD Import] Đã lưu vào My Levels: {copy.Name} (id {copy.Id}, {copy.Objects.Count} object).\n{_report}");
+            }
+            _fileName = NextFileName(_name);
+        }
+    }
+}
