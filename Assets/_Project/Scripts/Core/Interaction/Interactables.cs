@@ -119,7 +119,9 @@ namespace DashClone.Core
         public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
         {
             var c = sim.Config.padOrb;
+            // OpenGD propellPlayer: 16 unit/frame × lực × (mini 0.8); ball/spider × 0.6.
             float v0 = sim.Config.CubeJumpVelocity(p.Mini);
+            if (p.Form == FormKind.Ball || p.Form == FormKind.Spider) v0 *= c.padBallFactor;
             if (obj.Reverse)
                 sim.Direction = -sim.Direction;
             if (p.Form == FormKind.Wave && _kind != Kind.Blue)
@@ -131,7 +133,7 @@ namespace DashClone.Core
                 case Kind.Red: Launch(ref p, c.redPad * v0); break;
                 case Kind.Blue:
                     sim.FlipGravity(ref p);
-                    Launch(ref p, -c.blueFlip * v0);
+                    Launch(ref p, -c.bluePad * v0);
                     break;
             }
         }
@@ -143,6 +145,7 @@ namespace DashClone.Core
             p.OnCeiling = false;
             p.RobotBoosting = false;
             p.Dashing = false;
+            p.Boosted = true;
         }
     }
 
@@ -159,27 +162,66 @@ namespace DashClone.Core
         {
             var c = sim.Config.padOrb;
             float v0 = sim.Config.CubeJumpVelocity(p.Mini);
+            // OpenGD ringJump: ball/spider nhận × 0.7 sau cùng (trước bước giảm nửa khi đảo của orb xanh).
+            if (p.Form == FormKind.Ball || p.Form == FormKind.Spider) v0 *= c.orbBallFactor;
             if (obj.Reverse)
                 sim.Direction = -sim.Direction;
             if (p.Form == FormKind.Wave && _kind != Kind.Blue && _kind != Kind.Green)
                 return;
             switch (_kind)
             {
-                case Kind.Pink: Pad.Launch(ref p, c.pinkOrb * v0); break;
-                case Kind.Yellow: Pad.Launch(ref p, c.yellowOrb * v0); break;
-                case Kind.Red: Pad.Launch(ref p, c.redOrb * v0); break;
-                case Kind.Black: Pad.Launch(ref p, c.blackOrb * v0); break;
+                case Kind.Pink: Pad.Launch(ref p, c.pinkOrb * PinkFactor(p.Form) * v0); break;
+                case Kind.Yellow: Pad.Launch(ref p, c.yellowOrb * (p.Form == FormKind.Robot ? 0.9f : 1f) * v0); break;
+                case Kind.Red: Pad.Launch(ref p, c.redOrb * RedFactor(p.Form, p.Mini) * v0); break;
+                case Kind.Black: Pad.Launch(ref p, -c.blackOrbSpeed * BlackFactor(p.Form)); break;
                 case Kind.Blue:
                     sim.FlipGravity(ref p);
                     Pad.Launch(ref p, -c.blueFlip * v0);
                     break;
                 case Kind.Green:
                     sim.FlipGravity(ref p);
-                    Pad.Launch(ref p, c.greenOrb * v0);
+                    Pad.Launch(ref p, c.greenOrb * (p.Form == FormKind.Ship ? 0.7f : 1f) * v0);
                     break;
             }
             if (p.Form == FormKind.Wave)
                 p.VelY = 0f; // wave tự đặt vận tốc mỗi tick, chỉ giữ việc đảo trọng lực.
+        }
+
+        // Hệ số theo form so với cube (OpenGD PlayerObject::ringJump), chia cho hệ số cube trong PadOrbConfig.
+        static float PinkFactor(FormKind f)
+        {
+            switch (f)
+            {
+                case FormKind.Ship: return 0.37f / 0.72f;
+                case FormKind.Ufo: return 0.42f / 0.72f;
+                case FormKind.Ball: return 0.77f / 0.72f;
+                default: return 1f;
+            }
+        }
+
+        static float RedFactor(FormKind f, bool mini)
+        {
+            switch (f)
+            {
+                case FormKind.Ship: return (mini ? 1.4f : 1f) / 1.38f;
+                case FormKind.Ufo: return (mini ? 1.36f : 1.02f) / 1.38f;
+                case FormKind.Ball:
+                case FormKind.Spider: return 1.34f / 1.38f;
+                case FormKind.Robot: return 1.28f / 1.38f;
+                default: return 1f;
+            }
+        }
+
+        static float BlackFactor(FormKind f)
+        {
+            switch (f)
+            {
+                case FormKind.Ufo: return 11.2f / 15f;
+                case FormKind.Ship:
+                case FormKind.Wave: return 14f / 15f;
+                case FormKind.Spider: return 16.5f / 15f;
+                default: return 1f;
+            }
         }
     }
 

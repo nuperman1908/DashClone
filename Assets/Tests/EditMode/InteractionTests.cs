@@ -91,6 +91,24 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Pad_Velocities_Match_Gd()
+        {
+            // OpenGD propellPlayer: 16 unit/frame × (hồng 0.65, vàng 1, đỏ 1.25) = 20.8 / 32 / 40 block/s.
+            var cases = new[] { (ObjectType.PadPink, 20.8f), (ObjectType.PadYellow, 32f), (ObjectType.PadRed, 40f) };
+            foreach (var (pad, v) in cases)
+            {
+                var sim = TestUtil.Sim(TestUtil.Flat().Add(pad, 2.5f, 0.5f));
+                float max = 0f;
+                for (int t = 0; t < TestUtil.Seconds(0.5f); t++)
+                {
+                    sim.Step(TickInput.None);
+                    max = System.Math.Max(max, sim.Players[0].VelY);
+                }
+                Assert.That(max, Is.EqualTo(v).Within(0.01f), pad.ToString());
+            }
+        }
+
+        [Test]
         public void Blue_Pad_Flips_Gravity()
         {
             var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Ball).Add(ObjectType.PadBlue, 2.5f, 0.5f));

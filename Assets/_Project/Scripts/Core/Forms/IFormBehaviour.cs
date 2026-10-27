@@ -39,5 +39,15 @@ namespace DashClone.Core
     static class FormMath
     {
         public static float Clamp(float v, float min, float max) => v < min ? min : v > max ? max : v;
+
+        /// <summary>
+        /// Hết trạng thái "đang được đẩy" khi vận tốc (hệ trọng lực) đã về khoảng thường (-maxFall, maxRise),
+        /// như đoạn đầu nhánh bay của updateJump trong game gốc.
+        /// </summary>
+        public static void ReleaseBoost(ref PlayerState p, float lv, float maxRise, float maxFall)
+        {
+            if ((lv >= 0f && lv < maxRise) || (lv <= 0f && lv > -maxFall))
+                p.Boosted = false;
+        }
     }
 }

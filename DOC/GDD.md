@@ -114,9 +114,9 @@ Hành vi:
 
 | Form | Quy tắc | Số [V] | Số khởi điểm [T] |
 |---|---|---|---|
-| **Ship** | Giữ nút thì tăng tốc lên, thả thì rơi. Trần cao 10 block | Trần 10 | Gia tốc lên ≈ 0.8×g, gia tốc xuống ≈ 0.6×g, vận tốc dọc tối đa ≈ ±8 block/s. Mini nhanh hơn |
-| **Ball** | Bấm để đảo trọng lực, lăn trên sàn hoặc trần. Trần cao 8 block | Trần 8. Gravity 0.6× cube, rơi tối đa 30 block/s (không giới hạn chiều lên) | Vận tốc ngay sau khi đảo ≈ 6 block/s |
-| **UFO** | Mỗi lần bấm là một hop, bấm được giữa không. Trần cao 10 block | Hop 1.5666 (mini 1.2). Trần 10 | Gravity ≈ 0.6× cube, rơi chậm |
+| **Ship** | Giữ nút thì tăng tốc lên, thả thì rơi. Trần cao 10 block | Trần 10. Giữ: gia tốc 0.4×g khi đang lên, 0.5×g khi đang rơi; thả: 0.48×g khi đang lên, 0.32×g khi đang rơi. Vận tốc kẹp trong −12.8…+16 block/s, trừ lúc vừa được pad/orb đẩy (tới khi vận tốc về khoảng này). Mini: gia tốc và giới hạn chia 0.85 | — |
+| **Ball** | Bấm để đảo trọng lực, lăn trên sàn hoặc trần. Trần cao 8 block | Trần 8. Gravity 0.6× cube, rơi tối đa 30 block/s (không giới hạn chiều lên). Vận tốc ngay sau khi đảo 6.708 block/s (nhảy cube × 0.5 × 0.6; mini × 0.8) | — |
+| **UFO** | Mỗi lần bấm là một hop, bấm được giữa không. Trần cao 10 block | Hop 1.5666 (mini 1.2). Trần 10. Bấm nâng vận tốc lên ít nhất vận tốc hop (không giảm nếu đang lên nhanh hơn). Gravity 0.6× cube khi đang lên, 0.4× khi đang rơi; vận tốc kẹp −12.8…+16 block/s như ship; mini chia 0.85 | — |
 | **Wave** | Giữ thì đi chéo lên, thả thì đi chéo xuống, tốc độ dọc = ±tốc độ ngang. Trần cao 10 block | Dốc ±1 (45°), mini ±2 (≈63.435°). Trần 10 | Không có (đã chính xác) |
 | **Robot** | Giữ nút để nhảy cao hơn, nhảy lâu hơn. Không trần | Apex tối đa 3.5111 (mini 2.7666). Giữ tối đa 0.25 s (60 bước), khi giữ vận tốc không đổi; trọng lực × 0.9; rơi tối đa 30 block/s | — |
 | **Spider** | Bấm để dịch chuyển tức thời tới bề mặt gần nhất phía đối diện rồi đảo trọng lực. Trần cao 9 block | Trần 9. Gravity 0.6× cube, rơi tối đa 30 block/s | Tầm dịch chuyển tối đa = trần |
@@ -177,17 +177,18 @@ Khi Dual bật, lưới khóa ở 9 block (10 nếu có ship, UFO, swing hoặc 
 
 ### 5.3 Pad và orb
 
-| Loại | Pad (chạm là kích hoạt) | Orb (bấm khi đang chạm) | Lực khởi điểm (tỷ lệ so với nhảy cube thường) [T] |
+| Loại | Pad (chạm là kích hoạt) | Orb (bấm khi đang chạm) | Lực cho cube (tỷ lệ so với nhảy cube thường) [V] |
 |---|---|---|---|
-| Hồng | Lực yếu nhất, thấp hơn nhảy thường một chút | Lực yếu nhất | 0.7 |
-| Vàng | Mạnh hơn nhảy thường | Bằng nhảy thường | Orb 1.0, pad 1.4 |
-| Đỏ | Mạnh nhất | Bằng pad vàng | Orb 1.4, pad 1.8 |
-| Xanh dương | Đảo trọng lực | Đảo trọng lực | Không có |
-| Xanh lá | Không có | Boost như vàng và đảo trọng lực | 1.0 và đảo |
-| Đen | Không có | Đẩy mạnh xuống | -1.4 |
-| Dash (xanh lá, hồng) | Không có | Bay thẳng theo mũi tên khi giữ nút. Hồng đảo trọng lực | Tốc độ dash ≈ 2× tốc độ ngang |
+| Hồng | Lực yếu nhất, thấp hơn nhảy thường một chút | Lực yếu nhất | Orb 0.72, pad 0.930 (20.8 block/s) |
+| Vàng | Mạnh hơn nhảy thường | Bằng nhảy thường | Orb 1.0, pad 1.431 (32 block/s) |
+| Đỏ | Mạnh nhất | Bằng pad vàng | Orb 1.38, pad 1.789 (40 block/s) |
+| Xanh dương | Đảo trọng lực | Đảo trọng lực | Pad 0.572, orb 0.4 (về phía trọng lực mới) |
+| Xanh lá | Không có | Boost như vàng và đảo trọng lực | 1.0 và đảo (ship 0.7) |
+| Đen | Không có | Đẩy mạnh xuống | 30 block/s cố định (UFO 22.4, ship/wave 28, spider 33) |
+| Dash (xanh lá, hồng) | Không có | Bay thẳng theo mũi tên khi giữ nút. Hồng đảo trọng lực | Tốc độ dash ≈ 2× tốc độ ngang [T] |
 
-Quan hệ giữa các loại (pink < yellow orb = jump < yellow pad = red orb < red pad, v.v.) là **[V]**. Các hệ số bên cột phải là **[T]** vì nguồn không cho số tuyệt đối.
+Lực theo form [V]: pad với ball/spider × 0.6; orb với ball/spider × 0.7; orb hồng: ship 0.37, UFO 0.42, ball 0.77; orb đỏ: ship 1.0 (mini 1.4), UFO 1.02 (mini 1.36), ball/spider 1.34, robot 1.28; orb vàng với robot 0.9. Mini nhân 0.8 (trừ orb đen).
+Nguồn: OpenGD `PlayerObject::propellPlayer` (pad = 16 unit/frame × lực) và `PlayerObject::ringJump`, chia cho vận tốc nhảy 11.180032 unit/frame. Ship/UFO theo `PlayerObject::updateJump` (github.com/camila314/gdp).
 
 Quy tắc chung **[V]**:
 - Giữ nút sau khi kích hoạt thì tiếp tục nhảy được.

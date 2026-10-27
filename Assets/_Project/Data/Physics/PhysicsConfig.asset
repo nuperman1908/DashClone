@@ -35,21 +35,28 @@ MonoBehaviour:
       airSpinDegPerSec: 420
     ship:
       ceiling: 10
-      accelUpFactor: 0.8
-      accelDownFactor: 0.6
-      maxVerticalSpeed: 8
-      miniFactor: 1.25
+      holdAccelRising: 0.4
+      holdAccelFalling: 0.5
+      releaseAccelRising: 0.48
+      releaseAccelFalling: 0.32
+      boostedHoldDecel: 0.32
+      maxRiseSpeed: 16
+      maxFallSpeed: 12.8
+      miniDivisor: 0.85
     ball:
       ceiling: 8
       gravityFactor: 0.6
       maxFallSpeed: 30
-      flipSpeed: 6
+      flipSpeed: 6.708019
     ufo:
       ceiling: 10
-      gravityFactor: 0.6
       hopApex: 1.5666
       miniHopApex: 1.2
-      maxFallSpeed: 12
+      riseGravityFactor: 0.6
+      fallGravityFactor: 0.4
+      maxRiseSpeed: 16
+      maxFallSpeed: 12.8
+      miniDivisor: 0.85
     wave:
       ceiling: 10
       slope: 1
@@ -72,15 +79,18 @@ MonoBehaviour:
       flipVelocityFactor: 0.8
       maxVerticalSpeed: 16
     padOrb:
-      pinkPad: 0.7
-      yellowPad: 1.4
-      redPad: 1.8
-      pinkOrb: 0.7
+      pinkPad: 0.930141
+      yellowPad: 1.431123
+      redPad: 1.788904
+      bluePad: 0.572449
+      padBallFactor: 0.6
+      pinkOrb: 0.72
       yellowOrb: 1
-      redOrb: 1.4
+      redOrb: 1.38
       greenOrb: 1
-      blackOrb: -1.4
+      blackOrbSpeed: 30
       blueFlip: 0.4
+      orbBallFactor: 0.7
       dashSpeedFactor: 2
     hitboxes:
       spikeWidth: 0.2

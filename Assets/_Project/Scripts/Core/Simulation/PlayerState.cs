@@ -44,6 +44,11 @@ namespace DashClone.Core
         public int RobotHoldTicks;
         public bool Dashing;
         public float DashVelY;
+        /// <summary>
+        /// Vừa được pad/orb đẩy (m_isAccelerating của game gốc): ship/UFO chưa bị kẹp vận tốc cho tới khi
+        /// vận tốc trở lại khoảng thường.
+        /// </summary>
+        public bool Boosted;
 
         /// <summary>Vùng chơi có biên (ship, ball, UFO, wave, spider, swing, dual).</summary>
         public bool HasCorridor;

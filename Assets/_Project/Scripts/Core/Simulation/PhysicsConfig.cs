@@ -20,14 +20,22 @@ namespace DashClone.Core
         public float airSpinDegPerSec = 420f;   // [T]
     }
 
+    /// <summary>
+    /// Ship (decompile, nhánh isShip): gia tốc = hệ số × gravity cube, chia <see cref="miniDivisor"/> khi mini.
+    /// Ngoài lúc vừa được pad/orb đẩy (<see cref="PlayerState.Boosted"/>), vận tốc bị kẹp trong [-maxFall, maxRise].
+    /// </summary>
     [Serializable]
     public sealed class ShipConfig
     {
-        public float ceiling = 10f;          // [V]
-        public float accelUpFactor = 0.8f;   // [T] × gravity cube
-        public float accelDownFactor = 0.6f; // [T] × gravity cube
-        public float maxVerticalSpeed = 8f;  // [T]
-        public float miniFactor = 1.25f;     // [T] mini nhanh hơn
+        public float ceiling = 10f;              // [V]
+        public float holdAccelRising = 0.4f;     // [V] decompile: giữ nút, đang lên: v52 0.4
+        public float holdAccelFalling = 0.5f;    // [V] decompile: giữ nút, đang rơi: v52 0.5
+        public float releaseAccelRising = 0.48f; // [V] decompile: thả nút, đang lên: v51 1.2 × v52 0.4
+        public float releaseAccelFalling = 0.32f;// [V] decompile: thả nút, đang rơi: v51 0.8 × v52 0.4
+        public float boostedHoldDecel = 0.32f;   // [V] decompile: giữ nút khi đang bị đẩy lên quá nhanh: v51 0.8 × 0.4
+        public float maxRiseSpeed = 16f;         // [V] decompile: 8 unit/frame
+        public float maxFallSpeed = 12.8f;       // [V] decompile: 6.4 unit/frame
+        public float miniDivisor = 0.85f;        // [V] decompile: v16 0.85 khi mini (gia tốc và giới hạn chia cho số này)
     }
 
     [Serializable]
@@ -36,17 +44,25 @@ namespace DashClone.Core
         public float ceiling = 8f;           // [V]
         public float gravityFactor = 0.6f;   // [V] decompile: float_b 0.6
         public float maxFallSpeed = 30f;     // [V] decompile: rơi tối đa 15 unit/frame (không giới hạn chiều lên)
-        public float flipSpeed = 6f;        // [T] vận tốc ngay sau khi đảo
+        /// <summary>Vận tốc ngay sau khi đảo: nhảy cube × 0.5 (flipGravity giảm nửa) × 0.6.</summary>
+        public float flipSpeed = 6.708019f;  // [V] decompile: yStart 11.180032 × 0.5 × 0.6 unit/frame
     }
 
+    /// <summary>
+    /// UFO (decompile, nhánh isBird): bấm nâng vận tốc lên ít nhất vận tốc hop. Vận tốc hop tính từ apex đo được
+    /// (decompile cho 7 unit/frame → apex 1.39, thấp hơn số đo 1.5666; giữ số đo).
+    /// </summary>
     [Serializable]
     public sealed class UfoConfig
     {
-        public float ceiling = 10f;       // [V]
-        public float gravityFactor = 0.6f;// [T]
-        public float hopApex = 1.5666f;   // [V]
-        public float miniHopApex = 1.2f;  // [V]
-        public float maxFallSpeed = 12f;  // [T] rơi chậm
+        public float ceiling = 10f;              // [V]
+        public float hopApex = 1.5666f;          // [V]
+        public float miniHopApex = 1.2f;         // [V]
+        public float riseGravityFactor = 0.6f;   // [V] decompile: 1.2 × 0.5
+        public float fallGravityFactor = 0.4f;   // [V] decompile: 0.8 × 0.5
+        public float maxRiseSpeed = 16f;         // [V] decompile: 8 unit/frame
+        public float maxFallSpeed = 12.8f;       // [V] decompile: 6.4 unit/frame
+        public float miniDivisor = 0.85f;        // [V] decompile: v16 0.85 khi mini
     }
 
     [Serializable]
@@ -87,20 +103,31 @@ namespace DashClone.Core
         public float maxVerticalSpeed = 16f;     // [V] decompile: ±8 unit/frame
     }
 
-    /// <summary>Hệ số lực pad/orb so với vận tốc nhảy cube thường (GDD 5.3, [T]).</summary>
+    /// <summary>
+    /// Hệ số lực pad/orb so với vận tốc nhảy cube (đã gồm ×0.8 khi mini), cho cube. Form khác nhân thêm hệ số riêng
+    /// (xem <see cref="Orb"/>, <see cref="Pad"/>). Nguồn [V]: OpenGD PlayerObject::propellPlayer/ringJump
+    /// (pad = 16 unit/frame × lực; orb = yStart × hệ số), chia cho yStart 11.180032.
+    /// </summary>
     [Serializable]
     public sealed class PadOrbConfig
     {
-        public float pinkPad = 0.7f;
-        public float yellowPad = 1.4f;
-        public float redPad = 1.8f;
-        public float pinkOrb = 0.7f;
-        public float yellowOrb = 1.0f;
-        public float redOrb = 1.4f;
-        public float greenOrb = 1.0f;
-        public float blackOrb = -1.4f;
-        /// <summary>Vận tốc (về phía trọng lực mới) sau pad/orb xanh dương.</summary>
-        public float blueFlip = 0.4f;
+        public float pinkPad = 0.930141f;   // [V] 16 × 0.65
+        public float yellowPad = 1.431123f; // [V] 16 × 1
+        public float redPad = 1.788904f;    // [V] 16 × 1.25
+        /// <summary>Pad xanh: 16 × 0.8 rồi đảo trọng lực (giảm nửa), tính về phía trọng lực mới.</summary>
+        public float bluePad = 0.572449f;   // [V]
+        /// <summary>Ball và spider nhận lực pad × hệ số này.</summary>
+        public float padBallFactor = 0.6f;  // [V]
+        public float pinkOrb = 0.72f;       // [V]
+        public float yellowOrb = 1.0f;      // [V]
+        public float redOrb = 1.38f;        // [V]
+        public float greenOrb = 1.0f;       // [V]
+        /// <summary>Orb đen: vận tốc cố định (block/s) về phía trọng lực, không phụ thuộc mini.</summary>
+        public float blackOrbSpeed = 30f;   // [V] 15 unit/frame (UFO 11.2, ship/wave 14, spider 16.5)
+        /// <summary>Vận tốc (về phía trọng lực mới) sau orb xanh dương: 0.8 rồi giảm nửa khi đảo.</summary>
+        public float blueFlip = 0.4f;       // [V]
+        /// <summary>Ball và spider nhận lực orb × hệ số này.</summary>
+        public float orbBallFactor = 0.7f;  // [V]
         /// <summary>Tốc độ dash so với tốc độ ngang.</summary>
         public float dashSpeedFactor = 2f;
     }

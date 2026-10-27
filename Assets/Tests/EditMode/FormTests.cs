@@ -88,8 +88,22 @@ namespace DashClone.Tests
             TestUtil.Run(sim, TestUtil.Seconds(0.3f), TestUtil.HoldFromStart);
             float high = sim.Players[0].Y;
             Assert.That(high, Is.GreaterThan(1f));
-            TestUtil.Run(sim, TestUtil.Seconds(0.5f), TickInput.None);
+            // Ship game gốc còn trôi lên một đoạn sau khi thả (giảm tốc 0.48 g) rồi mới rơi.
+            TestUtil.Run(sim, TestUtil.Seconds(1.2f), TickInput.None);
             Assert.That(sim.Players[0].Y, Is.LessThan(high));
+        }
+
+        [Test]
+        public void Ship_Speed_Limits_Match_Decompile()
+        {
+            // Giữ lâu: lên tối đa 16 block/s (8 unit/frame); thả lâu: rơi tối đa 12.8 block/s (6.4 unit/frame).
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Ship));
+            TestUtil.Run(sim, TestUtil.Seconds(0.45f), TestUtil.HoldFromStart);
+            Assert.That(sim.Players[0].VelY, Is.EqualTo(16f).Within(1e-3f));
+            // Lên tới trần vùng chơi (10 block), rồi thả: 0.5 s đủ đạt tốc độ rơi tối đa trước khi chạm sàn.
+            TestUtil.Run(sim, TestUtil.Seconds(0.5f), TickInput.Hold);
+            TestUtil.Run(sim, TestUtil.Seconds(0.5f), TickInput.None);
+            Assert.That(sim.Players[0].VelY, Is.EqualTo(-12.8f).Within(1e-3f));
         }
 
         [Test]
