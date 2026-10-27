@@ -92,16 +92,11 @@ namespace DashClone.Tests
             var files = Directory.GetFiles(TestUtil.LevelsDir(), "*.json")
                 .Where(f => !f.EndsWith(".replay.json")).ToArray();
             Assert.That(files.Length, Is.GreaterThanOrEqualTo(4), "3 level mẫu MVP (GDD 8.3) và level thử nghiệm");
-            // Level làm tay: không lỗi, không cảnh báo. Level nhập từ Geometry Dash (level_NN_tên.json) có thể còn cảnh báo
-            // hợp lệ (bản sao khác group, khối có group nằm dưới sàn chờ Move) nhưng không được có lỗi.
             foreach (var f in files)
             {
                 var level = LevelSerializer.FromJson(File.ReadAllText(f));
-                var name = Path.GetFileNameWithoutExtension(f);
-                if (System.Text.RegularExpressions.Regex.IsMatch(name, @"^level_\d+$"))
-                    Assert.That(LevelValidator.Validate(level), Is.Empty, name);
-                else
-                    Assert.That(LevelValidator.Check(level).Where(i => i.Severity == IssueSeverity.Error).Select(i => i.Message), Is.Empty, name);
+                var issues = LevelValidator.Validate(level);
+                Assert.That(issues, Is.Empty, Path.GetFileName(f));
             }
         }
     }

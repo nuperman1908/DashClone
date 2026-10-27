@@ -20,7 +20,7 @@ namespace DashClone.EditorTools
         string _path = "";
         string _name = "";
         string _fileName = "";
-        Target _target = Target.GameLevels;
+        Target _target = Target.MyLevels;
         LevelData _level;
         GdImportReport _report;
         string _issues = "";

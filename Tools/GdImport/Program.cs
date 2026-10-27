@@ -17,7 +17,7 @@ namespace DashClone.Tools
         {
             if (args.Length < 2)
             {
-                Console.WriteLine("Cách dùng: GdImport <file.gmd> <output.json> [tên level] [--solve [--ticks N]] [--probe]");
+                Console.WriteLine("Cách dùng: GdImport <file.gmd> <output.json> [tên level] [--solve [--ticks N]] [--probe] [--user <thư mục UserLevels>]");
                 return 2;
             }
             var level = GdImporter.ImportGmd(File.ReadAllText(args[0]), out var report);
@@ -70,6 +70,19 @@ namespace DashClone.Tools
             }
 
             if (Array.IndexOf(args, "--probe") >= 0) Probe(baked, cfg);
+
+            int ui = Array.IndexOf(args, "--user");
+            if (ui >= 0 && ui + 1 < args.Length)
+            {
+                // Lưu vào kho My Levels (thư mục UserLevels trong persistentDataPath của game).
+                var store = new UserLevelStore(args[ui + 1]);
+                level.Id = "";
+                store.Save(level);
+                var limits = LevelValidator.Check(level, LevelLimits.User);
+                Console.WriteLine($"Đã lưu vào My Levels: {level.Name} (id {level.Id})");
+                foreach (var i in limits)
+                    if (i.Severity == IssueSeverity.Error) Console.WriteLine("  giới hạn level người chơi: " + i.Message);
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1])));
             File.WriteAllText(args[1], json);
