@@ -17,7 +17,10 @@ namespace DashClone.EditorTools
 
         enum Target { GameLevels, MyLevels }
 
+        const string LastDirPref = "DashClone.GdImport.LastDir";
+
         string _path = "";
+        string _typedPath = "";
         string _name = "";
         string _fileName = "";
         Target _target = Target.MyLevels;
@@ -39,13 +42,14 @@ namespace DashClone.EditorTools
                 MessageType.None);
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.TextField(_path);
-                if (GUILayout.Button("Chọn...", GUILayout.Width(70)))
-                {
-                    string p = EditorUtility.OpenFilePanel("Chọn level Geometry Dash", Path.GetDirectoryName(_path) ?? "", "gmd,txt");
-                    if (!string.IsNullOrEmpty(p)) Load(p);
-                }
+                _typedPath = EditorGUILayout.TextField("File", _typedPath);
+                if (GUILayout.Button("Mở", GUILayout.Width(40)) && _typedPath.Trim().Length > 0)
+                    Load(_typedPath.Trim().Trim('"'));
+                if (GUILayout.Button("Chọn file...", GUILayout.Width(90)))
+                    PickFile();
             }
+            EditorGUILayout.LabelField("Có thể kéo thả file .gmd vào cửa sổ này.", EditorStyles.miniLabel);
+            HandleDragAndDrop();
             if (_error.Length > 0) EditorGUILayout.HelpBox(_error, MessageType.Error);
             if (_level == null) return;
 
@@ -66,9 +70,66 @@ namespace DashClone.EditorTools
                 Save();
         }
 
+        void PickFile()
+        {
+            string p = EditorUtility.OpenFilePanelWithFilters("Chọn level Geometry Dash", StartFolder(),
+                new[] { "Level Geometry Dash", "gmd,txt", "Tất cả file", "*" });
+            if (!string.IsNullOrEmpty(p)) Load(p);
+            // Hộp thoại hệ thống chặn giữa OnGUI làm lệch layout; thoát frame GUI này cho sạch.
+            GUIUtility.ExitGUI();
+        }
+
+        /// <summary>Thư mục mở hộp thoại: thư mục file đang chọn, rồi thư mục lần trước, rồi Documents.</summary>
+        string StartFolder()
+        {
+            foreach (string candidate in new[] { _path, EditorPrefs.GetString(LastDirPref, "") })
+            {
+                if (string.IsNullOrWhiteSpace(candidate)) continue;
+                try
+                {
+                    string dir = Directory.Exists(candidate) ? candidate : Path.GetDirectoryName(candidate);
+                    if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) return dir;
+                }
+                catch (ArgumentException) { }
+            }
+            return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        }
+
+        void HandleDragAndDrop()
+        {
+            var e = Event.current;
+            if (e.type != EventType.DragUpdated && e.type != EventType.DragPerform) return;
+            var paths = DragAndDrop.paths;
+            if (paths == null || paths.Length == 0) return;
+            DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
+            if (e.type == EventType.DragPerform)
+            {
+                DragAndDrop.AcceptDrag();
+                // Kéo từ Project window cho đường dẫn tương đối "Assets/..."; Load đổi sang tuyệt đối.
+                Load(paths[0]);
+            }
+            e.Use();
+        }
+
         void Load(string path)
         {
+            GUI.FocusControl(null);
+            try { path = Path.GetFullPath(path); }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException)
+            {
+                _error = "Đường dẫn không hợp lệ: " + path;
+                _level = null;
+                return;
+            }
             _path = path;
+            _typedPath = path;
+            if (!File.Exists(path))
+            {
+                _error = "Không thấy file: " + path;
+                _level = null;
+                return;
+            }
+            EditorPrefs.SetString(LastDirPref, Path.GetDirectoryName(path));
             _error = "";
             _level = null;
             try
@@ -84,7 +145,7 @@ namespace DashClone.EditorTools
                     if (i.Severity == IssueSeverity.Error) sb.Append("  LỖI: ").AppendLine(i.Message);
                 _issues = sb.ToString();
             }
-            catch (Exception e) when (e is FormatException || e is IOException || e is InvalidDataException)
+            catch (Exception e) when (e is FormatException || e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
             {
                 _error = "Không đọc được file: " + e.Message;
             }
