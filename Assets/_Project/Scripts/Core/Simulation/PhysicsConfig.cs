@@ -97,7 +97,7 @@ namespace DashClone.Core
     {
         public float ceiling = 9f;          // [V]
         public float gravityFactor = 0.6f;  // [V] decompile: float_b 0.6
-        public float maxFallSpeed = 30f;    // [V] decompile: rơi tối đa 15 unit/frame
+        public float maxFallSpeed = 70f;    // [V] decompile: rơi tối đa 15 unit/frame
     }
 
     [Serializable]

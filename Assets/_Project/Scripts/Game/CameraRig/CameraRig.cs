@@ -36,6 +36,18 @@ namespace DashClone.Game
         public float HalfHeight => _cam.orthographicSize;
         public float LeftX => _cam.transform.position.x - HalfWidth;
         public float RightX => _cam.transform.position.x + HalfWidth;
+        /// <summary>Chiều cao vùng nhìn theo tỉ lệ màn hình hiện tại (orthographicSize chỉ cập nhật sau lần Apply đầu).</summary>
+        public float ViewHeight => ViewWidth / Mathf.Max(0.1f, _cam.aspect);
+
+        /// <summary>Hình chữ nhật thế giới camera đang nhìn (dùng cắt object ngoài màn hình).</summary>
+        public ViewRange Range
+        {
+            get
+            {
+                var p = _cam.transform.position;
+                return new ViewRange(p.x - HalfWidth, p.y - HalfHeight, p.x + HalfWidth, p.y + HalfHeight);
+            }
+        }
 
         /// <summary>Đặt lại ngay (bắt đầu lượt, hồi sinh) không làm mượt.</summary>
         public void Snap(in PlayerState p, bool mirrored)

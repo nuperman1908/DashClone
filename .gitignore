@@ -30,6 +30,8 @@ crashlytics-build.properties
 # Out-of-Unity test harness
 /Tools/CoreTests/bin/
 /Tools/CoreTests/obj/
+/Tools/CoreBench/bin/
+/Tools/CoreBench/obj/
 /Tools/LevelGen/bin/
 /Tools/LevelGen/obj/
 /Tools/GdImport/bin/

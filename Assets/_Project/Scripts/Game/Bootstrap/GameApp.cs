@@ -509,7 +509,7 @@ namespace DashClone.Game
             LastRunCompleted = false;
             _sessionHash = _playtest != null ? _playtest.LevelHash : (_userLevelId != null ? LevelHash.Compute(level) : null);
 
-            _levelView.Bind(baked, _cam.HalfWidth * 2f);
+            _levelView.Bind(baked, _cam.ViewWidth, _cam.ViewHeight);
             _hitboxes.Bind(_sim, _cam.Camera);
             var bg = Palette.Hex(level.BackgroundColor);
             _cam.Camera.backgroundColor = Color.Lerp(bg, Color.black, 0.1f);
@@ -1047,7 +1047,7 @@ namespace DashClone.Game
             using (MarkerLevel.Auto())
             {
                 _levelView.ShowEditorOnly = GameSettings.ShowHitboxes;
-                _levelView.UpdateWindow(_cam.LeftX, _cam.RightX, _sim, _visualTime);
+                _levelView.UpdateWindow(_cam.Range, _sim, _visualTime);
             }
             _hitboxes.Render();
         }

@@ -29,6 +29,9 @@ namespace DashClone.Core
         public float BottomY => CenterY - Height * 0.5f;
         public float TopY => CenterY + Height * 0.5f;
 
+        /// <summary>Vùng nhìn dưới dạng hình chữ nhật thế giới, dùng cắt object ngoài màn hình.</summary>
+        public ViewRange Range => new ViewRange(LeftX, BottomY, RightX, TopY);
+
         public EditorViewport() { FocusX(0f); }
 
         /// <summary>Điểm thế giới tại tọa độ chuẩn hóa (0..1, gốc dưới-trái) của màn hình.</summary>

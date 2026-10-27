@@ -141,7 +141,7 @@ namespace DashClone.Game
             }
             _levelView.ShowEditorOnly = true;
             var v = _camera.View;
-            _levelView.UpdateWindow(v.LeftX, v.RightX, null, time);
+            _levelView.UpdateWindow(v.Range, null, time);
             UpdateGrid(v);
             UpdateOverlay(v, _camera.Camera.pixelWidth);
             UpdateGhost();
@@ -168,7 +168,7 @@ namespace DashClone.Game
             try
             {
                 _baked = LevelBaker.Bake(level, _config);
-                _levelView.Bind(_baked, _camera.View.Width);
+                _levelView.Bind(_baked, _camera.View.Width, _camera.View.Height);
                 BakeCount++;
             }
             catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is FormatException || e is IndexOutOfRangeException)
