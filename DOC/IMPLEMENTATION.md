@@ -252,3 +252,11 @@ Khác FDD / còn giới hạn:
 - Hộp thoại xuất luôn kèm replay khi level đã xác minh (không có ô bỏ chọn).
 - Đã đo 20.000 object phần Core (`ScaleTests`, dotnet, 2026-10-22): bake 16–19 ms (rải đều / dồn vào 200 block), mô phỏng ≤ 0,1 ms mỗi frame 4 tick, 0 byte cấp phát trong 1.200 tick. `PairTeleports` từng là O(n²) (373 ms với 20.000 portal vào không có portal ra), nay duyệt ngược còn 8 ms.
 - Chưa đo: `LevelView`/`EditorCanvasView` ở 20.000 object trong Unity (số renderer, draw call, frame time), máy yếu với nhạc 6 phút, mp3 trên từng nền tảng, cảm ứng trên thiết bị thật.
+
+### 8.7 Object trang trí và nhập trang trí từ Geometry Dash
+
+- 10 loại trang trí `DecoSquare`…`DecoLine` (id 90–99, GDD 5.6): `ObjectCategory.None`, không vào lưới va chạm, không tính vào độ dài level, không bị cảnh báo trùng vị trí, không vẽ hitbox. Nhóm "Trang trí" trong palette; tham số `color`, `z`, `opacity`, `spin`, `hidden` (`ParamSchema`).
+- `LevelView` giữ màu, thứ tự vẽ (`ObjectVisuals.DecoOrder`: B4..B1 = 0..3, T1 = 12, T2 = 32, T3 = 34) và tốc độ quay riêng cho từng object, tính một lần lúc `Bind`.
+- `GdImporter` đổi trang trí GD qua `GdDecoTable` (737 ID, sinh từ tên texture trong OpenGD `object.json`: hình, lớp Z mặc định, kênh màu mặc định). Màu lấy từ kênh màu của header (kS38: RGB, độ mờ, màu người chơi, chép kênh), kênh 1005/1006 = màu player của game. Khối passable / gai no-touch thành khối/tam giác trang trí. Viền khối, phối cảnh, mây, cỏ, pixel art, lửa, hạt hiệu ứng vẫn bị bỏ (không đoán được hình).
+- Tùy chọn bỏ trang trí: ô "Nhập cả trang trí" trong cửa sổ Import GD, `--no-deco` ở `Tools/GdImport`.
+- Press Start (73.330 object GD): giữ 51.398 trang trí, tổng 62.596 object, JSON 7,5 MB; mô phỏng giống hệt khi bỏ trang trí. Chưa đo hiệu năng vẽ trong Unity với số object này.

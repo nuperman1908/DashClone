@@ -118,6 +118,38 @@ namespace DashClone.Game
             Zone(ObjectType.TriggerPulse, s, Palette.Yellow);
             Zone(ObjectType.TriggerSpawn, s, Palette.Green);
             Zone(ObjectType.TriggerCamera, s, Palette.Orange);
+
+            // Trang trí: sprite trắng, tô theo tham số "color"; thứ tự vẽ theo tham số "z" (DecoOrder).
+            int deco = DecoOrder(ObjectRegistry.DefaultDecoLayer);
+            Def(ObjectType.DecoSquare, s.White, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoBlock, s.Block, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoCircle, s.Circle, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoRing, s.Ring, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoTriangle, s.Spike, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoSlope, s.Slope, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoGlow, s.Glow, Color.white.WithAlpha(0.8f), new Vector2(1.5f, 1.5f), order: deco);
+            Def(ObjectType.DecoArrow, s.Arrow, Color.white, Vector2.one, order: deco);
+            Def(ObjectType.DecoGear, s.Saw, Color.white, Vector2.one, order: deco);
+            _defs[(int)ObjectType.DecoGear].SpinDegPerSec = -180f;
+            Def(ObjectType.DecoLine, s.White, Color.white, new Vector2(1f, 0.12f), order: deco);
+        }
+
+        /// <summary>
+        /// Thứ tự vẽ của lớp trang trí: B4..B1 sau mọi object (khối 9..11), T1 ngay trước khối/gai,
+        /// T2, T3 trước portal và orb nhưng vẫn sau mặt đất (35) và player (40+) để không che lối chơi.
+        /// </summary>
+        public static int DecoOrder(string layer)
+        {
+            switch (layer)
+            {
+                case "B4": return 0;
+                case "B3": return 1;
+                case "B2": return 2;
+                case "T1": return 12;
+                case "T2": return 32;
+                case "T3": return 34;
+                default: return 3; // B1
+            }
         }
 
         VisualDef Def(ObjectType t, Sprite sprite, Color c, Vector2 size, Vector2 offset = default, int order = 10)

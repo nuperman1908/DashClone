@@ -23,6 +23,10 @@ namespace DashClone.Game
         float[] _baseX = Array.Empty<float>();
         float[] _baseY = Array.Empty<float>();
         float[] _alpha = Array.Empty<float>();
+        // Màu, thứ tự vẽ, tốc độ quay của từng object: theo loại, trang trí lấy từ tham số color / z / spin.
+        Color[] _tint = Array.Empty<Color>();
+        int[] _order = Array.Empty<int>();
+        float[] _spin = Array.Empty<float>();
         SpriteRenderer[] _active = Array.Empty<SpriteRenderer>();
         int _lo, _hi; // [lo, hi) đang có renderer
         bool _showEditorOnly;
@@ -49,6 +53,26 @@ namespace DashClone.Game
             _baseY = new float[n];
             _alpha = new float[n];
             for (int i = 0; i < n; i++) _alpha[i] = 1f;
+            _tint = new Color[n];
+            _order = new int[n];
+            _spin = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                var type = level.Objects[i].Type;
+                if (!_visuals.Has(type)) continue;
+                ref readonly var def = ref _visuals.Get(type);
+                _tint[i] = def.Color;
+                _order[i] = def.Order;
+                _spin[i] = def.SpinDegPerSec;
+                if (!ObjectRegistry.IsDecoration(type)) continue;
+                var src = level.Source.Objects[level.Objects[i].SourceIndex];
+                if (src.Params == null) continue;
+                string hex = src.GetString("color", null);
+                if (hex != null && LevelSerializer.TryParseColor(hex, out float r, out float g, out float b))
+                    _tint[i] = new Color(r, g, b, def.Color.a);
+                _order[i] = ObjectVisuals.DecoOrder(src.GetString("z", ObjectRegistry.DefaultDecoLayer));
+                _spin[i] = src.GetFloat("spin", def.SpinDegPerSec);
+            }
             // Object sắp theo x tâm; cửa sổ dùng x tâm cộng lề đủ lớn cho object to (cưa, portal).
             for (int i = 0; i < n; i++)
                 _minX[i] = level.Objects[i].X;
@@ -168,8 +192,8 @@ namespace DashClone.Game
             var sr = _free.Count > 0 ? _free.Pop() : Create();
             sr.gameObject.SetActive(true);
             sr.sprite = def.Sprite;
-            sr.color = def.Color;
-            sr.sortingOrder = def.Order;
+            sr.color = _tint[i];
+            sr.sortingOrder = _order[i];
 
             Vector2 world = Pose(sr.transform, def, src);
             _baseX[i] = world.x;
@@ -217,9 +241,10 @@ namespace DashClone.Game
                 var type = _level.Objects[i].Type;
                 ref readonly var def = ref _visuals.Get(type);
                 float a = _alpha[i];
-                if (!def.Pulse) sr.color = a >= 1f ? def.Color : def.Color.WithAlpha(def.Color.a * a);
-                if (def.SpinDegPerSec != 0f)
-                    sr.transform.localRotation = Quaternion.Euler(0f, 0f, def.SpinDegPerSec * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
+                var tint = _tint[i];
+                if (!def.Pulse) sr.color = a >= 1f ? tint : tint.WithAlpha(tint.a * a);
+                if (_spin[i] != 0f)
+                    sr.transform.localRotation = Quaternion.Euler(0f, 0f, _spin[i] * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
                 if (def.Pulse)
                 {
                     bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;

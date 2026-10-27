@@ -9,7 +9,7 @@ namespace DashClone.Tools
     /// Nhập level Geometry Dash (.gmd) thành level JSON của game, in báo cáo những gì bị bỏ/làm gần đúng,
     /// kiểm tra hợp lệ và chạy thử mô phỏng. Trong Unity dùng menu DashClone/Import Geometry Dash Level.
     /// Chạy: dotnet run --project Tools/GdImport -- "level.gmd" Assets/_Project/Data/Levels/level_05.json
-    /// --solve chạy bộ giải; --probe in quỹ đạo xa nhất và object quanh chỗ chết (chẩn đoán chỗ kẹt).
+    /// --no-deco bỏ trang trí; --solve chạy bộ giải; --probe in quỹ đạo xa nhất và object quanh chỗ chết (chẩn đoán chỗ kẹt).
     /// </summary>
     static class Program
     {
@@ -17,10 +17,11 @@ namespace DashClone.Tools
         {
             if (args.Length < 2)
             {
-                Console.WriteLine("Cách dùng: GdImport <file.gmd> <output.json> [tên level] [--solve [--ticks N]] [--probe] [--user <thư mục UserLevels>]");
+                Console.WriteLine("Cách dùng: GdImport <file.gmd> <output.json> [tên level] [--no-deco] [--solve [--ticks N]] [--probe] [--user <thư mục UserLevels>]");
                 return 2;
             }
-            var level = GdImporter.ImportGmd(File.ReadAllText(args[0]), out var report);
+            bool deco = Array.IndexOf(args, "--no-deco") < 0;
+            var level = GdImporter.ImportGmd(File.ReadAllText(args[0]), out var report, deco);
             if (args.Length > 2 && !args[2].StartsWith("--", StringComparison.Ordinal)) level.Name = args[2];
             Console.WriteLine(report);
 
