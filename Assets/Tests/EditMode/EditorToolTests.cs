@@ -257,7 +257,7 @@ namespace DashClone.Tests
             Assert.AreEqual(EditorTool.Place, t.Tool);
             t.Key(EditorKey.PrevBrush);
             t.Key(EditorKey.PrevBrush);
-            Assert.AreEqual(EditorPalette.All[EditorPalette.All.Count - 1], t.Brush, "Vòng về cuối palette");
+            Assert.AreEqual(ObjectType.TriggerCamera, t.Brush, "Vòng về cuối palette");
             t.Key(EditorKey.CycleSnap);
             Assert.AreEqual(0.5f, t.Snap);
             t.Key(EditorKey.CycleSnap);

@@ -57,7 +57,7 @@ namespace DashClone.Core
                 case ObjectType.PortalTeleportOut: // chỉ là điểm đến của teleport
                     return ObjectCategory.None;
                 default:
-                    return IsDecoration(t) ? ObjectCategory.None : ObjectCategory.Trigger;
+                    return ObjectCategory.Trigger;
             }
         }
 
@@ -77,12 +77,6 @@ namespace DashClone.Core
         public static bool IsPortal(ObjectType t) => (int)t >= 10 && (int)t <= 35;
         public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 43;
         public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 57;
-        /// <summary>Object trang trí (90..99): chỉ vẽ, không va chạm.</summary>
-        public static bool IsDecoration(ObjectType t) => (int)t >= 90 && (int)t <= 99;
-
-        /// <summary>Lớp vẽ của trang trí (tham số "z"), cùng tên với lớp Z của Geometry Dash. B = sau khối, T = trước khối.</summary>
-        public static readonly string[] DecoLayers = { "B4", "B3", "B2", "B1", "T1", "T2", "T3" };
-        public const string DefaultDecoLayer = "B1";
 
         public static LocalHitbox HitboxOf(ObjectType t, HitboxConfig h)
         {

@@ -67,7 +67,7 @@ namespace DashClone.Game
             for (int i = 0; i < objs.Length; i++)
             {
                 ref readonly var o = ref objs[i];
-                if (o.Shape.Bounds.MaxX < minX || o.Shape.Bounds.MinX > maxX || ObjectRegistry.IsDecoration(o.Type))
+                if (o.Shape.Bounds.MaxX < minX || o.Shape.Bounds.MinX > maxX)
                     continue;
                 if (o.Category == ObjectCategory.Slope)
                 {

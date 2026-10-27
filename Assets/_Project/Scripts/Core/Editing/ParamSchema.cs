@@ -67,12 +67,6 @@ namespace DashClone.Core
             }
             if (ObjectRegistry.CategoryOf(t) == ObjectCategory.Finish || t == ObjectType.None) return None;
             var list = new List<ParamDef>(CommonVisual);
-            if (ObjectRegistry.IsDecoration(t))
-            {
-                list.Insert(0, C("color", "Màu", "#FFFFFF"));
-                list.Insert(1, Ch("z", "Lớp vẽ", ObjectRegistry.DefaultDecoLayer, ObjectRegistry.DecoLayers));
-                list.Add(new ParamDef { Key = "spin", Label = "Quay (độ/s)", Kind = ParamKind.Float, Default = 0d, Min = -3600, Max = 3600, Required = false });
-            }
             if (ObjectRegistry.IsOrb(t)) list.Add(B("multi", "Dùng lặp", false, false));
             if (ObjectRegistry.IsOrb(t) || ObjectRegistry.IsPad(t)) list.Add(B("reverse", "Đảo chiều", false, false));
             if (ObjectRegistry.IsPortal(t)) list.Add(new ParamDef { Key = "corridorBottom", Label = "Đáy hành lang", Kind = ParamKind.Float, Default = 0d, Required = false });
@@ -107,8 +101,6 @@ namespace DashClone.Core
 
         public static string Help(ObjectType t)
         {
-            if (ObjectRegistry.IsDecoration(t))
-                return "Trang trí, không va chạm. color=#RRGGBB, z=B4..B1 (sau khối) | T1..T3 (trước khối), opacity, spin (độ/s), hidden.";
             switch (t)
             {
                 case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut. Group bị Move trở thành object động.";

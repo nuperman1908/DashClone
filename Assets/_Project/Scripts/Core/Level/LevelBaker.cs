@@ -34,7 +34,7 @@ namespace DashClone.Core
                     hasFinish = true;
                     finishX = Math.Min(finishX, src.X);
                 }
-                else if (src.Type != ObjectType.None && !ObjectRegistry.IsDecoration(src.Type))
+                else if (src.Type != ObjectType.None)
                 {
                     lastX = Math.Max(lastX, baked[k].Shape.Bounds.MaxX);
                 }

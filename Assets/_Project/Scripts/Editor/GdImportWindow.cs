@@ -29,7 +29,6 @@ namespace DashClone.EditorTools
         string _issues = "";
         string _error = "";
         Vector2 _scroll;
-        bool _decoration = true;
 
         [MenuItem("DashClone/Import Geometry Dash Level...", priority = 23)]
         static void Open() => GetWindow<GdImportWindow>("Import GD Level").minSize = new Vector2(460, 420);
@@ -39,15 +38,8 @@ namespace DashClone.EditorTools
             EditorGUILayout.LabelField("Level Geometry Dash (.gmd)", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Xuất level từ GD bằng GDShare / mod Geode thành file .gmd. Khối, gai, cưa, dốc, portal, pad, orb và các trigger " +
-                "Move/Toggle/Spawn/Alpha/Color/Pulse/Zoom được đổi; trang trí đổi sang hình gần nhất (vuông, tròn, vòng, thanh, " +
-                "đốm sáng, bánh răng...) theo màu kênh của level; trigger chưa hỗ trợ bị bỏ (xem báo cáo).",
+                "Move/Toggle/Spawn/Alpha/Color/Pulse/Zoom được đổi; trang trí và trigger chưa hỗ trợ bị bỏ (xem báo cáo).",
                 MessageType.None);
-            bool deco = EditorGUILayout.Toggle("Nhập cả trang trí", _decoration);
-            if (deco != _decoration)
-            {
-                _decoration = deco;
-                if (_path.Length > 0 && File.Exists(_path)) Load(_path);
-            }
             using (new EditorGUILayout.HorizontalScope())
             {
                 _typedPath = EditorGUILayout.TextField("File", _typedPath);
@@ -142,7 +134,7 @@ namespace DashClone.EditorTools
             _level = null;
             try
             {
-                _level = GdImporter.ImportGmd(File.ReadAllText(path), out _report, _decoration);
+                _level = GdImporter.ImportGmd(File.ReadAllText(path), out _report);
                 _name = _level.Name;
                 _fileName = NextFileName(_level.Name);
                 var issues = LevelValidator.Check(_level);
