@@ -16,6 +16,13 @@ namespace DashClone.Core
         public float jumpVelocity = 22.360064f; // [V] decompile: m_yStart 11.180032 unit/frame → apex 2.128 ≈ 2.1333 (wiki)
         public float miniJumpFactor = 0.8f;     // [V] decompile: vehicleSize ≠ 1 → ×0.8 → apex 1.354 ≈ 1.3583 (wiki)
         public float maxFallSpeed = 30f;        // [V] decompile: rơi tối đa 15 unit/frame
+        /// <summary>
+        /// Game gốc đổi m_yStart và m_gravity theo portal tốc độ (PlayerObject::updateTimeMod), cho cube và robot
+        /// (orb cũng dựa trên m_yStart). Ball, spider và các form bay luôn dùng <see cref="gravity"/>.
+        /// Thứ tự 0.5x, 1x, 2x, 3x, 4x; đơn vị như trên (unit/frame × 2, unit/frame² × 120).
+        /// </summary>
+        public float[] jumpVelocityBySpeed = { 21.240064f, 22.360064f, 22.840064f, 22.460064f, 22.460064f }; // [V] yStart 10.620032 / 11.180032 / 11.420032 / 11.230032
+        public float[] gravityBySpeed = { 112.82388f, 114.98388f, 114.86388f, 115.34388f, 115.34388f };      // [V] 0.940199 / 0.958199 / 0.957199 / 0.961199
         /// <summary>Tốc độ xoay hình trên không (độ/giây), chỉ là hiệu ứng.</summary>
         public float airSpinDegPerSec = 420f;   // [T]
     }
@@ -104,19 +111,22 @@ namespace DashClone.Core
     }
 
     /// <summary>
-    /// Hệ số lực pad/orb so với vận tốc nhảy cube (đã gồm ×0.8 khi mini), cho cube. Form khác nhân thêm hệ số riêng
-    /// (xem <see cref="Orb"/>, <see cref="Pad"/>). Nguồn [V]: OpenGD PlayerObject::propellPlayer/ringJump
-    /// (pad = 16 unit/frame × lực; orb = yStart × hệ số), chia cho yStart 11.180032.
+    /// Pad: vận tốc = <see cref="padVelocity"/> × bumpMod × (mini 0.8), không phụ thuộc tốc độ (propellPlayer).
+    /// Orb: vận tốc = m_yStart theo tốc độ × hệ số × (mini 0.8) (ringJump). Hệ số theo form: xem <see cref="Orb"/>,
+    /// <see cref="Pad"/>. Nguồn [V]: StarryDawn72/open-source-gd-project (GD 2.2081, kiểm chứng trong game).
+    /// bumpMod theo form (ship/UFO/ball) suy từ bảng vận tốc pad đo được (GD-Remake gd/constants.py).
     /// </summary>
     [Serializable]
     public sealed class PadOrbConfig
     {
-        public float pinkPad = 0.930141f;   // [V] 16 × 0.65
-        public float yellowPad = 1.431123f; // [V] 16 × 1
-        public float redPad = 1.788904f;    // [V] 16 × 1.25
-        /// <summary>Pad xanh: 16 × 0.8 rồi đảo trọng lực (giảm nửa), tính về phía trọng lực mới.</summary>
-        public float bluePad = 0.572449f;   // [V]
-        /// <summary>Ball và spider nhận lực pad × hệ số này.</summary>
+        /// <summary>16 unit/frame.</summary>
+        public float padVelocity = 32f;     // [V]
+        public float pinkPad = 0.65f;       // [V] bumpMod
+        public float yellowPad = 1.0f;      // [V] bumpMod
+        public float redPad = 1.25f;        // [V] bumpMod
+        /// <summary>Pad xanh: bumpMod 0.8 rồi đảo trọng lực (giảm nửa), tính về phía trọng lực mới.</summary>
+        public float bluePad = 0.4f;        // [V]
+        /// <summary>Ball, spider và swing nhận lực pad × hệ số này.</summary>
         public float padBallFactor = 0.6f;  // [V]
         public float pinkOrb = 0.72f;       // [V]
         public float yellowOrb = 1.0f;      // [V]
@@ -128,6 +138,8 @@ namespace DashClone.Core
         public float blueFlip = 0.4f;       // [V]
         /// <summary>Ball và spider nhận lực orb × hệ số này.</summary>
         public float orbBallFactor = 0.7f;  // [V]
+        /// <summary>Swing nhận lực orb × hệ số này.</summary>
+        public float orbSwingFactor = 0.6f; // [V] ringJump GD 2.2081
         /// <summary>Tốc độ dash so với tốc độ ngang.</summary>
         public float dashSpeedFactor = 2f;
     }
@@ -157,6 +169,13 @@ namespace DashClone.Core
 
         /// <summary>Tốc độ ngang theo cấp 0.5x, 1x, 2x, 3x, 4x (block/s) [V].</summary>
         public float[] speeds = { 8.372f, 10.386f, 12.914f, 15.6f, 19.2f };
+        /// <summary>
+        /// Hệ số thời gian trục dọc: game gốc gọi updateJump(dt × 0.9) và cộng y = vận tốc × dt × 0.9
+        /// (PlayerObject::update, StarryDawn72/open-source-gd-project, GD 2.2081). Mọi vận tốc/gia tốc dọc trong config
+        /// tính theo "thời gian game gốc" (unit/frame × 2); tốc độ ngang là block/s thật. Độ cao nhảy không đổi,
+        /// thời gian bay dài thêm 1/0.9.
+        /// </summary>
+        public float verticalTimeScale = 0.9f; // [V]
         /// <summary>Khoảng y-snap: 24 GD unit = 0.8 block [V].</summary>
         public float ySnap = 0.8f;
         /// <summary>Cạnh hitbox chính (block) [V].</summary>
@@ -188,9 +207,19 @@ namespace DashClone.Core
             return speeds[index];
         }
 
-        /// <summary>Vận tốc nhảy cube (block/s), dùng làm gốc cho lực pad/orb (GDD 4.2).</summary>
+        /// <summary>Vận tốc nhảy cube ở tốc độ 1x (block/s theo thời gian game gốc).</summary>
         public float CubeJumpVelocity(bool mini)
             => cube.jumpVelocity * (mini ? cube.miniJumpFactor : 1f);
+
+        /// <summary>Vận tốc nhảy cube (m_yStart) theo cấp tốc độ; gốc cho nhảy cube, robot và lực orb.</summary>
+        public float CubeJumpVelocity(bool mini, int speedIndex)
+            => BySpeed(cube.jumpVelocityBySpeed, speedIndex, cube.jumpVelocity) * (mini ? cube.miniJumpFactor : 1f);
+
+        /// <summary>Trọng lực cube/robot (m_gravity) theo cấp tốc độ.</summary>
+        public float CubeGravity(int speedIndex) => BySpeed(cube.gravityBySpeed, speedIndex, cube.gravity);
+
+        static float BySpeed(float[] table, int i, float fallback)
+            => table != null && i >= 0 && i < table.Length ? table[i] : fallback;
 
         public static float VelocityForApex(float gravity, float apex)
             => (float)Math.Sqrt(2.0 * gravity * apex);
@@ -215,6 +244,8 @@ namespace DashClone.Core
             var c = (PhysicsConfig)MemberwiseClone();
             c.speeds = (float[])speeds.Clone();
             c.cube = (CubeConfig)Copy(cube);
+            c.cube.jumpVelocityBySpeed = (float[])cube.jumpVelocityBySpeed.Clone();
+            c.cube.gravityBySpeed = (float[])cube.gravityBySpeed.Clone();
             c.ship = (ShipConfig)Copy(ship);
             c.ball = (BallConfig)Copy(ball);
             c.ufo = (UfoConfig)Copy(ufo);

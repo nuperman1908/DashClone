@@ -52,7 +52,7 @@ namespace DashClone.Tests
         }
 
         [Test]
-        public void Cube_AirTime_About_039s()
+        public void Cube_AirTime_About_043s()
         {
             var sim = TestUtil.Sim(TestUtil.Flat());
             sim.Step(TickInput.Press);
@@ -62,7 +62,9 @@ namespace DashClone.Tests
                 sim.Step(TickInput.None);
                 ticks++;
             }
-            Assert.That(ticks * PhysicsConfig.TickDt, Is.EqualTo(0.39f).Within(0.02f));
+            // Trục dọc chạy ở 0.9 × thời gian (PlayerObject::update): 0.389 / 0.9 ≈ 0.432 s, khớp thời gian cube xoay
+            // nửa vòng trên không của game gốc (runNormalRotation 26/60 s).
+            Assert.That(ticks * PhysicsConfig.TickDt, Is.EqualTo(26f / 60f).Within(0.01f));
         }
 
         [Test]

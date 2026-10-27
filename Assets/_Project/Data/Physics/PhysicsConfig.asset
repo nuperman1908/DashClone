@@ -19,6 +19,7 @@ MonoBehaviour:
     - 12.914
     - 15.6
     - 19.2
+    verticalTimeScale: 0.9
     ySnap: 0.8
     playerSize: 1
     innerHitboxSize: 0.5
@@ -32,6 +33,18 @@ MonoBehaviour:
       jumpVelocity: 22.360064
       miniJumpFactor: 0.8
       maxFallSpeed: 30
+      jumpVelocityBySpeed:
+      - 21.240064
+      - 22.360064
+      - 22.840064
+      - 22.460064
+      - 22.460064
+      gravityBySpeed:
+      - 112.82388
+      - 114.98388
+      - 114.86388
+      - 115.34388
+      - 115.34388
       airSpinDegPerSec: 420
     ship:
       ceiling: 10
@@ -79,10 +92,11 @@ MonoBehaviour:
       flipVelocityFactor: 0.8
       maxVerticalSpeed: 16
     padOrb:
-      pinkPad: 0.930141
-      yellowPad: 1.431123
-      redPad: 1.788904
-      bluePad: 0.572449
+      padVelocity: 32
+      pinkPad: 0.65
+      yellowPad: 1
+      redPad: 1.25
+      bluePad: 0.4
       padBallFactor: 0.6
       pinkOrb: 0.72
       yellowOrb: 1
@@ -91,6 +105,7 @@ MonoBehaviour:
       blackOrbSpeed: 30
       blueFlip: 0.4
       orbBallFactor: 0.7
+      orbSwingFactor: 0.6
       dashSpeedFactor: 2
     hitboxes:
       spikeWidth: 0.2

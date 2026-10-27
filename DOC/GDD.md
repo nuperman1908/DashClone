@@ -97,7 +97,7 @@ Tốc độ ngang không đổi trong cả level, chỉ speed portal mới đổ
 | Apex mini | 1.3583 | [V] |
 | Gravity | 114.98388 block/s² (0.958199 unit/frame²) | [V] |
 | Vận tốc nhảy ban đầu | 22.360064 block/s (11.180032 unit/frame); mini × 0.8 | [V] |
-| Thời gian trên không | ≈0.39 s, tức khoảng 4 block quãng đường ở 1x | [D] |
+| Thời gian trên không | ≈0.43 s (26/60 s, khớp thời gian cube xoay nửa vòng), tức khoảng 4.5 block quãng đường ở 1x. Trục dọc của game gốc chạy ở 0.9 × thời gian (PlayerObject::update) | [V] |
 | Vận tốc rơi tối đa | 30 block/s (15 unit/frame) | [V] |
 
 Nguồn: hàm `PlayerObject::updateJump` của game gốc (bản decompile, mục 14). Khi nhảy, game chỉ gán vận tốc `m_yStart = 11.180032` unit/frame một lần (mini × 0.8); trọng lực `0.958199` unit/frame² không đổi dù giữ nút hay không (chỉ robot được bù trọng lực khi giữ). Quy đổi: unit/frame × 60 / 30 = block/s, unit/frame² × 3600 / 30 = block/s².
@@ -177,18 +177,22 @@ Khi Dual bật, lưới khóa ở 9 block (10 nếu có ship, UFO, swing hoặc 
 
 ### 5.3 Pad và orb
 
-| Loại | Pad (chạm là kích hoạt) | Orb (bấm khi đang chạm) | Lực cho cube (tỷ lệ so với nhảy cube thường) [V] |
+| Loại | Pad (chạm là kích hoạt) | Orb (bấm khi đang chạm) | Lực cho cube [V] |
 |---|---|---|---|
-| Hồng | Lực yếu nhất, thấp hơn nhảy thường một chút | Lực yếu nhất | Orb 0.72, pad 0.930 (20.8 block/s) |
-| Vàng | Mạnh hơn nhảy thường | Bằng nhảy thường | Orb 1.0, pad 1.431 (32 block/s) |
-| Đỏ | Mạnh nhất | Bằng pad vàng | Orb 1.38, pad 1.789 (40 block/s) |
-| Xanh dương | Đảo trọng lực | Đảo trọng lực | Pad 0.572, orb 0.4 (về phía trọng lực mới) |
-| Xanh lá | Không có | Boost như vàng và đảo trọng lực | 1.0 và đảo (ship 0.7) |
-| Đen | Không có | Đẩy mạnh xuống | 30 block/s cố định (UFO 22.4, ship/wave 28, spider 33) |
+| Hồng | Lực yếu nhất, thấp hơn nhảy thường một chút | Lực yếu nhất | Pad 16 × 0.65 unit/frame (20.8 block/s); orb m_yStart × 0.72 |
+| Vàng | Mạnh hơn nhảy thường | Bằng nhảy thường | Pad 16 × 1 (32 block/s); orb m_yStart × 1 |
+| Đỏ | Mạnh nhất | Bằng pad vàng | Pad 16 × 1.25 (40 block/s); orb m_yStart × 1.38 |
+| Xanh dương | Đảo trọng lực | Đảo trọng lực | Pad 16 × 0.8, orb m_yStart × 0.8, rồi đảo trọng lực giảm nửa |
+| Xanh lá | Không có | Boost như vàng và đảo trọng lực | m_yStart × 1 sau khi đảo (ship 0.7) |
+| Đen | Không có | Đẩy mạnh xuống | 15 unit/frame (30 block/s) cố định; ship/wave/swing 14, UFO 14 × 0.8, spider 15 × 1.1 |
 | Dash (xanh lá, hồng) | Không có | Bay thẳng theo mũi tên khi giữ nút. Hồng đảo trọng lực | Tốc độ dash ≈ 2× tốc độ ngang [T] |
 
-Lực theo form [V]: pad với ball/spider × 0.6; orb với ball/spider × 0.7; orb hồng: ship 0.37, UFO 0.42, ball 0.77; orb đỏ: ship 1.0 (mini 1.4), UFO 1.02 (mini 1.36), ball/spider 1.34, robot 1.28; orb vàng với robot 0.9. Mini nhân 0.8 (trừ orb đen).
-Nguồn: OpenGD `PlayerObject::propellPlayer` (pad = 16 unit/frame × lực) và `PlayerObject::ringJump`, chia cho vận tốc nhảy 11.180032 unit/frame. Ship/UFO theo `PlayerObject::updateJump` (github.com/camila314/gdp).
+- **Pad** không phụ thuộc tốc độ. **Orb** dựa trên m_yStart, đổi theo portal tốc độ (0.5x 10.62, 1x 11.18, 2x 11.42, 3x/4x 11.23 unit/frame).
+- Hệ số theo form [V]: pad với ball/spider/swing × 0.6; orb với ball/spider × 0.7, swing × 0.6; orb hồng: ship 0.37, UFO 0.42, ball 0.77; orb đỏ: ship 1.0 (mini 1.4), UFO 1.02 (mini 1.36), ball/spider 1.34, robot 1.28; orb vàng với robot 0.9. Mini nhân 0.8 (trừ orb đen).
+- bumpMod của pad theo form (suy từ vận tốc pad đo được, chưa có mã gốc): pad hồng ship 0.35, UFO 0.4, ball 0.7; pad đỏ ship 0.63 (mini 0.95), UFO 0.6 (mini 0.98).
+- Chỉ pad đỏ, orb đỏ và orb đen bỏ giới hạn vận tốc của ship/UFO (m_isVelocityUncapped); pad/orb khác bị kẹp ngay.
+- Khi đang chạm orb, lần bấm dành cho orb: form (UFO, ball, swing...) không tự nhảy/đảo trong tick đó.
+- Nguồn: StarryDawn72/open-source-gd-project (`propellPlayer`, `ringJump`, `bumpPlayer`, `flipGravity`, `update`; GD 2.2081, kiểm chứng trong game), camila314/gdp (`updateJump`, `updateTimeMod`), GD-Remake `gd/constants.py`.
 
 Quy tắc chung **[V]**:
 - Giữ nút sau khi kích hoạt thì tiếp tục nhảy được.

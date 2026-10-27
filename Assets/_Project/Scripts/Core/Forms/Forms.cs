@@ -21,15 +21,13 @@ namespace DashClone.Core
 
             if (p.OnGround && input.Held && (p.PressBuffered || !p.OnJZone))
             {
-                // Trừ trọng lực ngay tick nhảy: apex đo được 2.128 khớp số đo trong game (2.1333). Bỏ bước này
-                // (như đọc thẳng updateJump) cho 2.221, lệch hẳn.
-                lv = sim.Config.CubeJumpVelocity(p.Mini);
+                lv = sim.Config.CubeJumpVelocity(p.Mini, sim.SpeedIndex);
                 p.PressBuffered = false;
                 p.OnGround = false;
                 sim.Emit(SimEventType.Jump, ref p);
             }
 
-            lv -= c.gravity * PhysicsConfig.TickDt;
+            lv -= sim.Config.CubeGravity(sim.SpeedIndex) * sim.DtY;
             if (lv < -c.maxFallSpeed) lv = -c.maxFallSpeed;
             p.VelY = lv * p.Gravity;
         }
@@ -58,7 +56,7 @@ namespace DashClone.Core
                 a = p.Boosted && lv >= 0f ? -s.boostedHoldDecel : lv < 0f ? s.holdAccelFalling : s.holdAccelRising;
             else
                 a = lv < 0f ? -s.releaseAccelFalling : -s.releaseAccelRising;
-            lv += a * g / d * PhysicsConfig.TickDt;
+            lv += a * g / d * sim.DtY;
             if (!p.Boosted) lv = FormMath.Clamp(lv, -maxFall, maxRise);
             p.VelY = lv * p.Gravity;
         }
@@ -82,7 +80,7 @@ namespace DashClone.Core
                 p.OnCeiling = false;
             }
             float lv = p.LocalVelY;
-            lv -= sim.Config.cube.gravity * b.gravityFactor * PhysicsConfig.TickDt;
+            lv -= sim.Config.cube.gravity * b.gravityFactor * sim.DtY;
             // Game gốc chỉ giới hạn tốc độ rơi, không giới hạn chiều đi lên (pad, orb).
             if (lv < -b.maxFallSpeed) lv = -b.maxFallSpeed;
             p.VelY = lv * p.Gravity;
@@ -115,7 +113,7 @@ namespace DashClone.Core
                 sim.Emit(SimEventType.Jump, ref p);
             }
             float k = lv < 0f ? u.fallGravityFactor : u.riseGravityFactor;
-            lv -= sim.Config.cube.gravity * k / d * PhysicsConfig.TickDt;
+            lv -= sim.Config.cube.gravity * k / d * sim.DtY;
             if (!p.Boosted) lv = FormMath.Clamp(lv, -maxFall, maxRise);
             p.VelY = lv * p.Gravity;
         }
@@ -131,7 +129,8 @@ namespace DashClone.Core
         {
             var w = sim.Config.wave;
             float slope = p.Mini ? w.miniSlope : w.slope;
-            float lv = (input.Held ? 1f : -1f) * sim.HorizontalSpeed * slope;
+            // Chia hệ số thời gian dọc để góc nhìn thấy vẫn đúng 45° (mini ≈63.4°).
+            float lv = (input.Held ? 1f : -1f) * sim.HorizontalSpeed * slope / sim.Config.verticalTimeScale;
             p.VelY = lv * p.Gravity;
         }
     }
@@ -152,13 +151,13 @@ namespace DashClone.Core
         public void UpdateVelocity(GameSimulation sim, ref PlayerState p, in TickInput input)
         {
             var r = sim.Config.robot;
-            float g = sim.Config.cube.gravity * r.gravityFactor;
-            int maxTicks = (int)Math.Round(r.maxHoldTime * PhysicsConfig.TickRate);
+            float g = sim.Config.CubeGravity(sim.SpeedIndex) * r.gravityFactor;
+            int maxTicks = (int)Math.Round(r.maxHoldTime * PhysicsConfig.TickRate / sim.Config.verticalTimeScale);
             float lv = p.LocalVelY;
 
             if (p.OnGround && input.Held && (p.PressBuffered || !p.OnJZone))
             {
-                float ticksTime = maxTicks * PhysicsConfig.TickDt;
+                float ticksTime = maxTicks * sim.DtY;
                 lv = LaunchVelocity(g, p.Mini ? r.miniMaxApex : r.maxApex, ticksTime);
                 p.PressBuffered = false;
                 p.RobotBoosting = true;
@@ -175,7 +174,7 @@ namespace DashClone.Core
             else
             {
                 p.RobotBoosting = false;
-                lv -= g * PhysicsConfig.TickDt;
+                lv -= g * sim.DtY;
                 if (lv < -r.maxFallSpeed) lv = -r.maxFallSpeed;
             }
             p.VelY = lv * p.Gravity;
@@ -199,7 +198,7 @@ namespace DashClone.Core
                 return;
             }
             float lv = p.LocalVelY;
-            lv -= sim.Config.cube.gravity * sp.gravityFactor * PhysicsConfig.TickDt;
+            lv -= sim.Config.cube.gravity * sp.gravityFactor * sim.DtY;
             if (lv < -sp.maxFallSpeed) lv = -sp.maxFallSpeed;
             p.VelY = lv * p.Gravity;
         }
@@ -225,7 +224,7 @@ namespace DashClone.Core
             }
             float lv = p.LocalVelY;
             float g = sim.Config.cube.gravity * (p.Mini ? s.miniGravityFactor : s.gravityFactor);
-            lv = FormMath.Clamp(lv - g * PhysicsConfig.TickDt, -s.maxVerticalSpeed, s.maxVerticalSpeed);
+            lv = FormMath.Clamp(lv - g * sim.DtY, -s.maxVerticalSpeed, s.maxVerticalSpeed);
             p.VelY = lv * p.Gravity;
         }
     }
