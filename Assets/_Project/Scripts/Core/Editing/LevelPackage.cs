@@ -60,11 +60,11 @@ namespace DashClone.Core
     public static class LevelPackage
     {
         public const int PackageVersion = 1;
-        public const int MaxZipBytes = 25 * 1024 * 1024;
+        public const int MaxZipBytes = 64 * 1024 * 1024;
         public const int MaxEntries = 8;
-        public const int MaxJsonBytes = 5 * 1024 * 1024;
+        public const int MaxJsonBytes = UserLevelStore.MaxFileBytes;
         public const int MaxMusicBytes = AudioSniffer.MaxMusicBytes;
-        public const int MaxTotalBytes = 30 * 1024 * 1024;
+        public const int MaxTotalBytes = 96 * 1024 * 1024;
 
         public const string ManifestEntry = "manifest.json";
         public const string LevelEntry = "level.json";

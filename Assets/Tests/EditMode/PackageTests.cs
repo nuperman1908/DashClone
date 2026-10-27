@@ -179,9 +179,9 @@ namespace DashClone.Tests
         [Test]
         public void Rejects_Zip_Bomb_By_Counting_Real_Bytes()
         {
-            // 6 MB số 0 nén còn vài KB: header ghi nhỏ, nội dung thật vượt trần JSON 5 MB.
+            // Số 0 nén còn rất nhỏ: header ghi nhỏ, nội dung thật vượt trần JSON.
             var ok = Entries(Valid());
-            var bomb = Zip(ok[0], ("level.json", new byte[6 * 1024 * 1024]));
+            var bomb = Zip(ok[0], ("level.json", new byte[LevelPackage.MaxJsonBytes + 1024 * 1024]));
             Assert.Less(bomb.Length, 100_000);
             Assert.That(Reject(bomb), Does.Contain("giới hạn kích thước"));
         }

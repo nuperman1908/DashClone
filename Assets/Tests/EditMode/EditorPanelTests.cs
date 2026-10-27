@@ -468,7 +468,8 @@ namespace DashClone.Tests
             l.Objects[0].X = 6000f;
             for (int i = 0; i < 12; i++) l.Objects.Add(new LevelObject(ObjectType.TriggerPulse, i, 0f));
             Assert.That(LevelValidator.Check(l).Where(i => i.Severity == IssueSeverity.Error), Is.Empty, "không có giới hạn người dùng thì 6000 vẫn hợp lệ");
-            var limits = new LevelLimits { MaxObjects = 10, MaxTriggers = 5 };
+            Assert.That(LevelValidator.Check(l, LevelLimits.User).Where(i => i.Severity == IssueSeverity.Error), Is.Empty, "giới hạn mặc định không chặn số trigger, độ dài 6000 vẫn được");
+            var limits = new LevelLimits { MaxObjects = 10, MaxTriggers = 5, MaxLength = 5000f };
             var issues = LevelValidator.Check(l, limits);
             Assert.That(issues.Any(i => i.Message.Contains("tối đa 10")), Is.True);
             Assert.That(issues.Any(i => i.Message.Contains("12 trigger")), Is.True);

@@ -55,7 +55,7 @@ namespace DashClone.EditorTools
             if (_target == Target.GameLevels)
                 _fileName = EditorGUILayout.TextField("File trong Data/Levels", _fileName);
             else
-                EditorGUILayout.HelpBox("Kho My Levels giới hạn 500 trigger và 20000 object; vượt thì editor trong game báo lỗi nhưng vẫn mở được.",
+                EditorGUILayout.HelpBox($"Kho My Levels không giới hạn số object hay trigger; level dài tối đa {LevelData.MaxLength} block, file tối đa {UserLevelStore.MaxFileBytes / (1024 * 1024)} MB.",
                     MessageType.Info);
 
             _scroll = EditorGUILayout.BeginScrollView(_scroll);

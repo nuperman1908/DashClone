@@ -22,12 +22,12 @@ namespace DashClone.Core
         public override string ToString() => Message;
     }
 
-    /// <summary>Giới hạn cho level người dùng (FDD 8). Mọi số là giá trị khởi điểm [T].</summary>
+    /// <summary>Giới hạn cho level người dùng (FDD 8). Mặc định không giới hạn số object / trigger; độ dài bằng trần engine.</summary>
     public sealed class LevelLimits
     {
-        public float MaxLength = 5000f;
-        public int MaxObjects = 20000;
-        public int MaxTriggers = 500;
+        public float MaxLength = LevelData.MaxLength;
+        public int MaxObjects = int.MaxValue;
+        public int MaxTriggers = int.MaxValue;
         public int MaxNameLength = UserLevelStore.MaxNameLength;
 
         public static readonly LevelLimits User = new LevelLimits();

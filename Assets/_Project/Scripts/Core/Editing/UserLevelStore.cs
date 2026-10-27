@@ -36,7 +36,7 @@ namespace DashClone.Core
     /// </summary>
     public sealed class UserLevelStore
     {
-        public const int MaxFileBytes = 5 * 1024 * 1024;
+        public const int MaxFileBytes = 32 * 1024 * 1024;
         public const int MaxNameLength = 40;
         public static readonly string[] MusicExtensions = { "ogg", "mp3", "wav" };
 
@@ -149,7 +149,7 @@ namespace DashClone.Core
         static string ReadText(string path)
         {
             if (new FileInfo(path).Length > MaxFileBytes)
-                throw new InvalidDataException("File level quá lớn (tối đa 5 MB)");
+                throw new InvalidDataException($"File level quá lớn (tối đa {MaxFileBytes / (1024 * 1024)} MB)");
             return File.ReadAllText(path, Encoding.UTF8);
         }
 

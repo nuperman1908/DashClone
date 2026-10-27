@@ -27,7 +27,7 @@ namespace DashClone.Core
     public sealed class EditorToolController
     {
         /// <summary>Chiều dài tối đa của level người dùng (FDD 8, [T]).</summary>
-        public const float MaxUserLength = 5000f;
+        public const float MaxUserLength = LevelData.MaxLength;
         /// <summary>Khung chọn nhỏ hơn mức này (block) coi như một cú bấm.</summary>
         public const float ClickSlop = 0.1f;
 
