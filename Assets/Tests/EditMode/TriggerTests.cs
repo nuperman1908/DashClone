@@ -163,6 +163,43 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Hundreds_Of_Concurrent_Moves_And_Spawns_All_Run()
+        {
+            // Trước đây hàng đợi cố định 64: Move/Spawn thứ 65 trở đi bị bỏ im lặng.
+            const int n = 200;
+            var level = TestUtil.Flat();
+            for (int i = 0; i < n; i++)
+            {
+                level.Objects.Add(Obj(ObjectType.Block, 40.5f + i, 8.5f, new[] { 100 + i }));
+                level.Objects.Add(Obj(ObjectType.TriggerMove, 2f, 0f, null, P(("target", 100 + i), ("dy", 1), ("duration", 1.0))));
+                // Spawn cùng chờ 0.5 s rồi gọi Move nhắm group 1000 + i.
+                level.Objects.Add(Obj(ObjectType.Block, 40.5f + i, 12.5f, new[] { 1000 + i }));
+                level.Objects.Add(Obj(ObjectType.TriggerSpawn, 2f, 0f, null, P(("target", 5000 + i), ("delay", 0.5))));
+                level.Objects.Add(Obj(ObjectType.TriggerMove, 5000f, 0f, new[] { 5000 + i },
+                    P(("target", 1000 + i), ("dy", 2), ("duration", 0.2), ("spawnOnly", true))));
+            }
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.4f), TickInput.None);
+            var snap = sim.Capture(); // giữa chừng: 200 Move đang chạy, 200 Spawn đang chờ
+            TestUtil.Run(sim, TestUtil.Seconds(1.6f), TickInput.None);
+
+            void Check()
+            {
+                for (int k = 0; k < sim.Level.Count; k++)
+                {
+                    var src = sim.Level.Source.Objects[sim.Level.Objects[k].SourceIndex];
+                    if (src.Type != ObjectType.Block) continue;
+                    float want = src.GroupIds[0] >= 1000 ? 2f : 1f;
+                    Assert.That(sim.OffsetY(k), Is.EqualTo(want).Within(1e-4f), $"group {src.GroupIds[0]}");
+                }
+            }
+            Check();
+            sim.Restore(snap);
+            TestUtil.Run(sim, TestUtil.Seconds(1.6f), TickInput.None);
+            Check();
+        }
+
+        [Test]
         public void ResetAt_Skips_Triggers_Before_Start()
         {
             var level = TestUtil.Flat();

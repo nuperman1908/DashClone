@@ -1,3 +1,4 @@
+using System;
 using DashClone.Core;
 using UnityEngine;
 
@@ -37,7 +38,8 @@ namespace DashClone.Game
             }
         }
 
-        const int MaxAlphaTweens = 32;
+        /// <summary>Sức chứa ban đầu, không phải giới hạn: đầy thì nới gấp đôi.</summary>
+        const int InitialAlphaTweens = 32;
 
         struct AlphaTween
         {
@@ -54,7 +56,7 @@ namespace DashClone.Game
         Color _baseBg, _baseGround;
         ColorTween _bg, _ground;
         PulseState _pulseBg, _pulseGround;
-        readonly AlphaTween[] _alphas = new AlphaTween[MaxAlphaTweens];
+        AlphaTween[] _alphas = new AlphaTween[InitialAlphaTweens];
         int _alphaCount;
         float _zoomFrom = 1f, _zoomTo = 1f, _zoomTime, _zoomDuration;
         float _offFrom, _offTo;
@@ -144,12 +146,13 @@ namespace DashClone.Game
                     float to = Mathf.Clamp01(src.GetFloat("opacity", 1f));
                     var members = _level.GroupMembers(o.TargetGroup);
                     float from = members.Length > 0 ? _levelView.GetAlpha(members[0]) : 1f;
-                    if (duration <= 0f || _alphaCount >= MaxAlphaTweens)
+                    if (duration <= 0f)
                     {
                         foreach (int m in members) _levelView.SetAlpha(m, to);
                     }
                     else
                     {
+                        if (_alphaCount == _alphas.Length) Array.Resize(ref _alphas, _alphas.Length * 2);
                         _alphas[_alphaCount++] = new AlphaTween { Group = o.TargetGroup, From = from, To = to, Duration = duration };
                     }
                     break;

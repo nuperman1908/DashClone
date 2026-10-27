@@ -39,13 +39,17 @@ namespace DashClone.Core
         int _currentPlayer;
 
         // ---- Trạng thái trigger (GDD 5.5) ----
-        public const int MaxTasks = 64;
+        /// <summary>
+        /// Sức chứa ban đầu của hàng đợi Move/Spawn. Không phải giới hạn: đầy thì nới gấp đôi
+        /// (chỉ cấp phát lúc đó, chơi bình thường vẫn không cấp phát).
+        /// </summary>
+        public const int InitialTaskCapacity = 64;
         readonly float[] _offX;
         readonly float[] _offY;
         readonly bool[] _hidden;
-        readonly MoveTask[] _moves = new MoveTask[MaxTasks];
+        MoveTask[] _moves = new MoveTask[InitialTaskCapacity];
         int _moveCount;
-        readonly SpawnTask[] _spawns = new SpawnTask[MaxTasks];
+        SpawnTask[] _spawns = new SpawnTask[InitialTaskCapacity];
         int _spawnCount;
         int _nextXTrigger;
 
@@ -255,8 +259,8 @@ namespace DashClone.Core
             switch (o.Type)
             {
                 case ObjectType.TriggerMove:
-                    if (_moveCount < MaxTasks)
-                        _moves[_moveCount++] = new MoveTask
+                    if (_moveCount == _moves.Length) Array.Resize(ref _moves, _moves.Length * 2);
+                    _moves[_moveCount++] = new MoveTask
                         {
                             Group = o.TargetGroup,
                             StartTick = Tick,
@@ -271,8 +275,8 @@ namespace DashClone.Core
                         _hidden[m] = !o.On;
                     break;
                 case ObjectType.TriggerSpawn:
-                    if (_spawnCount < MaxTasks)
-                        _spawns[_spawnCount++] = new SpawnTask
+                    if (_spawnCount == _spawns.Length) Array.Resize(ref _spawns, _spawns.Length * 2);
+                    _spawns[_spawnCount++] = new SpawnTask
                         {
                             Group = o.TargetGroup,
                             FireTick = Tick + (int)Math.Round(o.Delay * PhysicsConfig.TickRate),
@@ -875,6 +879,8 @@ namespace DashClone.Core
             Array.Copy(_offX, snap.OffX, _offX.Length);
             Array.Copy(_offY, snap.OffY, _offY.Length);
             Array.Copy(_hidden, snap.Hidden, _hidden.Length);
+            if (snap.Moves.Length < _moveCount) snap.Moves = new MoveTask[_moves.Length];
+            if (snap.Spawns.Length < _spawnCount) snap.Spawns = new SpawnTask[_spawns.Length];
             Array.Copy(_moves, snap.Moves, _moveCount);
             Array.Copy(_spawns, snap.Spawns, _spawnCount);
             snap.MoveCount = _moveCount;
@@ -908,6 +914,8 @@ namespace DashClone.Core
             Array.Copy(snap.OffX, _offX, _offX.Length);
             Array.Copy(snap.OffY, _offY, _offY.Length);
             Array.Copy(snap.Hidden, _hidden, _hidden.Length);
+            if (_moves.Length < snap.MoveCount) _moves = new MoveTask[snap.Moves.Length];
+            if (_spawns.Length < snap.SpawnCount) _spawns = new SpawnTask[snap.Spawns.Length];
             Array.Copy(snap.Moves, _moves, snap.MoveCount);
             Array.Copy(snap.Spawns, _spawns, snap.SpawnCount);
             _moveCount = snap.MoveCount;
@@ -937,8 +945,8 @@ namespace DashClone.Core
         internal float[] OffX = Array.Empty<float>();
         internal float[] OffY = Array.Empty<float>();
         internal bool[] Hidden = Array.Empty<bool>();
-        internal readonly MoveTask[] Moves = new MoveTask[GameSimulation.MaxTasks];
-        internal readonly SpawnTask[] Spawns = new SpawnTask[GameSimulation.MaxTasks];
+        internal MoveTask[] Moves = new MoveTask[GameSimulation.InitialTaskCapacity];
+        internal SpawnTask[] Spawns = new SpawnTask[GameSimulation.InitialTaskCapacity];
         internal int MoveCount;
         internal int SpawnCount;
         internal int NextXTrigger;
