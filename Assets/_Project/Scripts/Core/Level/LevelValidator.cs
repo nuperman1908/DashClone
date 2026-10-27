@@ -98,8 +98,8 @@ namespace DashClone.Core
                             break;
                         }
                 // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa. Trigger thì được chồng
-                // (mỗi cái mang tham số riêng, ví dụ đổi màu nền và màu sàn cùng lúc).
-                if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script) continue;
+                // (mỗi cái mang tham số riêng, ví dụ đổi màu nền và màu sàn cùng lúc). Trang trí chồng nhiều lớp là bình thường.
+                if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script || ObjectRegistry.IsDecoration(o.Type)) continue;
                 var key = (o.Type, (int)Math.Round(o.X * 100), (int)Math.Round(o.Y * 100), (int)Math.Round(o.Rot));
                 if (!seen.Add(key))
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trùng vị trí ({o.X}, {o.Y}) với object khác", i);

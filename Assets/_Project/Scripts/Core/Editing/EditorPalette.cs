@@ -28,6 +28,8 @@ namespace DashClone.Core
             new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF } },
             new Group { Name = "Trigger (ẩn khi chơi)", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
                 ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera } },
+            new Group { Name = "Trang trí", Types = new[] { ObjectType.DecoSquare, ObjectType.DecoBlock, ObjectType.DecoCircle, ObjectType.DecoRing,
+                ObjectType.DecoTriangle, ObjectType.DecoSlope, ObjectType.DecoGlow, ObjectType.DecoArrow, ObjectType.DecoGear, ObjectType.DecoLine } },
         };
 
         static ObjectType[] _all;
@@ -105,6 +107,16 @@ namespace DashClone.Core
                 case ObjectType.TriggerAlpha: return "Trigger Alpha";
                 case ObjectType.TriggerPulse: return "Trigger Pulse";
                 case ObjectType.TriggerCamera: return "Trigger Camera";
+                case ObjectType.DecoSquare: return "Ô vuông màu";
+                case ObjectType.DecoBlock: return "Khối trang trí";
+                case ObjectType.DecoCircle: return "Hình tròn";
+                case ObjectType.DecoRing: return "Vòng tròn";
+                case ObjectType.DecoTriangle: return "Tam giác";
+                case ObjectType.DecoSlope: return "Dốc trang trí";
+                case ObjectType.DecoGlow: return "Đốm sáng";
+                case ObjectType.DecoArrow: return "Mũi tên";
+                case ObjectType.DecoGear: return "Bánh răng";
+                case ObjectType.DecoLine: return "Thanh mảnh";
                 default: return t.ToString();
             }
         }

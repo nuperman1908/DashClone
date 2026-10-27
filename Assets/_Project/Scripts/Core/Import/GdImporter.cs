@@ -11,7 +11,8 @@ namespace DashClone.Core
     public sealed class GdImportReport
     {
         public string Name = "", Author = "", Description = "", Song = "";
-        public int Total, Converted, Decoration;
+        /// <summary><see cref="Decoration"/> = trang trí bị bỏ; <see cref="DecorationKept"/> = trang trí đã đổi (nằm trong <see cref="Converted"/>).</summary>
+        public int Total, Converted, Decoration, DecorationKept;
         /// <summary>Lý do → số object bị bỏ (trigger chưa hỗ trợ, portal 2.2...).</summary>
         public readonly SortedDictionary<string, int> Skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
         /// <summary>Lý do → số object được giữ nhưng đổi gần đúng.</summary>
@@ -30,7 +31,7 @@ namespace DashClone.Core
             sb.AppendLine();
             if (Song.Length > 0) sb.Append("Nhạc gốc: ").AppendLine(Song);
             sb.Append("Object GD: ").Append(Total).Append(" → đã đổi ").Append(Converted)
-              .Append(", trang trí bỏ qua ").Append(Decoration).AppendLine();
+              .Append(" (trang trí ").Append(DecorationKept).Append("), trang trí bỏ qua ").Append(Decoration).AppendLine();
             if (Approximated.Count > 0)
             {
                 sb.AppendLine("Đổi gần đúng:");
@@ -58,23 +59,45 @@ namespace DashClone.Core
     /// Nhập level Geometry Dash (file .gmd hoặc chuỗi level) thành <see cref="LevelData"/>.
     /// Tọa độ GD: 30 đơn vị = 1 block, tâm object; góc xoay theo chiều kim đồng hồ như game này.
     /// Khối, gai, cưa giữ hitbox gốc qua tham số ghi đè (<see cref="LevelBaker.LocalHitboxOf"/>);
-    /// trang trí bị bỏ; trigger đổi sang bộ trigger của game nếu có tương đương.
+    /// trang trí đổi sang hình trang trí gần nhất (<see cref="GdDecoTable"/>) với màu theo kênh màu của level;
+    /// trigger đổi sang bộ trigger của game nếu có tương đương.
     /// </summary>
     public static class GdImporter
     {
         const float Unit = 30f;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+        /// <summary>Màu người chơi của game, dùng cho kênh P1/P2 của GD (trùng Palette.PlayerPrimary/Secondary).</summary>
+        const string PlayerColor1 = "#7CFF4F", PlayerColor2 = "#46E6FF";
+
+        /// <summary>Một kênh màu trong header GD (kS38): RGB, độ mờ, màu người chơi (1/2), chép từ kênh khác.</summary>
+        sealed class Channel
+        {
+            public string Hex = "#FFFFFF";
+            public float Opacity = 1f;
+            public int Player;
+            public int Copy;
+        }
+
+        /// <summary>Trạng thái của một lần nhập: tùy chọn và bảng kênh màu.</summary>
+        sealed class Context
+        {
+            public bool Decoration;
+            public LevelData Level;
+            public readonly Dictionary<int, Channel> Channels = new Dictionary<int, Channel>();
+        }
+
         // ------------------------------------------------------------------ Đọc file
 
         /// <summary>Nhập từ nội dung file .gmd (plist XML một level, GDShare/GD 2.2 xuất ra).</summary>
-        public static LevelData ImportGmd(string gmdText, out GdImportReport report)
+        /// <param name="decoration">false = bỏ mọi trang trí (level nhẹ hơn, chỉ còn phần chơi).</param>
+        public static LevelData ImportGmd(string gmdText, out GdImportReport report, bool decoration = true)
         {
             var keys = ParsePlist(gmdText);
             if (!keys.TryGetValue("k4", out string data) || string.IsNullOrEmpty(data))
                 throw new FormatException("File .gmd không có dữ liệu level (khóa k4)");
             string name = keys.TryGetValue("k2", out var n) ? n : "GD Level";
-            var level = ImportLevelString(data, name, out report);
+            var level = ImportLevelString(data, name, out report, decoration);
             if (keys.TryGetValue("k5", out var author)) { level.Author = author; report.Author = author; }
             if (keys.TryGetValue("k3", out var desc)) report.Description = TryDecodeBase64Text(desc);
             if (keys.TryGetValue("k45", out var custom) && custom != "0") report.Song = "Newgrounds/custom song ID " + custom;
@@ -83,13 +106,14 @@ namespace DashClone.Core
         }
 
         /// <summary>Nhập từ chuỗi level (mã hóa base64+gzip như trong file lưu, hoặc đã giải nén).</summary>
-        public static LevelData ImportLevelString(string data, string name, out GdImportReport report)
+        public static LevelData ImportLevelString(string data, string name, out GdImportReport report, bool decoration = true)
         {
             string raw = DecodeLevelString(data);
             report = new GdImportReport { Name = name };
             var level = new LevelData { Name = name };
             var parts = raw.Split(';');
-            ReadHeader(parts[0], level);
+            var ctx = new Context { Decoration = decoration, Level = level };
+            ReadHeader(parts[0], ctx);
 
             float maxX = 0f;
             for (int i = 1; i < parts.Length; i++)
@@ -101,7 +125,7 @@ namespace DashClone.Core
                 float gx = F(o, 2, 0f);
                 maxX = Math.Max(maxX, gx / Unit);
                 int before = level.Objects.Count;
-                Convert(id, o, level.Objects, report);
+                Convert(id, o, level.Objects, report, ctx);
                 if (level.Objects.Count > before) report.Converted++;
             }
 
@@ -146,7 +170,7 @@ namespace DashClone.Core
                 var groups = new HashSet<int>();
                 foreach (var o in objs) foreach (int g in o.GroupIds) groups.Add(g);
                 int dead = objs.RemoveAll(o => EditorQueries.TargetsGroup(o.Type) && !groups.Contains((int)o.GetFloat("target", 0f)));
-                for (int i = 0; i < dead; i++) report.Skip("trigger nhắm group chỉ có trang trí");
+                for (int i = 0; i < dead; i++) report.Skip("trigger nhắm group không còn object (đã bỏ)");
                 if (dead == 0) break;
             }
             report.Converted -= before - objs.Count;
@@ -263,8 +287,9 @@ namespace DashClone.Core
 
         // ------------------------------------------------------------------ Header
 
-        static void ReadHeader(string header, LevelData level)
+        static void ReadHeader(string header, Context ctx)
         {
+            var level = ctx.Level;
             var kv = header.Split(',');
             var h = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i + 1 < kv.Length; i += 2) h[kv[i]] = kv[i + 1];
@@ -290,6 +315,14 @@ namespace DashClone.Core
                     string hex = Hex(props, 1, 2, 3);
                     if (ch == "1000") level.BackgroundColor = hex;
                     else if (ch == "1001") level.GroundColor = hex;
+                    if (!int.TryParse(ch, NumberStyles.Integer, Inv, out int chId)) continue;
+                    ctx.Channels[chId] = new Channel
+                    {
+                        Hex = hex,
+                        Opacity = Clamp(F(props, 7, 1f), 0f, 1f),
+                        Player = (int)F(props, 4, -1f),
+                        Copy = (int)F(props, 9, 0f),
+                    };
                 }
             }
             else if (h.ContainsKey("kS1"))
@@ -312,6 +345,45 @@ namespace DashClone.Core
         }
 
         static string Hex(Dictionary<int, string> o) => Hex(o, 7, 8, 9);
+
+        /// <summary>
+        /// Màu và độ mờ của kênh màu GD: kênh người chơi, đen/trắng cố định, kênh khai báo trong header
+        /// (kể cả chép từ kênh khác), rồi mặc định của GD (nền, mặt đất, còn lại trắng).
+        /// </summary>
+        static string ChannelColor(Context ctx, int ch, out float opacity, int depth = 0)
+        {
+            opacity = 1f;
+            switch (ch)
+            {
+                case 1005: return PlayerColor1;
+                case 1006: return PlayerColor2;
+                case 1010: return "#000000";
+                case 1011: case 1012: return "#FFFFFF";
+            }
+            if (ctx.Channels.TryGetValue(ch, out var c))
+            {
+                opacity = c.Opacity;
+                if (c.Player == 1) return PlayerColor1;
+                if (c.Player == 2) return PlayerColor2;
+                if (c.Copy > 0 && c.Copy != ch && depth < 8) return ChannelColor(ctx, c.Copy, out _, depth + 1);
+                return c.Hex;
+            }
+            switch (ch)
+            {
+                case 1000: return ctx.Level.BackgroundColor;
+                case 1001: case 1009: return ctx.Level.GroundColor;
+                case 1003: case 1007: return Mix(ctx.Level.BackgroundColor, "#FFFFFF", 0.35f); // 3DL, LBG: nền sáng hơn
+                default: return "#FFFFFF";
+            }
+        }
+
+        static string Mix(string a, string b, float t)
+        {
+            LevelSerializer.TryParseColor(a, out float ar, out float ag, out float ab);
+            LevelSerializer.TryParseColor(b, out float br, out float bg, out float bb);
+            string C(float x, float y) => ((int)Math.Round(255f * (x + (y - x) * t))).ToString("X2", Inv);
+            return "#" + C(ar, br) + C(ag, bg) + C(ab, bb);
+        }
 
         // ------------------------------------------------------------------ Object
 
@@ -388,7 +460,88 @@ namespace DashClone.Core
             { 31, "Start Pos" }, { 3812, "object 2.2" }, { 3823, "object 2.2" },
         };
 
-        static void Convert(int id, Dictionary<int, string> o, List<LevelObject> output, GdImportReport report)
+        /// <summary>Hình trang trí của GD (chữ cái trong <see cref="GdDecoTable"/>) → loại của game.</summary>
+        static ObjectType DecoType(char kind)
+        {
+            switch (kind)
+            {
+                case 'S': return ObjectType.DecoSquare;
+                case 'B': return ObjectType.DecoBlock;
+                case 'C': return ObjectType.DecoCircle;
+                case 'R': return ObjectType.DecoRing;
+                case 'T': return ObjectType.DecoTriangle;
+                case 'L': return ObjectType.DecoSlope;
+                case 'G': return ObjectType.DecoGlow;
+                case 'A': return ObjectType.DecoArrow;
+                case 'W': return ObjectType.DecoGear;
+                default: return ObjectType.DecoLine; // I, V
+            }
+        }
+
+        struct DecoEntry
+        {
+            public char Kind;
+            public int ZLayer, Channel;
+        }
+
+        static Dictionary<int, DecoEntry> _deco;
+
+        static Dictionary<int, DecoEntry> Deco
+        {
+            get
+            {
+                if (_deco != null) return _deco;
+                var t = new Dictionary<int, DecoEntry>();
+                foreach (var item in GdDecoTable.Data.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var f = item.Split(':');
+                    t[int.Parse(f[0], Inv)] = new DecoEntry
+                    {
+                        Kind = f[1][0], ZLayer = int.Parse(f[2], Inv), Channel = int.Parse(f[3], Inv),
+                    };
+                }
+                return _deco = t;
+            }
+        }
+
+        /// <summary>Lớp Z của GD (khóa 24: -3 B4, -1 B3, 1 B2, 3 B1, 5 T1, 7 T2, 9 T3) → tham số "z".</summary>
+        static string DecoLayer(int gdZ)
+        {
+            if (gdZ <= -3) return "B4";
+            if (gdZ <= -1) return "B3";
+            if (gdZ <= 1) return "B2";
+            if (gdZ <= 3) return "B1";
+            if (gdZ <= 5) return "T1";
+            if (gdZ <= 7) return "T2";
+            return "T3";
+        }
+
+        /// <summary>
+        /// Tạo object trang trí: scale đều, màu theo kênh chính (khóa 21, không có thì kênh mặc định của loại),
+        /// độ mờ của kênh, lớp vẽ theo khóa 24. Thanh dọc (xích, cột) = thanh ngang xoay 90°.
+        /// </summary>
+        static void MakeDeco(ObjectType type, Func<ObjectType, LevelObject> make, Dictionary<int, string> o, Context ctx,
+                             float sx, float sy, int defaultChannel, int defaultZ, bool vertical, GdImportReport report)
+        {
+            var ob = make(type);
+            float us = (float)Math.Sqrt(sx * sy);
+            if (Math.Abs(us - 1f) > 0.01f) ob.Scale = Clamp(us, 0.05f, LevelSerializer.MaxScale);
+            if (vertical) ob.Rot = Norm(ob.Rot + 90f);
+
+            int ch = (int)F(o, 21, 0f);
+            if (ch <= 0) ch = defaultChannel;
+            string color = ChannelColor(ctx, ch, out float opacity);
+            int z = (int)F(o, 24, 0f);
+            if (z == 0) z = defaultZ;
+            Param(ob, "color", color);
+            Param(ob, "z", DecoLayer(z));
+            if (opacity < 0.999f) Param(ob, "opacity", (double)opacity);
+            // Bánh răng GD tự quay; khóa 98 tắt quay.
+            if (type == ObjectType.DecoGear && B(o, 98)) Param(ob, "spin", 0d);
+            report.DecorationKept++;
+        }
+
+        static void Convert(int id, Dictionary<int, string> o, List<LevelObject> output, GdImportReport report, Context ctx)
         {
             float x = F(o, 2, 0f) / Unit, y = F(o, 3, 0f) / Unit;
             bool fx = B(o, 4), fy = B(o, 5);
@@ -438,14 +591,28 @@ namespace DashClone.Core
 
             if (Unsupported.TryGetValue(id, out var what)) { report.Skip(what); return; }
 
+            if (Deco.TryGetValue(id, out var deco))
+            {
+                if (!ctx.Decoration) { report.Decoration++; return; }
+                MakeDeco(DecoType(deco.Kind), Make, o, ctx, sx, sy, deco.Channel, deco.ZLayer, deco.Kind == 'V', report);
+                return;
+            }
+
             if (!Table.TryGetValue(id, out var e))
             {
                 report.Decoration++;
                 report.UnknownIds[id] = report.UnknownIds.TryGetValue(id, out int n) ? n + 1 : 1;
                 return;
             }
-            // Khối "không va chạm" (passable) / gai "no touch" chỉ còn là trang trí.
-            if (B(o, 134) || B(o, 121)) { report.Decoration++; return; }
+            // Khối "không va chạm" (passable) / gai "no touch" chỉ còn là trang trí: giữ hình, bỏ va chạm.
+            if (B(o, 134) || B(o, 121))
+            {
+                bool shapeKnown = e.Type == 0 || e.Type == 21 || e.Type == 2 && e.Radius <= 0f || e.Type == 25;
+                if (!ctx.Decoration || !shapeKnown) { report.Decoration++; return; }
+                var type = e.Type == 2 ? ObjectType.DecoTriangle : e.Type == 25 ? ObjectType.DecoSlope : ObjectType.DecoBlock;
+                MakeDeco(type, Make, o, ctx, sx, sy, 1004, 5, false, report);
+                return;
+            }
 
             float cx = (e.X + e.W * 0.5f) / Unit, cy = (e.Y + e.H * 0.5f) / Unit;
             float w = e.W / Unit, h = e.H / Unit;
