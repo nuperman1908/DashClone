@@ -107,6 +107,16 @@ namespace DashClone.Core
         public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj) => sim.SpeedIndex = _speed;
     }
 
+    /// <summary>Đảo hướng chạy ngang; vận tốc dọc và trọng lực giữ nguyên nên quỹ đạo đối xứng với đà cũ.</summary>
+    public sealed class ReversePortal : IInteractable
+    {
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Portal;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+            => sim.Direction = -sim.Direction;
+    }
+
     /// <summary>Pad: chạm là kích hoạt. Lực theo hệ trọng lực của người chơi.</summary>
     public sealed class Pad : IInteractable
     {
@@ -265,10 +275,12 @@ namespace DashClone.Core
         {
             if (_flip)
                 sim.FlipGravity(ref p);
-            float a = FormMath.Clamp(obj.DashAngle, -MaxAngle, MaxAngle);
+            // Lấy sin của góc xoay gốc (không kẹp góc): xoay 270° vẫn bay lên, 180° bay ngang; chỉ kẹp độ dốc tối đa.
+            float maxSin = (float)Math.Sin(MaxAngle);
+            float s = FormMath.Clamp((float)Math.Sin(obj.DashAngle), -maxSin, maxSin);
             p.Dashing = true;
             // Tốc độ ngang giữ nguyên để đồng bộ nhạc; thành phần dọc = sin(góc) × tốc độ dash.
-            p.DashVelY = (float)Math.Sin(a) * sim.Config.padOrb.dashSpeedFactor * sim.HorizontalSpeed / sim.Config.verticalTimeScale;
+            p.DashVelY = s * sim.Config.padOrb.dashSpeedFactor * sim.HorizontalSpeed / sim.Config.verticalTimeScale;
             p.VelY = p.DashVelY;
             p.OnGround = false;
             p.RobotBoosting = false;

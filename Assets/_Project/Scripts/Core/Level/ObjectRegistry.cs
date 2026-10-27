@@ -74,7 +74,7 @@ namespace DashClone.Core
             }
         }
 
-        public static bool IsPortal(ObjectType t) => (int)t >= 10 && (int)t <= 35;
+        public static bool IsPortal(ObjectType t) => (int)t >= 10 && (int)t <= 36;
         public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 43;
         public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 57;
         /// <summary>Object trang trí (90..99): chỉ vẽ, không va chạm.</summary>
@@ -139,6 +139,7 @@ namespace DashClone.Core
             a[(int)ObjectType.Speed2x] = new SpeedPortal(2);
             a[(int)ObjectType.Speed3x] = new SpeedPortal(3);
             a[(int)ObjectType.Speed4x] = new SpeedPortal(4);
+            a[(int)ObjectType.PortalReverse] = new ReversePortal();
 
             a[(int)ObjectType.PadPink] = new Pad(Pad.Kind.Pink);
             a[(int)ObjectType.PadYellow] = new Pad(Pad.Kind.Yellow);

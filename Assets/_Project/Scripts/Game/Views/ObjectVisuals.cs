@@ -87,6 +87,8 @@ namespace DashClone.Game
             Def(ObjectType.Speed3x, s.Arrow, Palette.Pink, speed, order: 20);
             Def(ObjectType.Speed4x, s.Arrow, Palette.Red, speed, order: 20);
 
+            Def(ObjectType.PortalReverse, s.Portal, Palette.Purple, portal, order: 20);
+
             var pad = new Vector2(0.9f, 1f);
             var padOffset = new Vector2(0f, -0.375f);
             Def(ObjectType.PadPink, s.Pad, Palette.Pink, pad, padOffset, 15);

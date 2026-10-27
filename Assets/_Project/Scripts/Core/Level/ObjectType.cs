@@ -49,6 +49,9 @@ namespace DashClone.Core
         Speed3x = 34,
         Speed4x = 35,
 
+        /// <summary>Portal đảo hướng chạy: đang sang phải thì chạy sang trái và ngược lại, vận tốc dọc giữ nguyên.</summary>
+        PortalReverse = 36,
+
         // Pad (GDD 5.3)
         PadPink = 40,
         PadYellow = 41,

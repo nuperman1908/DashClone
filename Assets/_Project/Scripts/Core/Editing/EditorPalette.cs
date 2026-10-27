@@ -21,7 +21,7 @@ namespace DashClone.Core
             new Group { Name = "Portal trạng thái", Types = new[] { ObjectType.PortalGravityNormal, ObjectType.PortalGravityFlip, ObjectType.PortalGravityToggle,
                 ObjectType.PortalSizeMini, ObjectType.PortalSizeNormal, ObjectType.PortalMirrorOn, ObjectType.PortalMirrorOff,
                 ObjectType.PortalDualOn, ObjectType.PortalDualOff, ObjectType.PortalTeleportIn, ObjectType.PortalTeleportOut } },
-            new Group { Name = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x } },
+            new Group { Name = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x, ObjectType.PortalReverse } },
             new Group { Name = "Pad và orb", Types = new[] { ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
                 ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
                 ObjectType.OrbDashGreen, ObjectType.OrbDashPink } },
@@ -83,6 +83,7 @@ namespace DashClone.Core
                 case ObjectType.Speed2x: return "Tốc độ 2×";
                 case ObjectType.Speed3x: return "Tốc độ 3×";
                 case ObjectType.Speed4x: return "Tốc độ 4×";
+                case ObjectType.PortalReverse: return "Cổng đổi hướng";
                 case ObjectType.PadPink: return "Pad hồng";
                 case ObjectType.PadYellow: return "Pad vàng";
                 case ObjectType.PadRed: return "Pad đỏ";
