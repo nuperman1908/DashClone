@@ -24,8 +24,10 @@ namespace DashClone.EditorTools
         string _name = "";
         string _fileName = "";
         Target _target = Target.MyLevels;
-        LevelData _level;
-        GdImportReport _report;
+        // Không để Unity serialize level khi biên dịch lại: serializer của Unity bỏ Params (Dictionary),
+        // level lưu ra sẽ mất target/dx/dy của trigger và hitbox. Sau khi nạp lại, OnEnable đọc lại từ file.
+        [NonSerialized] LevelData _level;
+        [NonSerialized] GdImportReport _report;
         string _issues = "";
         string _error = "";
         Vector2 _scroll;
@@ -33,6 +35,17 @@ namespace DashClone.EditorTools
 
         [MenuItem("DashClone/Import Geometry Dash Level...", priority = 23)]
         static void Open() => GetWindow<GdImportWindow>("Import GD Level").minSize = new Vector2(460, 420);
+
+        void OnEnable()
+        {
+            if (_level != null || string.IsNullOrEmpty(_path) || !File.Exists(_path)) return;
+            // Unity vừa biên dịch lại: nhập lại file đang chọn, giữ tên và tên file người dùng đã gõ.
+            string name = _name, fileName = _fileName;
+            Load(_path);
+            if (_level == null) return;
+            if (!string.IsNullOrEmpty(name)) _name = name;
+            if (!string.IsNullOrEmpty(fileName)) _fileName = fileName;
+        }
 
         void OnGUI()
         {
@@ -121,7 +134,7 @@ namespace DashClone.EditorTools
 
         void Load(string path)
         {
-            GUI.FocusControl(null);
+            if (Event.current != null) GUI.FocusControl(null); // OnEnable gọi ngoài OnGUI
             try { path = Path.GetFullPath(path); }
             catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException)
             {

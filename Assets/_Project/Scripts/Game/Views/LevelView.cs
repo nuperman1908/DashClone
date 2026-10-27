@@ -192,7 +192,8 @@ namespace DashClone.Game
             var sr = _free.Count > 0 ? _free.Pop() : Create();
             sr.gameObject.SetActive(true);
             sr.sprite = def.Sprite;
-            sr.color = _tint[i];
+            // Áp ngay độ mờ hiện tại (trigger Alpha), kể cả khi object được Move kéo vào màn hình.
+            sr.color = _alpha[i] >= 1f ? _tint[i] : _tint[i].WithAlpha(_tint[i].a * _alpha[i]);
             sr.sortingOrder = _order[i];
 
             Vector2 world = Pose(sr.transform, def, src);
@@ -235,23 +236,37 @@ namespace DashClone.Game
         {
             float pulse = 1f + 0.08f * Mathf.Sin(time * 6f);
             for (int i = _lo; i < _hi; i++)
+                AnimateOne(i, sim, time, pulse);
+            // Object động có x gốc ngoài [lo, hi) nhưng đang hiện (Move kéo vào màn hình): vẫn phải cập nhật
+            // độ mờ, màu, quay. Object động trong [lo, hi) đã được xử lý ở vòng trên.
+            for (int c = 0; c < _level.DynamicByCategory.Length; c++)
             {
-                var sr = _active[i];
-                if (sr == null) continue;
-                var type = _level.Objects[i].Type;
-                ref readonly var def = ref _visuals.Get(type);
-                float a = _alpha[i];
-                var tint = _tint[i];
-                if (!def.Pulse) sr.color = a >= 1f ? tint : tint.WithAlpha(tint.a * a);
-                if (_spin[i] != 0f)
-                    sr.transform.localRotation = Quaternion.Euler(0f, 0f, _spin[i] * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
-                if (def.Pulse)
+                var dyn = _level.DynamicByCategory[c];
+                for (int d = 0; d < dyn.Length; d++)
                 {
-                    bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;
-                    float s = (used ? 0.7f : pulse) * def.Size.x;
-                    sr.transform.localScale = new Vector3(s, s, 1f);
-                    sr.color = def.Color.WithAlpha((used ? 0.3f : def.Color.a) * a);
+                    int i = dyn[d];
+                    if (i < _lo || i >= _hi) AnimateOne(i, sim, time, pulse);
                 }
+            }
+        }
+
+        void AnimateOne(int i, GameSimulation sim, float time, float pulse)
+        {
+            var sr = _active[i];
+            if (sr == null) return;
+            var type = _level.Objects[i].Type;
+            ref readonly var def = ref _visuals.Get(type);
+            float a = _alpha[i];
+            var tint = _tint[i];
+            if (!def.Pulse) sr.color = a >= 1f ? tint : tint.WithAlpha(tint.a * a);
+            if (_spin[i] != 0f)
+                sr.transform.localRotation = Quaternion.Euler(0f, 0f, _spin[i] * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
+            if (def.Pulse)
+            {
+                bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;
+                float s = (used ? 0.7f : pulse) * def.Size.x;
+                sr.transform.localScale = new Vector3(s, s, 1f);
+                sr.color = def.Color.WithAlpha((used ? 0.3f : def.Color.a) * a);
             }
         }
 
