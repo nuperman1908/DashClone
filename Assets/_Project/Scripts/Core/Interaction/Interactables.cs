@@ -31,15 +31,21 @@ namespace DashClone.Core
         {
             if (p.Form != _form)
             {
+                // Như GD 2.2 (toggleFlyMode/BirdMode/DartMode/SwingMode): mỗi lần bật hoặc tắt ship, UFO, wave, swing
+                // giảm một nửa vận tốc dọc và rời mặt đất. Cube, ball, robot, spider giữ nguyên đà, nên
+                // ship → UFO còn 1/4, ship → cube còn 1/2, cube → ball giữ nguyên.
+                if (HalvesVelocity(p.Form)) { p.VelY *= 0.5f; p.OnGround = false; }
+                if (HalvesVelocity(_form)) { p.VelY *= 0.5f; p.OnGround = false; }
                 p.Form = _form;
-                // Đổi form thì giảm một nửa vận tốc dọc và xóa trạng thái riêng của form cũ.
-                p.VelY *= 0.5f;
                 p.RobotBoosting = false;
                 p.Dashing = false;
                 sim.Emit(SimEventType.FormChanged, ref p, obj.SourceIndex);
             }
             sim.ApplyCorridor(ref p, obj.Y, obj.CorridorBottom);
         }
+
+        static bool HalvesVelocity(FormKind f)
+            => f == FormKind.Ship || f == FormKind.Ufo || f == FormKind.Wave || f == FormKind.Swing;
     }
 
     public sealed class GravityPortal : IInteractable

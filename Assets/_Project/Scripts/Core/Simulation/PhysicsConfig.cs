@@ -156,8 +156,6 @@ namespace DashClone.Core
         public float smallSpikeHeight = 0.2f;
         /// <summary>Bán kính hitbox cưa so với bán kính sprite.</summary>
         public float sawRadiusRatio = 0.4f;
-        public float portalWidth = 1f;
-        public float portalHeight = 3f;
         public float padWidth = 0.8f;
         public float padHeight = 0.25f;
         public float orbSize = 1.2f;

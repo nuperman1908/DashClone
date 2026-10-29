@@ -113,8 +113,6 @@ MonoBehaviour:
       smallSpikeWidth: 0.15
       smallSpikeHeight: 0.2
       sawRadiusRatio: 0.4
-      portalWidth: 1
-      portalHeight: 3
       padWidth: 0.8
       padHeight: 0.25
       orbSize: 1.2

@@ -279,6 +279,74 @@ namespace DashClone.Tests
             Assert.That(sim.DeadPlayer, Is.EqualTo(1));
         }
 
+        /// <summary>X của người chơi ở tick đầu tiên mà điều kiện đúng (NaN nếu không xảy ra).</summary>
+        static float XWhen(GameSimulation sim, int ticks, System.Func<GameSimulation, bool> cond)
+        {
+            for (int t = 0; t < ticks; t++)
+            {
+                sim.Step(TickInput.None);
+                if (cond(sim)) return sim.Players[0].X;
+            }
+            return float.NaN;
+        }
+
+        [TestCase(ObjectType.Speed3x, 65f, 3)]
+        [TestCase(ObjectType.SpeedHalf, 35f, 0)]
+        public void Speed_Portal_Hitbox_Width_Matches_GD(ObjectType type, float gdWidth, int speed)
+        {
+            // GD: portal kích hoạt khi hộp 30 px của người chơi chạm hitbox portal (3x rộng 65 px, 0.5x rộng 35 px).
+            var sim = TestUtil.Sim(TestUtil.Flat().Add(type, 10f, 0.5f));
+            float x = XWhen(sim, TestUtil.Seconds(3f), s => s.SpeedIndex == speed);
+            float expected = 10f - gdWidth / 60f - 0.5f;
+            Assert.That(x, Is.InRange(expected, expected + 0.1f));
+        }
+
+        [Test]
+        public void Gravity_Portal_Is_Narrower_Than_Form_Portal()
+        {
+            var g = TestUtil.Sim(TestUtil.Flat(FormKind.Ship).Add(ObjectType.PortalGravityFlip, 10f, 1.5f));
+            var f = TestUtil.Sim(TestUtil.Flat().Add(ObjectType.PortalBall, 10f, 1.5f));
+            float xg = XWhen(g, TestUtil.Seconds(3f), s => s.Players[0].Gravity < 0);
+            float xf = XWhen(f, TestUtil.Seconds(3f), s => s.Players[0].Form == FormKind.Ball);
+            Assert.That(xg, Is.InRange(10f - 25f / 60f - 0.5f, 10f - 25f / 60f - 0.4f));
+            Assert.That(xf, Is.InRange(10f - 34f / 60f - 0.5f, 10f - 34f / 60f - 0.4f));
+        }
+
+        [Test]
+        public void Wave_Touches_Portals_With_Small_Box()
+        {
+            // Hộp ngoài của wave chỉ 10 px nên chạm portal muộn hơn cube (hộp 30 px).
+            var sim = TestUtil.Sim(TestUtil.Flat(FormKind.Wave).Add(ObjectType.PortalSizeMini, 10f, 1.5f));
+            float x = XWhen(sim, TestUtil.Seconds(3f), s => s.Players[0].Mini);
+            float expected = 10f - 31f / 60f - 10f / 60f;
+            Assert.That(x, Is.InRange(expected, expected + 0.1f));
+        }
+
+        static float VelAfterPortal(FormKind from, ObjectType portal)
+        {
+            var sim = TestUtil.Sim(TestUtil.Flat(from).Add(portal, 30f, 1.5f));
+            int k = 0;
+            while (sim.Level.Objects[k].Type != portal) k++;
+            var p = sim.Players[0];
+            p.VelY = 8f;
+            ObjectRegistry.HandlerOf(portal).Activate(sim, 0, ref p, in sim.Level.Objects[k]);
+            return p.VelY;
+        }
+
+        [Test]
+        public void Form_Change_Halves_Velocity_Only_For_Flying_Forms()
+        {
+            // GD 2.2: toggleFlyMode/BirdMode/DartMode/SwingMode giảm nửa vận tốc mỗi lần bật hoặc tắt;
+            // ball, robot, spider giữ nguyên đà.
+            Assert.That(VelAfterPortal(FormKind.Cube, ObjectType.PortalBall), Is.EqualTo(8f));
+            Assert.That(VelAfterPortal(FormKind.Cube, ObjectType.PortalRobot), Is.EqualTo(8f));
+            Assert.That(VelAfterPortal(FormKind.Ball, ObjectType.PortalSpider), Is.EqualTo(8f));
+            Assert.That(VelAfterPortal(FormKind.Cube, ObjectType.PortalShip), Is.EqualTo(4f));
+            Assert.That(VelAfterPortal(FormKind.Ship, ObjectType.PortalCube), Is.EqualTo(4f));
+            Assert.That(VelAfterPortal(FormKind.Ship, ObjectType.PortalUfo), Is.EqualTo(2f));
+            Assert.That(VelAfterPortal(FormKind.Ship, ObjectType.PortalShip), Is.EqualTo(8f));
+        }
+
         [Test]
         public void Teleport_Moves_To_Exit_Height()
         {

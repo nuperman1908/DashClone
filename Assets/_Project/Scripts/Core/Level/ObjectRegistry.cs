@@ -143,10 +143,43 @@ namespace DashClone.Core
                 case ObjectType.CoinUser:
                 case ObjectType.ItemPickup: return LocalHitbox.Circle(0.5f);
             }
-            if (IsPortal(t)) return LocalHitbox.Box(0f, 0f, h.portalWidth, h.portalHeight);
+            if (IsPortal(t)) return PortalHitbox(t);
             if (IsPad(t)) return LocalHitbox.Box(0f, -0.5f + h.padHeight * 0.5f, h.padWidth, h.padHeight);
             if (IsOrb(t)) return LocalHitbox.Box(0f, 0f, h.orbSize, h.orbSize);
             return LocalHitbox.Box(0f, 0f, 1f, 1f);
+        }
+
+        const float GdUnit = 30f;
+
+        /// <summary>
+        /// Hitbox portal theo bảng của Geometry Dash (đơn vị GD, 30 = 1 block; Open-GD LongData _pHitboxes, gd-sim).
+        /// Mỗi loại một cỡ để thời điểm chạm portal khớp game gốc: portal tốc độ thấp và rộng dần theo tốc độ
+        /// (3x rộng 65 nên chạm sớm hơn), portal trọng lực hẹp hơn portal form.
+        /// </summary>
+        static LocalHitbox PortalHitbox(ObjectType t)
+        {
+            float w, h;
+            switch (t)
+            {
+                case ObjectType.PortalGravityNormal:
+                case ObjectType.PortalGravityFlip:
+                case ObjectType.PortalGravityToggle: w = 25f; h = 75f; break;
+                case ObjectType.PortalSizeMini:
+                case ObjectType.PortalSizeNormal: w = 31f; h = 90f; break;
+                case ObjectType.PortalMirrorOn:
+                case ObjectType.PortalMirrorOff: w = 44f; h = 92f; break;
+                case ObjectType.PortalDualOn:
+                case ObjectType.PortalDualOff: w = 41f; h = 91f; break;
+                case ObjectType.PortalTeleportIn:
+                case ObjectType.PortalTeleportOut: w = 25f; h = 90f; break;
+                case ObjectType.SpeedHalf: w = 35f; h = 44f; break;
+                case ObjectType.Speed1x: w = 33f; h = 56f; break;
+                case ObjectType.Speed2x: w = 51f; h = 56f; break;
+                case ObjectType.Speed3x: w = 65f; h = 56f; break;
+                case ObjectType.Speed4x: w = 69f; h = 56f; break;
+                default: w = 34f; h = 86f; break; // portal form (cube, ship, ...) và portal đảo chiều
+            }
+            return LocalHitbox.Box(0f, 0f, w / GdUnit, h / GdUnit);
         }
 
         static readonly IInteractable[] Handlers = BuildHandlers();

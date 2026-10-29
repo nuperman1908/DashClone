@@ -198,6 +198,16 @@ namespace DashClone.Core
         public float HalfSize(in PlayerState p) => Config.playerSize * 0.5f * (p.Mini ? Config.miniScale : 1f);
 
         /// <summary>
+        /// Nửa cạnh hộp ngoài dùng để chạm portal, pad, orb. GD dùng m_width của người chơi: 30 px, wave 10 px
+        /// (toggleDartMode), spider 27 px (toggleSpiderMode), nhân scale mini. Va chạm khối vẫn dùng <see cref="HalfSize"/>.
+        /// </summary>
+        public float TriggerHalfSize(in PlayerState p)
+        {
+            float k = p.Form == FormKind.Wave ? 10f / 30f : p.Form == FormKind.Spider ? 27f / 30f : 1f;
+            return HalfSize(p) * k;
+        }
+
+        /// <summary>
         /// Bất tử khi chơi thử (FDD F23): chạm hazard, cạnh solid hay bị kẹp đều không chết. Lượt chơi bất tử không
         /// được dùng để xác minh level. Mặc định tắt.
         /// </summary>
@@ -1253,7 +1263,7 @@ namespace DashClone.Core
 
         void ProcessTriggers(int index, ref PlayerState p, in TickInput input)
         {
-            float h = HalfSize(p);
+            float h = TriggerHalfSize(p);
             var box = Aabb.FromCenter(p.X, p.Y, h, h);
             int n = Query(Level.Triggers, ObjectCategory.Trigger, box, _query);
             var activated = _activated[index];
@@ -1287,8 +1297,8 @@ namespace DashClone.Core
                 if (flipper && p.Gravity != gravityBefore)
                     p.GravityLock = true;
                 Events.Add(handler.EventType, index, idx, Tick);
-                // Sau khi teleport/đổi kích thước, cập nhật hộp cho các trigger kế tiếp.
-                h = HalfSize(p);
+                // Sau khi teleport/đổi kích thước/đổi form, cập nhật hộp cho các trigger kế tiếp.
+                h = TriggerHalfSize(p);
                 box = Aabb.FromCenter(p.X, p.Y, h, h);
             }
             if (!touchingFlipper)
@@ -1297,7 +1307,7 @@ namespace DashClone.Core
 
         bool TouchingUsableOrb(int index, in PlayerState p)
         {
-            float h = HalfSize(p);
+            float h = TriggerHalfSize(p);
             var box = Aabb.FromCenter(p.X, p.Y, h, h);
             int n = Query(Level.Triggers, ObjectCategory.Trigger, box, _query2);
             var activated = _activated[index];
