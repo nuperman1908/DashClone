@@ -563,7 +563,7 @@ namespace DashClone.Game
             {
                 if (_startX > 0f) _sim.ResetAt(_startX, _startState);
                 else _sim.Reset();
-                _fx.Reset(_sim.Level);
+                _fx.Reset(_sim.Level, _sim);
             }
             // Replay xác minh chỉ có nghĩa khi lượt chạy từ đầu level, không practice, không bất tử, không phát replay.
             _recording = !fromCheckpoint && !_practice && _startX <= 0f && _autoplay == null && !_sim.IgnoreDamage
@@ -1037,7 +1037,7 @@ namespace DashClone.Game
                     if (_sim.Status == SimStatus.Running) _playerViews[i].SetVisible(false);
                     continue;
                 }
-                _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, _paused ? 0f : dt, _config);
+                _playerViews[i].Render(_sim.PreviousPlayers[i], _sim.Players[i], alpha, _sim.HorizontalSpeed, _paused ? 0f : dt, _config, _sim.IconHidden, _sim.TrailMode);
             }
             MarkerPlayers.End();
 

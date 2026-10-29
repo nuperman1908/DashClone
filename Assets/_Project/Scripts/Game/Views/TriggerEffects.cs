@@ -7,8 +7,9 @@ namespace DashClone.Game
     /// <summary>
     /// Phần hình ảnh của trigger (GDD 5.5): Color, Pulse, Alpha, Camera. Mô phỏng chỉ báo trigger nào vừa chạy;
     /// lớp này đọc tham số từ object nguồn và diễn hoạt. Không ảnh hưởng vật lý.
-    /// Tham số: Color {channel: 1..999|bg|ground|line|object, color, duration}; Pulse {channel, color, fadeIn, hold, fadeOut};
-    /// Alpha {target, opacity, duration}; Camera {zoom, offsetY, duration}.
+    /// Tham số: Color {channel: 1..999|bg|ground|line|object|3dl|p1|p2|lbg, color, duration}; Pulse {channel | group, color, fadeIn, hold, fadeOut};
+    /// Alpha {target, opacity, duration}; Camera {zoom, offsetY, duration}; Camera Offset {offsetX, offsetY, duration};
+    /// Camera Static {target, duration, follow, xOnly, yOnly}; Camera Follow {duration}.
     /// Màu chạy theo kênh trong <see cref="LevelView.Channels"/>; nền và sàn chỉ là hai kênh đặc biệt bg và ground.
     /// </summary>
     public sealed class TriggerEffects
@@ -22,6 +23,14 @@ namespace DashClone.Game
             public float From, To, Time, Duration;
         }
 
+        /// <summary>Pulse theo group: nháy màu lên object của group (fadeIn → hold → fadeOut).</summary>
+        struct GroupPulse
+        {
+            public int Group;
+            public Color Color;
+            public float Time, FadeIn, Hold, FadeOut;
+        }
+
         readonly LevelView _levelView;
         readonly CameraRig _camera;
         readonly float _baseViewWidth;
@@ -30,8 +39,16 @@ namespace DashClone.Game
         Rgb[] _colors = new Rgb[0]; // màu của từng trigger, parse sẵn để lúc chơi không cấp phát
         AlphaTween[] _alphas = new AlphaTween[InitialAlphaTweens];
         int _alphaCount;
+        GroupPulse[] _pulses = new GroupPulse[InitialAlphaTweens];
+        int _pulseCount;
         float _zoomFrom = 1f, _zoomTo = 1f, _zoomTime, _zoomDuration;
-        float _offFrom, _offTo;
+        // Lệch camera (Camera Zoom đặt Y, Camera Offset đặt cả X lẫn Y): một tween chung.
+        float _offXFrom, _offXTo, _offYFrom, _offYTo, _offTime, _offDuration;
+        // Camera Static: trộn từ bám người chơi sang điểm tĩnh, mỗi trục một trọng số.
+        float _blendXFrom, _blendXTo, _blendYFrom, _blendYTo, _blendTime, _blendDuration;
+        int _staticGroup;
+        bool _staticFollow;
+        GameSimulation _sim;
 
         public Color Background { get; private set; }
         public Color Ground { get; private set; }
@@ -44,22 +61,31 @@ namespace DashClone.Game
         }
 
         /// <summary>Về trạng thái đầu level.</summary>
-        public void Reset(BakedLevel level)
+        public void Reset(BakedLevel level, GameSimulation sim = null)
         {
             _level = level;
+            _sim = sim;
             if (_colors.Length != level.Count) _colors = new Rgb[level.Count];
             for (int i = 0; i < level.Count; i++)
                 if (level.Objects[i].Category == ObjectCategory.Script)
                     _colors[i] = Rgb.Parse(level.Source.Objects[level.Objects[i].SourceIndex].GetString("color", "#FFFFFF"), Rgb.White);
             _levelView.Channels.Reset(level.Source);
             _alphaCount = 0;
+            _pulseCount = 0;
+            _levelView.ClearPulses();
             for (int i = 0; i < level.Count; i++)
                 _levelView.SetAlpha(i, level.Source.Objects[level.Objects[i].SourceIndex].GetFloat("opacity", 1f));
             _zoomFrom = _zoomTo = 1f;
             _zoomDuration = 0f;
-            _offFrom = _offTo = 0f;
+            _offXFrom = _offXTo = _offYFrom = _offYTo = 0f;
+            _offTime = _offDuration = 0f;
+            _blendXFrom = _blendXTo = _blendYFrom = _blendYTo = 0f;
+            _blendTime = _blendDuration = 0f;
+            _staticGroup = 0;
+            _staticFollow = false;
             _camera.ViewWidth = _baseViewWidth;
-            _camera.ExtraOffsetY = 0f;
+            _camera.ExtraOffsetX = _camera.ExtraOffsetY = 0f;
+            _camera.StaticBlendX = _camera.StaticBlendY = 0f;
             _camera.ShakeX = _camera.ShakeY = 0f;
             Background = ChannelColor(ColorChannel.Bg, level.Source.BackgroundColor);
             Ground = ChannelColor(ColorChannel.Ground, level.Source.GroundColor);
@@ -77,10 +103,14 @@ namespace DashClone.Game
         /// </summary>
         public void CatchUp(GameSimulation sim)
         {
-            Reset(sim.Level);
+            Reset(sim.Level, sim);
             var xt = sim.Level.XTriggers;
             for (int k = 0; k < xt.Length && sim.Level.Objects[xt[k]].X <= sim.Players[0].X; k++)
                 OnTrigger(xt[k], instant: true);
+            // Trigger kích hoạt khi chạm: chạy lại những cái đã nổ trước checkpoint.
+            var ta = sim.Level.TouchActivated;
+            for (int k = 0; k < ta.Length; k++)
+                if (sim.IsActivated(0, ta[k])) OnTrigger(ta[k], instant: true);
         }
 
         public void OnTrigger(int index, bool instant = false)
@@ -99,6 +129,18 @@ namespace DashClone.Game
                 case ObjectType.TriggerPulse:
                 {
                     if (instant) break; // nhịp sáng đã qua thì bỏ
+                    int pulseGroup = (int)src.GetFloat("group", 0f);
+                    if (pulseGroup > 0)
+                    {
+                        if (_pulseCount == _pulses.Length) Array.Resize(ref _pulses, _pulses.Length * 2);
+                        var pc = _colors[index];
+                        _pulses[_pulseCount++] = new GroupPulse
+                        {
+                            Group = pulseGroup, Color = new Color(pc.R, pc.G, pc.B, 1f),
+                            FadeIn = src.GetFloat("fadeIn", 0.05f), Hold = src.GetFloat("hold", 0.05f), FadeOut = src.GetFloat("fadeOut", 0.3f),
+                        };
+                        break;
+                    }
                     _levelView.Channels.Pulse(ColorChannel.Read(src, ColorChannel.Bg), _colors[index],
                         src.GetFloat("fadeIn", 0.05f), src.GetFloat("hold", 0.05f), src.GetFloat("fadeOut", 0.3f));
                     break;
@@ -121,18 +163,76 @@ namespace DashClone.Game
                 }
                 case ObjectType.TriggerCamera:
                     _zoomFrom = CurrentZoom;
-                    _offFrom = CurrentOffset;
                     _zoomTo = Mathf.Clamp(src.GetFloat("zoom", 1f), 0.4f, 3f);
-                    _offTo = src.GetFloat("offsetY", 0f);
                     _zoomTime = 0f;
                     _zoomDuration = duration;
+                    // Thiếu offsetY (Camera Zoom nhập từ GD) thì giữ nguyên lệch Y hiện tại.
+                    if (src.HasParam("offsetY")) StartOffset(CurrentOffsetX, src.GetFloat("offsetY", 0f), duration);
+                    break;
+                case ObjectType.TriggerCameraOffset:
+                    StartOffset(src.GetFloat("offsetX", 0f), src.GetFloat("offsetY", 0f), duration);
+                    break;
+                case ObjectType.TriggerCameraStatic:
+                {
+                    bool xOnly = src.GetBool("xOnly", false), yOnly = src.GetBool("yOnly", false);
+                    _staticGroup = o.TargetGroup;
+                    _staticFollow = _staticGroup > 0 && src.GetBool("follow", false);
+                    if (_staticGroup > 0 && _sim != null && _level.GroupMembers(_staticGroup).Length > 0)
+                        SetStaticPoint(_staticGroup);
+                    else
+                    {
+                        _staticGroup = 0;
+                        // Đóng băng tại chỗ camera đang đứng. Lúc hồi sinh (instant) camera chưa biết chỗ cũ nên lấy x theo trigger.
+                        _camera.StaticX = instant ? o.X + _camera.ViewWidth / 6f : _camera.CenterX;
+                        _camera.StaticY = _camera.CenterY;
+                    }
+                    StartBlend(yOnly ? CurrentBlendX : 1f, xOnly ? CurrentBlendY : 1f, duration);
+                    break;
+                }
+                case ObjectType.TriggerCameraFollow:
+                    _staticGroup = 0;
+                    _staticFollow = false;
+                    StartBlend(0f, 0f, duration);
                     break;
             }
         }
 
-        float CameraT => _zoomDuration <= 0f ? 1f : Mathf.Clamp01(_zoomTime / _zoomDuration);
-        float CurrentZoom => Mathf.Lerp(_zoomFrom, _zoomTo, Smooth(CameraT));
-        float CurrentOffset => Mathf.Lerp(_offFrom, _offTo, Smooth(CameraT));
+        void StartOffset(float toX, float toY, float duration)
+        {
+            _offXFrom = CurrentOffsetX;
+            _offYFrom = CurrentOffsetY;
+            _offXTo = toX;
+            _offYTo = toY;
+            _offTime = 0f;
+            _offDuration = duration;
+        }
+
+        void StartBlend(float toX, float toY, float duration)
+        {
+            _blendXFrom = CurrentBlendX;
+            _blendYFrom = CurrentBlendY;
+            _blendXTo = toX;
+            _blendYTo = toY;
+            _blendTime = 0f;
+            _blendDuration = duration;
+        }
+
+        /// <summary>Điểm tĩnh = vị trí hiện tại của object đầu tiên trong group (tính cả Move).</summary>
+        void SetStaticPoint(int group)
+        {
+            int m = _level.GroupMembers(group)[0];
+            _camera.StaticX = _level.Objects[m].X + _sim.OffsetX(m);
+            _camera.StaticY = _level.Objects[m].Y + _sim.OffsetY(m);
+        }
+
+        float ZoomT => _zoomDuration <= 0f ? 1f : Mathf.Clamp01(_zoomTime / _zoomDuration);
+        float OffT => _offDuration <= 0f ? 1f : Mathf.Clamp01(_offTime / _offDuration);
+        float BlendT => _blendDuration <= 0f ? 1f : Mathf.Clamp01(_blendTime / _blendDuration);
+        float CurrentZoom => Mathf.Lerp(_zoomFrom, _zoomTo, Smooth(ZoomT));
+        float CurrentOffsetX => Mathf.Lerp(_offXFrom, _offXTo, Smooth(OffT));
+        float CurrentOffsetY => Mathf.Lerp(_offYFrom, _offYTo, Smooth(OffT));
+        float CurrentBlendX => Mathf.Lerp(_blendXFrom, _blendXTo, Smooth(BlendT));
+        float CurrentBlendY => Mathf.Lerp(_blendYFrom, _blendYTo, Smooth(BlendT));
         static float Smooth(float t) => t * t * (3f - 2f * t);
 
         /// <summary>Tiến thời gian hiệu ứng và áp lên camera, nền, object. Trả true nếu màu nền/sàn đổi.</summary>
@@ -159,9 +259,30 @@ namespace DashClone.Game
             }
             _alphaCount = w;
 
+            w = 0;
+            for (int i = 0; i < _pulseCount; i++)
+            {
+                var p = _pulses[i];
+                p.Time += dt;
+                float weight;
+                if (p.Time < p.FadeIn) weight = p.Time / p.FadeIn;
+                else if (p.Time < p.FadeIn + p.Hold) weight = 1f;
+                else if (p.Time < p.FadeIn + p.Hold + p.FadeOut) weight = 1f - (p.Time - p.FadeIn - p.Hold) / p.FadeOut;
+                else weight = 0f;
+                foreach (int m in _level.GroupMembers(p.Group)) _levelView.SetPulse(m, p.Color, weight);
+                if (p.Time < p.FadeIn + p.Hold + p.FadeOut) _pulses[w++] = p;
+            }
+            _pulseCount = w;
+
             _zoomTime += dt;
+            _offTime += dt;
+            _blendTime += dt;
             _camera.ViewWidth = _baseViewWidth * CurrentZoom;
-            _camera.ExtraOffsetY = CurrentOffset;
+            _camera.ExtraOffsetX = CurrentOffsetX;
+            _camera.ExtraOffsetY = CurrentOffsetY;
+            if (_staticFollow && _sim != null) SetStaticPoint(_staticGroup);
+            _camera.StaticBlendX = CurrentBlendX;
+            _camera.StaticBlendY = CurrentBlendY;
             return changed;
         }
     }
