@@ -102,6 +102,31 @@ namespace DashClone.Core
         DecoGear = 98,
         DecoLine = 99,
 
+        // Trang trí kiểu Geometry Dash (dải 110..139, cùng quy tắc với 90..99): tấm, cột, thanh, xích, gai, vòng, quầng sáng.
+        DecoSlab = 110,
+        DecoSlopeWide = 111,
+        DecoPillar = 112,
+        DecoPillarTall = 113,
+        DecoBar = 114,
+        DecoBeam = 115,
+        DecoChain = 116,
+        DecoSpikeTiny = 117,
+        DecoSpikeLow = 118,
+        DecoSpikeTall = 119,
+        DecoDot = 120,
+        DecoCircleBig = 121,
+        DecoRingBig = 122,
+        DecoHalo = 123,
+        DecoGlowSmall = 124,
+        DecoGearBig = 125,
+        DecoGearSmall = 126,
+        DecoBlockBig = 127,
+        DecoBlockMini = 128,
+        DecoSquareBig = 129,
+        DecoArrowLong = 130,
+        DecoTriangleBig = 131,
+        DecoSlopeSmall = 132,
+
         // Vật thu thập và khối báo va chạm (FDD 3.7).
         /// <summary>Xu bí mật: chạm là nhặt, hoàn tác khi chết.</summary>
         Coin = 100,
@@ -133,6 +158,22 @@ namespace DashClone.Core
         TriggerCollision = 208,
         /// <summary>Rung camera (strength, interval, duration). Chỉ ảnh hưởng hình ảnh, không đổi vật lý.</summary>
         TriggerShake = 209,
+        /// <summary>Dịch khung nhìn camera (offsetX, offsetY block) trong duration giây. Chỉ ảnh hưởng hình ảnh.</summary>
+        TriggerCameraOffset = 210,
+        /// <summary>Camera đứng yên tại vị trí hiện tại hoặc tại group đích (xOnly / yOnly khóa một trục). Chỉ hình ảnh.</summary>
+        TriggerCameraStatic = 211,
+        /// <summary>Thoát Camera Static: camera bám người chơi lại. Chỉ hình ảnh.</summary>
+        TriggerCameraFollow = 212,
+        /// <summary>Kết thúc level (hoàn thành) sau delay giây, như chạm cột đích.</summary>
+        TriggerEnd = 213,
+        /// <summary>Hiện (on=true) hoặc ẩn (on=false) icon người chơi. Chỉ hình ảnh; vật lý và va chạm giữ nguyên.</summary>
+        TriggerPlayerVisible = 214,
+        /// <summary>Bật (on=true) hoặc tắt (on=false) vệt đuôi của icon. Chỉ hình ảnh.</summary>
+        TriggerPlayerTrail = 215,
+        /// <summary>Đảo hướng chạy ngang như Reverse Portal, nhưng kích hoạt theo x (hoặc touch).</summary>
+        TriggerReverse = 216,
+        /// <summary>Dịch icon chính theo trục Y tới vị trí của group đích (target); X giữ nguyên.</summary>
+        TriggerTeleport = 217,
     }
 
     public enum FormKind : byte

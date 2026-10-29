@@ -506,7 +506,7 @@ namespace DashClone.Tests
             CollectionAssert.Contains(portals, ObjectType.PortalShip);
             CollectionAssert.DoesNotContain(portals, ObjectType.Block);
             Assert.That(EditorPalette.Search("ORB DEN"), Is.EqualTo(new[] { ObjectType.OrbBlack }));
-            Assert.That(EditorPalette.Search("trigger").Count, Is.EqualTo(17), "10 trigger cũ + Rotate, Scale, Follow, Shake (E16) + Count, On Death, Random (E18)");
+            Assert.That(EditorPalette.Search("trigger").Count, Is.EqualTo(25), "17 trigger cũ + Camera Offset/Static/Follow, End, Hide, Trail, Reverse, Teleport");
             Assert.That(EditorPalette.Search("  ").Count, Is.EqualTo(EditorPalette.All.Count));
             foreach (var t in EditorPalette.All)
             {

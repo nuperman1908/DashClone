@@ -33,6 +33,12 @@ namespace DashClone.Core
         /// <summary>Move: độ dời (block).</summary>
         public float MoveX;
         public float MoveY;
+        /// <summary>Move cộng thêm độ dời của người chơi theo trục X / Y trong suốt thời gian chạy (GD: lock to player).</summary>
+        public bool LockX, LockY;
+        /// <summary>Move tới group đích (tham số "dest", 0 = Move theo dx / dy): group target dời sao cho tâm (CenterGroup hoặc object đầu) trùng object đầu của dest.</summary>
+        public int DestGroup;
+        /// <summary>Move tới group đích: 0 cả hai trục, 1 chỉ X, 2 chỉ Y.</summary>
+        public byte DestAxis;
         /// <summary>Thời lượng (giây) của Move/Color/Alpha/Camera.</summary>
         public float Duration;
         /// <summary>Spawn: độ trễ (giây).</summary>
@@ -60,6 +66,8 @@ namespace DashClone.Core
         public int BlockB;
         /// <summary>Chỉ chạy khi được Spawn gọi, không kích hoạt theo x.</summary>
         public bool SpawnOnly;
+        /// <summary>Trigger chạy khi người chơi chạm vào chính nó (tham số "touch"), một lần, không theo x.</summary>
+        public bool TouchOnly;
         /// <summary>Object bắt đầu ở trạng thái ẩn (tham số "hidden"), hiện ra bằng Toggle.</summary>
         public bool StartHidden;
 
@@ -111,6 +119,8 @@ namespace DashClone.Core
         public readonly int[] XTriggers;
         /// <summary>Trigger Touch: luôn theo dõi nút bấm, không chạy theo x.</summary>
         public readonly int[] TouchTriggers;
+        /// <summary>Trigger vị trí có touch=true: chạy một lần khi người chơi chạm vào hộp của nó, không chạy theo x.</summary>
+        public readonly int[] TouchActivated;
         /// <summary>Trigger Collision: luôn theo dõi va chạm, không chạy theo x.</summary>
         public readonly int[] CollisionTriggers;
         /// <summary>Các Collision Block.</summary>
@@ -151,6 +161,7 @@ namespace DashClone.Core
 
             var xt = new List<int>();
             var touch = new List<int>();
+            var touchAct = new List<int>();
             var collision = new List<int>();
             var blocks = new List<int>();
             var coins = new List<int>();
@@ -170,10 +181,13 @@ namespace DashClone.Core
                     case ObjectType.Coin:
                     case ObjectType.CoinUser: coins.Add(i); continue;
                 }
-                if (objects[i].Category == ObjectCategory.Script && !objects[i].SpawnOnly) xt.Add(i);
+                if (objects[i].Category != ObjectCategory.Script) continue;
+                if (objects[i].TouchOnly) touchAct.Add(i);
+                else if (!objects[i].SpawnOnly) xt.Add(i);
             }
             XTriggers = xt.ToArray();
             TouchTriggers = touch.ToArray();
+            TouchActivated = touchAct.ToArray();
             CollisionTriggers = collision.ToArray();
             CollisionBlocks = blocks.ToArray();
             Coins = coins.ToArray();

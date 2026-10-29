@@ -72,7 +72,8 @@ namespace DashClone.Game
             _angle = 0f;
         }
 
-        public void Render(in PlayerState prev, in PlayerState cur, float alpha, float horizontalSpeed, float dt, PhysicsConfig cfg)
+        public void Render(in PlayerState prev, in PlayerState cur, float alpha, float horizontalSpeed, float dt, PhysicsConfig cfg,
+            bool hidden = false, byte trailMode = 0)
         {
             if (!cur.Alive)
             {
@@ -105,7 +106,12 @@ namespace DashClone.Game
             _icon.transform.localRotation = Quaternion.Euler(0f, 0f, _angle);
 
             bool trail = cur.Form == FormKind.Wave || cur.Form == FormKind.Ship || cur.Form == FormKind.Swing || cur.Dashing;
-            _trail.emitting = trail;
+            // Trigger Trail: 1 luôn vẽ vệt, 2 tắt; ẩn icon thì ẩn luôn vệt (root vẫn bật để camera bám theo).
+            if (trailMode == 1) trail = true;
+            else if (trailMode == 2) trail = false;
+            _icon.enabled = !hidden;
+            _glow.enabled = !hidden;
+            _trail.emitting = trail && !hidden;
             _trail.widthMultiplier = cur.Mini ? 0.5f : 1f;
         }
 

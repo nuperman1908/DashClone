@@ -202,6 +202,225 @@ $pg.InterpolationColors = $cb
 $script:g.FillEllipse($pg, (RectF 0 0 1 1))
 End 'Glow'
 
+# ================= TRANG TRÍ KIỂU GEOMETRY DASH (ObjectType 110..132) =================
+# Mỗi sprite vẽ đúng tỉ lệ thật (rộng 1 unit, cao = h/w), thân trắng để SpriteRenderer.color nhuộm màu;
+# chi tiết là lớp đen/trắng trong suốt chồng lên nên vẫn ăn màu. Size trong ObjectVisuals = (rộng, rộng).
+
+# Hình tròn đúng tỉ lệ trên canvas không vuông (r tính theo bề rộng).
+function DiscA($cu, $cv, $r, $brush, $pen) {
+    $rv = $r * $script:cw / $script:ch
+    Ell ($cu - $r) ($cv - $rv) ($cu + $r) ($cv + $rv) $brush $pen
+}
+# Khoét lỗ trong suốt.
+function Hole($u0, $v0, $u1, $v1, $ru) {
+    $script:g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+    $gp = RRPath $u0 $v0 $u1 $v1 $ru
+    $script:g.FillPath((Br ([System.Drawing.Color]::Transparent)), $gp)
+    $gp.Dispose()
+    $script:g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceOver
+}
+function DecoSpike($name, $w, $h) {
+    & Begin $w $h
+    Poly @(0, 0, 1, 0, 0.5, 1) (Br $WHITE) $null
+    Poly @(0.5, 0, 1, 0, 0.5, 1) (Br (Gry 0 46)) $null
+    Line @(0.5, 0.1, 0.5, 0.78) (Pn (Gry 0 80) 0.014)
+    & End $name
+}
+function DecoGear($name, $px, $n, $holes) {
+    & Begin $px $px
+    $step = 2 * [Math]::PI / $n
+    $pts = @()
+    for ($i = 0; $i -lt $n; $i++) {
+        foreach ($t in @(@(0.38, -0.3), @(0.48, -0.19), @(0.48, 0.19), @(0.38, 0.3))) {
+            $a = ($i + $t[1]) * $step
+            $pts += (0.5 + $t[0] * [Math]::Cos($a))
+            $pts += (0.5 + $t[0] * [Math]::Sin($a))
+        }
+    }
+    Poly $pts (Br $WHITE) $null
+    Disc 0.5 0.5 0.32 $null (Pn (Gry 0 70) 0.012)
+    Disc 0.5 0.5 0.15 $null (Pn (Gry 0 70) 0.012)
+    for ($k = 0; $k -lt $holes; $k++) {
+        $a = $k * 2 * [Math]::PI / $holes + 0.3
+        Cut (0.5 + 0.235 * [Math]::Cos($a)) (0.5 + 0.235 * [Math]::Sin($a)) 0.05
+    }
+    Cut 0.5 0.5 0.09
+    & End $name
+}
+function DecoBlock($name, $px, $detail) {
+    & Begin $px $px
+    Rect 0 0 1 1 0 (Br $WHITE) $null
+    Rect 0.07 0.07 0.93 0.93 0 (Br (Gry 0 90)) $null
+    Poly @(0.07, 0.93, 0.07, 0.6, 0.4, 0.93) (Br (Gry 1 40)) $null
+    if ($detail) {
+        $l = Pn (Gry 1 90) 0.012
+        Line @(0.5, 0.13, 0.5, 0.87) $l
+        Line @(0.13, 0.5, 0.87, 0.5) $l
+        Rect 0.13 0.13 0.87 0.87 0.02 $null $l
+        foreach ($p in @(@(0.1, 0.1), @(0.9, 0.1), @(0.1, 0.9), @(0.9, 0.9))) { Disc $p[0] $p[1] 0.016 (Br $WHITE) $null }
+    }
+    & End $name
+}
+
+# ---------- Tấm dày 1x0.5 ----------
+Begin 256 128
+Rect 0 0 1 1 0 (Br $WHITE) $null
+Rect 0 0 1 0.16 0 (Br (Gry 0 40)) $null
+Rect 0.05 0.24 0.95 0.84 0 $null (Pn (Gry 0 70) 0.01)
+Line @(0.05, 0.54, 0.95, 0.54) (Pn (Gry 0 45) 0.008)
+End 'DecoSlab'
+
+# ---------- Dốc rộng 2x1 / dốc nhỏ 0.5 ----------
+Begin 512 256
+Poly @(0, 0, 1, 0, 1, 1) (Br $WHITE) $null
+Poly @(0.2, 0.08, 0.93, 0.08, 0.93, 0.81) $null (Pn (Gry 0 70) 0.006)
+Poly @(0.4, 0.04, 0.96, 0.04, 0.96, 0.6) (Br (Gry 0 30)) $null
+End 'DecoSlopeWide'
+
+Begin 128 128
+Poly @(0, 0, 1, 0, 1, 1) (Br $WHITE) $null
+Poly @(0.25, 0.1, 0.9, 0.1, 0.9, 0.75) $null (Pn (Gry 0 70) 0.03)
+End 'DecoSlopeSmall'
+
+# ---------- Cột 0.5x1 và cột cao 0.5x3: thân + hai mũ cột, rãnh dọc ----------
+Begin 128 256
+Rect 0.12 0 0.88 1 0 (Br $WHITE) $null
+Rect 0 0.92 1 1 0 (Br $WHITE) $null
+Rect 0 0 1 0.08 0 (Br $WHITE) $null
+Rect 0.12 0.08 0.88 0.92 0 (Br (Gry 0 30)) $null
+Line @(0.12, 0.915, 0.88, 0.915) (Pn (Gry 0 90) 0.02)
+Line @(0.12, 0.085, 0.88, 0.085) (Pn (Gry 0 90) 0.02)
+$fl = Pn (Gry 0 60) 0.03
+Line @(0.38, 0.14, 0.38, 0.86) $fl
+Line @(0.62, 0.14, 0.62, 0.86) $fl
+End 'DecoPillar'
+
+Begin 128 768
+Rect 0.12 0 0.88 1 0 (Br $WHITE) $null
+Rect 0 0.975 1 1 0 (Br $WHITE) $null
+Rect 0 0 1 0.025 0 (Br $WHITE) $null
+Rect 0.12 0.025 0.88 0.975 0 (Br (Gry 0 30)) $null
+foreach ($vv in @(0.025, 0.34, 0.66, 0.975)) { Line @(0.12, $vv, 0.88, $vv) (Pn (Gry 0 90) 0.02) }
+$fl = Pn (Gry 0 60) 0.03
+Line @(0.38, 0.04, 0.38, 0.96) $fl
+Line @(0.62, 0.04, 0.62, 0.96) $fl
+End 'DecoPillarTall'
+
+# ---------- Thanh dài 3x0.125 và dầm 2x0.25 ----------
+Begin 768 32
+Rect 0 0 1 1 0 (Br $WHITE) $null
+Line @(0.01, 0.5, 0.99, 0.5) (Pn (Gry 0 70) 0.003)
+Rect 0 0 1 0.3 0 (Br (Gry 0 35)) $null
+End 'DecoBar'
+
+Begin 512 64
+Rect 0 0 1 1 0 (Br $WHITE) $null
+Rect 0 0 1 0.22 0 (Br (Gry 0 40)) $null
+Rect 0.02 0.28 0.98 0.78 0 $null (Pn (Gry 0 70) 0.005)
+for ($k = 0; $k -lt 9; $k++) { DiscA (0.1 + $k * 0.1) 0.53 0.011 (Br (Gry 0 80)) $null }
+End 'DecoBeam'
+
+# ---------- Mắt xích 0.35x0.6: một mắt hình thoi tròn có lỗ ----------
+Begin 112 192
+Rect 0.04 0.02 0.96 0.98 0.4 (Br $WHITE) $null
+Rect 0.1 0.07 0.9 0.93 0.35 $null (Pn (Gry 0 60) 0.014)
+Hole 0.3 0.26 0.7 0.74 0.2
+End 'DecoChain'
+
+# ---------- Gai li ti 0.4 / thấp 1x0.5 / dài 0.6x1.5 ----------
+DecoSpike 'DecoSpikeTiny' 128 128
+DecoSpike 'DecoSpikeLow' 256 128
+DecoSpike 'DecoSpikeTall' 192 480
+
+# ---------- Chấm nhỏ 0.25 ----------
+Begin 64 64
+Ell 0.02 0.02 0.98 0.98 (Br $WHITE) $null
+Disc 0.5 0.5 0.28 (Br (Gry 0 34)) $null
+End 'DecoDot'
+
+# ---------- Tròn lớn 2x2: đĩa có các vòng đồng tâm ----------
+Begin 512 512
+Ell 0.01 0.01 0.99 0.99 (Br $WHITE) $null
+Disc 0.5 0.5 0.4 $null (Pn (Gry 0 70) 0.012)
+Disc 0.5 0.5 0.27 (Br (Gry 0 26)) (Pn (Gry 0 70) 0.012)
+Disc 0.5 0.5 0.13 $null (Pn (Gry 0 70) 0.012)
+Disc 0.5 0.5 0.04 (Br (Gry 0 70)) $null
+End 'DecoCircleBig'
+
+# ---------- Vòng lớn 2x2: vành dày, vòng mảnh bên trong, vạch chia ----------
+Begin 512 512
+Ell 0.05 0.05 0.95 0.95 $null (Pn $WHITE 0.08)
+Ell 0.2 0.2 0.8 0.8 $null (Pn (Gry 1 210) 0.012)
+$tick = Pn (Gry 1 210) 0.012
+for ($k = 0; $k -lt 24; $k++) {
+    $a = $k * [Math]::PI / 12
+    Line @((0.5 + 0.3 * [Math]::Cos($a)), (0.5 + 0.3 * [Math]::Sin($a)), (0.5 + 0.36 * [Math]::Cos($a)), (0.5 + 0.36 * [Math]::Sin($a))) $tick
+}
+Ell 0.09 0.09 0.91 0.91 $null (Pn (Gry 0 60) 0.008)
+End 'DecoRingBig'
+
+# ---------- Quầng sáng 3x3: tỏa mềm, hai vành mờ ----------
+Begin 512 512
+$gp = New-Object System.Drawing.Drawing2D.GraphicsPath
+$gp.AddEllipse((RectF 0 0 1 1))
+$pg = New-Object System.Drawing.Drawing2D.PathGradientBrush($gp)
+$cb = New-Object System.Drawing.Drawing2D.ColorBlend(4)
+$cb.Colors = [System.Drawing.Color[]]@((Gry 1 0), (Gry 1 24), (Gry 1 80), (Gry 1 170))
+$cb.Positions = [single[]]@(0, 0.35, 0.7, 1)
+$pg.InterpolationColors = $cb
+$script:g.FillEllipse($pg, (RectF 0 0 1 1))
+Disc 0.5 0.5 0.42 $null (Pn (Gry 1 60) 0.01)
+Disc 0.5 0.5 0.3 $null (Pn (Gry 1 40) 0.008)
+End 'DecoHalo'
+
+# ---------- Đốm sáng nhỏ 0.6: lõi sáng + sao 4 cánh ----------
+Begin 128 128
+$gp = New-Object System.Drawing.Drawing2D.GraphicsPath
+$gp.AddEllipse((RectF 0 0 1 1))
+$pg = New-Object System.Drawing.Drawing2D.PathGradientBrush($gp)
+$cb = New-Object System.Drawing.Drawing2D.ColorBlend(3)
+$cb.Colors = [System.Drawing.Color[]]@((Gry 1 0), (Gry 1 70), (Gry 1 200))
+$cb.Positions = [single[]]@(0, 0.55, 1)
+$pg.InterpolationColors = $cb
+$script:g.FillEllipse($pg, (RectF 0 0 1 1))
+Poly @(0.5, 0.02, 0.58, 0.42, 0.98, 0.5, 0.58, 0.58, 0.5, 0.98, 0.42, 0.58, 0.02, 0.5, 0.42, 0.42) (Br (Gry 1 235)) $null
+Disc 0.5 0.5 0.1 (Br $WHITE) $null
+End 'DecoGlowSmall'
+
+# ---------- Bánh răng lớn 2x2 (12 răng, 4 lỗ) / nhỏ 0.5 (8 răng, 3 lỗ) ----------
+DecoGear 'DecoGearBig' 512 12 4
+DecoGear 'DecoGearSmall' 256 8 3
+
+# ---------- Khối lớn 2x2 (chia ô, bu-lông) / khối mini 0.5 ----------
+DecoBlock 'DecoBlockBig' 512 $true
+DecoBlock 'DecoBlockMini' 128 $false
+
+# ---------- Ô vuông lớn 2x2: khung rỗng có hai đường chéo ----------
+Begin 512 512
+Rect 0 0 1 1 0 (Br $WHITE) $null
+Hole 0.14 0.14 0.86 0.86 0
+$dg = Pn $WHITE 0.035
+Line @(0.14, 0.14, 0.86, 0.86) $dg
+Line @(0.14, 0.86, 0.86, 0.14) $dg
+Rect 0.06 0.06 0.94 0.94 0 $null (Pn (Gry 0 60) 0.008)
+Disc 0.5 0.5 0.06 (Br $WHITE) $null
+End 'DecoSquareBig'
+
+# ---------- Mũi tên dài 1.5x0.75 ----------
+Begin 384 192
+Poly @(0, 0.66, 0.66, 0.66, 0.66, 0.95, 1, 0.5, 0.66, 0.05, 0.66, 0.34, 0, 0.34, 0.1, 0.5) (Br $WHITE) $null
+Poly @(0.66, 0.5, 1, 0.5, 0.66, 0.05) (Br (Gry 0 40)) $null
+Line @(0.16, 0.5, 0.6, 0.5) (Pn (Gry 0 80) 0.008)
+End 'DecoArrowLong'
+
+# ---------- Tam giác lớn 2x2 ----------
+Begin 512 512
+Poly @(0, 0, 1, 0, 0.5, 1) (Br $WHITE) $null
+Poly @(0.145, 0.07, 0.855, 0.07, 0.5, 0.78) (Br (Gry 0 80)) $null
+Poly @(0.5, 0.07, 0.855, 0.07, 0.5, 0.78) (Br (Gry 0 40)) $null
+Poly @(0.145, 0.07, 0.855, 0.07, 0.5, 0.78) $null (Pn (Gry 1 130) 0.01)
+End 'DecoTriangleBig'
+
 # ================= ICON NGƯỜI CHƠI =================
 
 # ---------- Cube: khối bo góc, khung tối, mặt có mắt và miệng ----------

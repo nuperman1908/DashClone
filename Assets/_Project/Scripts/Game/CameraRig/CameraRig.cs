@@ -17,6 +17,13 @@ namespace DashClone.Game
         public float Easing = 6f;
         /// <summary>Độ lệch dọc thêm vào (trigger Camera).</summary>
         public float ExtraOffsetY;
+        /// <summary>Độ lệch ngang thêm vào (trigger Camera Offset).</summary>
+        public float ExtraOffsetX;
+        /// <summary>
+        /// Camera Static: tâm khung nhìn trộn từ vị trí bám người chơi sang (StaticX, StaticY) theo trọng số 0..1 từng trục.
+        /// 0 là bám người chơi như thường; hai trục độc lập để khóa riêng X hoặc Y.
+        /// </summary>
+        public float StaticX, StaticY, StaticBlendX, StaticBlendY;
         /// <summary>Độ rung thêm vào vị trí camera (trigger Shake), đặt lại mỗi khung từ mô phỏng.</summary>
         public float ShakeX, ShakeY;
 
@@ -25,6 +32,9 @@ namespace DashClone.Game
         float _mirror = 1f;
 
         public Camera Camera => _cam;
+        /// <summary>Tâm khung nhìn khung hình trước, chưa cộng lệch và rung (trigger Camera Static lấy làm điểm đóng băng).</summary>
+        public float CenterX { get; private set; }
+        public float CenterY { get; private set; }
 
         public CameraRig(Camera cam)
         {
@@ -94,7 +104,9 @@ namespace DashClone.Game
             _cam.orthographicSize = ViewWidth / aspect * 0.5f;
             // Người chơi ở 1/3 màn hình phía sau hướng chạy.
             float lead = ViewWidth / 6f * direction;
-            _cam.transform.position = new Vector3(playerX + lead + ShakeX, _y + ExtraOffsetY + ShakeY, -10f);
+            CenterX = Mathf.Lerp(playerX + lead, StaticX, StaticBlendX);
+            CenterY = Mathf.Lerp(_y, StaticY, StaticBlendY);
+            _cam.transform.position = new Vector3(CenterX + ExtraOffsetX + ShakeX, CenterY + ExtraOffsetY + ShakeY, -10f);
 
             _cam.ResetProjectionMatrix();
             if (Mathf.Abs(_mirror - 1f) > 0.001f)

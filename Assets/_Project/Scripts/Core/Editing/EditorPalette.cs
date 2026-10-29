@@ -32,11 +32,20 @@ namespace DashClone.Core
             new Group { Name = "Trigger chuyển động (ẩn khi chơi)", Tab = "Vận động", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerRotate,
                 ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerStop } },
             new Group { Name = "Trigger hiệu ứng (ẩn khi chơi)", Tab = "Hiệu ứng", Types = new[] { ObjectType.TriggerColor, ObjectType.TriggerAlpha,
-                ObjectType.TriggerPulse, ObjectType.TriggerCamera, ObjectType.TriggerShake } },
+                ObjectType.TriggerPulse, ObjectType.TriggerCamera, ObjectType.TriggerShake,
+                ObjectType.TriggerCameraOffset, ObjectType.TriggerCameraStatic, ObjectType.TriggerCameraFollow } },
             new Group { Name = "Trigger logic (ẩn khi chơi)", Tab = "Logic", Types = new[] { ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
-                ObjectType.TriggerTouch, ObjectType.TriggerCollision, ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom } },
+                ObjectType.TriggerTouch, ObjectType.TriggerCollision, ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom,
+                ObjectType.TriggerEnd, ObjectType.TriggerReverse, ObjectType.TriggerTeleport,
+                ObjectType.TriggerPlayerVisible, ObjectType.TriggerPlayerTrail } },
             new Group { Name = "Trang trí", Tab = "Trang trí", Types = new[] { ObjectType.DecoSquare, ObjectType.DecoBlock, ObjectType.DecoCircle, ObjectType.DecoRing,
                 ObjectType.DecoTriangle, ObjectType.DecoSlope, ObjectType.DecoGlow, ObjectType.DecoArrow, ObjectType.DecoGear, ObjectType.DecoLine } },
+            new Group { Name = "Trang trí – khối", Tab = "Deco khối", Types = new[] { ObjectType.DecoSlab, ObjectType.DecoBlockBig, ObjectType.DecoBlockMini,
+                ObjectType.DecoSquareBig, ObjectType.DecoPillar, ObjectType.DecoPillarTall, ObjectType.DecoSlopeWide, ObjectType.DecoSlopeSmall, ObjectType.DecoTriangleBig } },
+            new Group { Name = "Trang trí – nét", Tab = "Deco nét", Types = new[] { ObjectType.DecoBar, ObjectType.DecoBeam, ObjectType.DecoChain,
+                ObjectType.DecoSpikeTiny, ObjectType.DecoSpikeLow, ObjectType.DecoSpikeTall, ObjectType.DecoArrowLong } },
+            new Group { Name = "Trang trí – tròn và sáng", Tab = "Deco tròn", Types = new[] { ObjectType.DecoDot, ObjectType.DecoCircleBig, ObjectType.DecoRingBig,
+                ObjectType.DecoHalo, ObjectType.DecoGlowSmall, ObjectType.DecoGearBig, ObjectType.DecoGearSmall } },
         };
 
         static ObjectType[] _all;
@@ -125,6 +134,14 @@ namespace DashClone.Core
                 case ObjectType.TriggerScale: return "Trigger Scale";
                 case ObjectType.TriggerFollow: return "Trigger Follow";
                 case ObjectType.TriggerShake: return "Trigger Shake";
+                case ObjectType.TriggerCameraOffset: return "Trigger Camera Offset";
+                case ObjectType.TriggerCameraStatic: return "Trigger Camera Static";
+                case ObjectType.TriggerCameraFollow: return "Trigger Camera Follow";
+                case ObjectType.TriggerEnd: return "Trigger End";
+                case ObjectType.TriggerPlayerVisible: return "Trigger Hiện/Ẩn icon";
+                case ObjectType.TriggerPlayerTrail: return "Trigger Vệt đuôi";
+                case ObjectType.TriggerReverse: return "Trigger Reverse";
+                case ObjectType.TriggerTeleport: return "Trigger Teleport";
                 case ObjectType.TriggerCount: return "Trigger Count";
                 case ObjectType.TriggerOnDeath: return "Trigger On Death";
                 case ObjectType.TriggerRandom: return "Trigger Random";
@@ -142,6 +159,29 @@ namespace DashClone.Core
                 case ObjectType.DecoArrow: return "Mũi tên";
                 case ObjectType.DecoGear: return "Bánh răng";
                 case ObjectType.DecoLine: return "Thanh mảnh";
+                case ObjectType.DecoSlab: return "Tấm trang trí";
+                case ObjectType.DecoSlopeWide: return "Dốc rộng 2×1";
+                case ObjectType.DecoPillar: return "Cột";
+                case ObjectType.DecoPillarTall: return "Cột cao";
+                case ObjectType.DecoBar: return "Thanh dài";
+                case ObjectType.DecoBeam: return "Dầm";
+                case ObjectType.DecoChain: return "Mắt xích";
+                case ObjectType.DecoSpikeTiny: return "Gai li ti";
+                case ObjectType.DecoSpikeLow: return "Gai thấp";
+                case ObjectType.DecoSpikeTall: return "Gai dài";
+                case ObjectType.DecoDot: return "Chấm nhỏ";
+                case ObjectType.DecoCircleBig: return "Tròn lớn";
+                case ObjectType.DecoRingBig: return "Vòng lớn";
+                case ObjectType.DecoHalo: return "Quầng sáng";
+                case ObjectType.DecoGlowSmall: return "Đốm sáng nhỏ";
+                case ObjectType.DecoGearBig: return "Bánh răng lớn";
+                case ObjectType.DecoGearSmall: return "Bánh răng nhỏ";
+                case ObjectType.DecoBlockBig: return "Khối lớn";
+                case ObjectType.DecoBlockMini: return "Khối mini";
+                case ObjectType.DecoSquareBig: return "Ô vuông lớn";
+                case ObjectType.DecoArrowLong: return "Mũi tên dài";
+                case ObjectType.DecoTriangleBig: return "Tam giác lớn";
+                case ObjectType.DecoSlopeSmall: return "Dốc nhỏ";
                 default: return t.ToString();
             }
         }

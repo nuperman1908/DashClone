@@ -26,6 +26,31 @@ namespace DashClone.Game
         public Sprite Glow { get; }
         public Sprite[] Forms { get; }
 
+        // Trang trí kiểu GD (ObjectType 110..132): mỗi loại một sprite đúng tỉ lệ, cao = h/w đơn vị.
+        public Sprite DecoSlab { get; }
+        public Sprite DecoSlopeWide { get; }
+        public Sprite DecoSlopeSmall { get; }
+        public Sprite DecoPillar { get; }
+        public Sprite DecoPillarTall { get; }
+        public Sprite DecoBar { get; }
+        public Sprite DecoBeam { get; }
+        public Sprite DecoChain { get; }
+        public Sprite DecoSpikeTiny { get; }
+        public Sprite DecoSpikeLow { get; }
+        public Sprite DecoSpikeTall { get; }
+        public Sprite DecoDot { get; }
+        public Sprite DecoCircleBig { get; }
+        public Sprite DecoRingBig { get; }
+        public Sprite DecoHalo { get; }
+        public Sprite DecoGlowSmall { get; }
+        public Sprite DecoGearBig { get; }
+        public Sprite DecoGearSmall { get; }
+        public Sprite DecoBlockBig { get; }
+        public Sprite DecoBlockMini { get; }
+        public Sprite DecoSquareBig { get; }
+        public Sprite DecoArrowLong { get; }
+        public Sprite DecoTriangleBig { get; }
+
         public SpriteFactory()
         {
             White = Load("White");
@@ -39,6 +64,30 @@ namespace DashClone.Game
             Pad = Load("Pad");
             Arrow = Load("Arrow");
             Glow = Load("Glow");
+
+            DecoSlab = Load("DecoSlab");
+            DecoSlopeWide = Load("DecoSlopeWide");
+            DecoSlopeSmall = Load("DecoSlopeSmall");
+            DecoPillar = Load("DecoPillar");
+            DecoPillarTall = Load("DecoPillarTall");
+            DecoBar = Load("DecoBar");
+            DecoBeam = Load("DecoBeam");
+            DecoChain = Load("DecoChain");
+            DecoSpikeTiny = Load("DecoSpikeTiny");
+            DecoSpikeLow = Load("DecoSpikeLow");
+            DecoSpikeTall = Load("DecoSpikeTall");
+            DecoDot = Load("DecoDot");
+            DecoCircleBig = Load("DecoCircleBig");
+            DecoRingBig = Load("DecoRingBig");
+            DecoHalo = Load("DecoHalo");
+            DecoGlowSmall = Load("DecoGlowSmall");
+            DecoGearBig = Load("DecoGearBig");
+            DecoGearSmall = Load("DecoGearSmall");
+            DecoBlockBig = Load("DecoBlockBig");
+            DecoBlockMini = Load("DecoBlockMini");
+            DecoSquareBig = Load("DecoSquareBig");
+            DecoArrowLong = Load("DecoArrowLong");
+            DecoTriangleBig = Load("DecoTriangleBig");
 
             Forms = new Sprite[FormNames.Length];
             for (int i = 0; i < Forms.Length; i++) Forms[i] = Load(FormNames[i]);

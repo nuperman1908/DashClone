@@ -91,10 +91,11 @@ namespace DashClone.Tests
             l.ChannelColors[20] = "#FF0000";
             var st = new ColorChannelState();
             st.Reset(l);
-            foreach (int c in new[] { 5, 9, 20, ColorChannel.Bg, ColorChannel.Ground, ColorChannel.Line, ColorChannel.ObjectColor })
+            foreach (int c in new[] { 5, 9, 20, ColorChannel.Bg, ColorChannel.Ground, ColorChannel.Line, ColorChannel.ObjectColor,
+                ColorChannel.Line3D, ColorChannel.P1, ColorChannel.P2, ColorChannel.Lbg })
                 Assert.That(st.SlotOf(c), Is.GreaterThanOrEqualTo(0), "channel " + c);
             Assert.AreEqual(-1, st.SlotOf(6));
-            Assert.AreEqual(7, st.Count);
+            Assert.AreEqual(ColorChannel.SpecialIds.Length + 3, st.Count, "kênh đặc biệt + 3 kênh người dùng (5, 9, 20)");
             AreRgb(Red, st.GetChannel(20, Rgb.White));
             AreRgb(Rgb.White, st.GetChannel(5, Blue)); // kênh người dùng chưa đặt màu: trắng
             AreRgb(new Rgb(0f, 1f, 0f), st.GetChannel(ColorChannel.Ground, Blue));

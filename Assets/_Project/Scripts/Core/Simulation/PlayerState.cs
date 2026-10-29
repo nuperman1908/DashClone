@@ -49,6 +49,11 @@ namespace DashClone.Core
         /// vận tốc trở lại khoảng thường.
         /// </summary>
         public bool Boosted;
+        /// <summary>
+        /// Vừa đảo trọng lực bằng pad/orb/portal: các object đảo trọng lực khác bị bỏ qua cho tới khi người chơi
+        /// rời hết vùng chạm của chúng (dãy pad liền nhau chỉ đảo một lần).
+        /// </summary>
+        public bool GravityLock;
 
         /// <summary>Vùng chơi có biên (ship, ball, UFO, wave, spider, swing, dual).</summary>
         public bool HasCorridor;

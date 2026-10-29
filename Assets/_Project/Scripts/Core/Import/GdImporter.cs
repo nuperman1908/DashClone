@@ -85,19 +85,26 @@ namespace DashClone.Core
             public bool Decoration;
             public LevelData Level;
             public readonly Dictionary<int, Channel> Channels = new Dictionary<int, Channel>();
+            /// <summary>Kênh màu game đã được trigger / trang trí dùng; chỉ những kênh này mới ghi màu gốc vào level.</summary>
+            public readonly HashSet<int> UsedChannels = new HashSet<int>();
+            /// <summary>true = giữ trigger nhắm group có trong file GD dù thành viên chưa nhập được (trigger chạy vô hại, cảnh báo ở validator).</summary>
+            public bool KeepOrphans;
+            /// <summary>Mọi group ID có trong file GD, kể cả của object bị bỏ.</summary>
+            public readonly HashSet<int> RawGroups = new HashSet<int>();
         }
 
         // ------------------------------------------------------------------ Đọc file
 
         /// <summary>Nhập từ nội dung file .gmd (plist XML một level, GDShare/GD 2.2 xuất ra).</summary>
         /// <param name="decoration">false = bỏ mọi trang trí (level nhẹ hơn, chỉ còn phần chơi).</param>
-        public static LevelData ImportGmd(string gmdText, out GdImportReport report, bool decoration = true)
+        /// <param name="keepOrphanTriggers">true = giữ cả trigger nhắm group có trong file GD mà object trong đó chưa nhập được (ví dụ text, trang trí lạ).</param>
+        public static LevelData ImportGmd(string gmdText, out GdImportReport report, bool decoration = true, bool keepOrphanTriggers = false)
         {
             var keys = ParsePlist(gmdText);
             if (!keys.TryGetValue("k4", out string data) || string.IsNullOrEmpty(data))
                 throw new FormatException("File .gmd không có dữ liệu level (khóa k4)");
             string name = keys.TryGetValue("k2", out var n) ? n : "GD Level";
-            var level = ImportLevelString(data, name, out report, decoration);
+            var level = ImportLevelString(data, name, out report, decoration, keepOrphanTriggers);
             if (keys.TryGetValue("k5", out var author)) { level.Author = author; report.Author = author; }
             if (keys.TryGetValue("k3", out var desc)) report.Description = TryDecodeBase64Text(desc);
             if (keys.TryGetValue("k45", out var custom) && custom != "0") report.Song = "Newgrounds/custom song ID " + custom;
@@ -106,13 +113,13 @@ namespace DashClone.Core
         }
 
         /// <summary>Nhập từ chuỗi level (mã hóa base64+gzip như trong file lưu, hoặc đã giải nén).</summary>
-        public static LevelData ImportLevelString(string data, string name, out GdImportReport report, bool decoration = true)
+        public static LevelData ImportLevelString(string data, string name, out GdImportReport report, bool decoration = true, bool keepOrphanTriggers = false)
         {
             string raw = DecodeLevelString(data);
             report = new GdImportReport { Name = name };
             var level = new LevelData { Name = name };
             var parts = raw.Split(';');
-            var ctx = new Context { Decoration = decoration, Level = level };
+            var ctx = new Context { Decoration = decoration, Level = level, KeepOrphans = keepOrphanTriggers };
             ReadHeader(parts[0], ctx);
 
             float maxX = 0f;
@@ -122,6 +129,7 @@ namespace DashClone.Core
                 var o = ParseObject(parts[i]);
                 if (!o.TryGetValue(1, out var idText) || !int.TryParse(idText, NumberStyles.Integer, Inv, out int id)) continue;
                 report.Total++;
+                foreach (int g in Groups(o)) ctx.RawGroups.Add(g);
                 float gx = F(o, 2, 0f);
                 maxX = Math.Max(maxX, gx / Unit);
                 int before = level.Objects.Count;
@@ -141,7 +149,14 @@ namespace DashClone.Core
                 report.Converted--;
                 report.Skip("trigger Spawn tạo vòng lặp");
             }
-            Cleanup(level, report);
+            Cleanup(level, report, ctx);
+
+            // Màu gốc của các kênh còn được dùng (Color/Pulse hoặc trang trí), lấy theo header GD kể cả kênh chép / theo người chơi.
+            var used = new HashSet<int>();
+            foreach (var ob in level.Objects)
+                if (ColorChannel.HasChannelParam(ob) && ColorChannel.TryRead(ob, out int ch)) used.Add(ch);
+            foreach (int ch in used)
+                if (ctx.UsedChannels.Contains(ch)) level.SetBaseColor(ch, ChannelColor(ctx, ch, out _));
 
             level.Objects.Add(new LevelObject(ObjectType.FinishLine, (float)Math.Ceiling(maxX) + 3f, 0f));
             return level;
@@ -151,7 +166,7 @@ namespace DashClone.Core
         /// Bỏ những object chắc chắn vô dụng sau khi đổi: trigger nhắm group chỉ còn trang trí (đã bỏ), bản sao y hệt,
         /// object không group nằm hẳn dưới mặt đất (không trigger nào kéo lên được).
         /// </summary>
-        static void Cleanup(LevelData level, GdImportReport report)
+        static void Cleanup(LevelData level, GdImportReport report, Context ctx)
         {
             var objs = level.Objects;
             int before = objs.Count;
@@ -169,11 +184,26 @@ namespace DashClone.Core
             {
                 var groups = new HashSet<int>();
                 foreach (var o in objs) foreach (int g in o.GroupIds) groups.Add(g);
-                int dead = objs.RemoveAll(o => EditorQueries.TargetsGroup(o.Type) && !groups.Contains((int)o.GetFloat("target", 0f)));
+                if (ctx.KeepOrphans) groups.UnionWith(ctx.RawGroups); // group còn trong file GD thì trigger được giữ
+                int dead = objs.RemoveAll(o => EditorQueries.TargetsGroup(o.Type) && !HasLiveTarget(o, groups));
                 for (int i = 0; i < dead; i++) report.Skip("trigger nhắm group không còn object (đã bỏ)");
                 if (dead == 0) break;
             }
             report.Converted -= before - objs.Count;
+        }
+
+        /// <summary>
+        /// Trigger còn nhắm tới group có object không. Random có hai group đích, chỉ cần một còn sống;
+        /// group tâm (Rotate, Scale) và group được theo (Follow) chỉ là tham chiếu, không phải đích.
+        /// </summary>
+        static bool HasLiveTarget(LevelObject o, HashSet<int> groups)
+        {
+            foreach (string key in EditorQueries.GroupKeys(o.Type))
+            {
+                if (key == "center" || key == "follow" || key == "dest") continue;
+                if (groups.Contains((int)o.GetFloat(key, 0f))) return true;
+            }
+            return false;
         }
 
         static string Key(LevelObject o)
@@ -377,6 +407,13 @@ namespace DashClone.Core
             }
         }
 
+        /// <summary>Kênh màu GD → kênh của game (0 = không có: đen/trắng cố định; P1, P2, 3DL, Lbg đã có kênh riêng).</summary>
+        static int GameChannel(int gdChannel)
+        {
+            if (gdChannel == 1009) gdChannel = ColorChannel.Ground; // GD "kênh sàn" thứ hai: cùng màu mặt đất
+            return ColorChannel.IsValid(gdChannel) ? gdChannel : 0;
+        }
+
         static string Mix(string a, string b, float t)
         {
             LevelSerializer.TryParseColor(a, out float ar, out float ag, out float ab);
@@ -441,22 +478,19 @@ namespace DashClone.Core
         /// <summary>Trigger và object GD không có tương đương (tên hiện trong báo cáo).</summary>
         static readonly Dictionary<int, string> Unsupported = new Dictionary<int, string>
         {
-            { 1346, "trigger Rotate" }, { 1347, "trigger Follow" }, { 1520, "trigger Shake" }, { 1585, "trigger Animate" },
-            { 1595, "trigger Touch" }, { 1611, "trigger Count" }, { 1811, "trigger Instant Count" }, { 1612, "trigger Hide Player" },
-            { 1613, "trigger Show Player" }, { 1616, "trigger Stop" }, { 1812, "trigger On Death" }, { 1814, "trigger Follow Player Y" },
-            { 1815, "trigger Collision" }, { 1817, "trigger Pickup" }, { 1818, "trigger BG Effect On" }, { 1819, "trigger BG Effect Off" },
-            { 1912, "trigger Random" }, { 1914, "trigger Camera Static" }, { 1916, "trigger Camera Offset" }, { 1917, "trigger Reverse" },
+            { 1585, "trigger Animate" },
+            { 1811, "trigger Instant Count" }, { 1814, "trigger Follow Player Y" },
+            { 1817, "trigger Pickup" }, { 1818, "trigger BG Effect On" }, { 1819, "trigger BG Effect Off" },
             { 1915, "trigger Don't Fade" }, { 1932, "trigger Stop Jump/Player Control" }, { 1934, "trigger Song" },
             { 1935, "trigger Time Warp" }, { 2015, "trigger Camera Rotate" }, { 2016, "trigger Camera Guide" },
-            { 2062, "trigger Camera Edge" }, { 2067, "trigger Scale" }, { 2068, "trigger Advanced Random" },
-            { 2899, "trigger Options (2.2)" }, { 3022, "trigger Teleport (2.2)" }, { 3600, "trigger End (2.2)" },
-            { 3610, "trigger Edit Area (2.2)" }, { 32, "trigger Enable Trail" }, { 33, "trigger Disable Trail" },
+            { 2062, "trigger Camera Edge" }, { 2068, "trigger Advanced Random" },
+            { 2899, "trigger Options (2.2)" },
+            { 3610, "trigger Edit Area (2.2)" },
             { 22, "trigger Transition" }, { 23, "trigger Transition" }, { 24, "trigger Transition" }, { 25, "trigger Transition" },
             { 26, "trigger Transition" }, { 27, "trigger Transition" }, { 28, "trigger Transition" }, { 55, "trigger Transition" },
             { 56, "trigger Transition" }, { 57, "trigger Transition" }, { 58, "trigger Transition" }, { 59, "trigger Transition" },
-            { 1594, "orb Toggle" }, { 3027, "orb Teleport (2.2)" },
-            { 1329, "coin bí mật" }, { 142, "coin bí mật" }, { 1275, "chìa khóa / vật nhặt" }, { 1587, "vật nhặt" },
-            { 1589, "vật nhặt" }, { 1598, "vật nhặt" }, { 1614, "vật nhặt" }, { 1816, "khối Collision" },
+            { 3027, "orb Teleport (2.2)" },
+            { 1275, "chìa khóa / vật nhặt" }, { 1587, "vật nhặt" }, { 1589, "vật nhặt" }, { 1598, "vật nhặt" },
             { 31, "Start Pos" }, { 3812, "object 2.2" }, { 3823, "object 2.2" },
         };
 
@@ -534,6 +568,13 @@ namespace DashClone.Core
             int z = (int)F(o, 24, 0f);
             if (z == 0) z = defaultZ;
             Param(ob, "color", color);
+            // Giữ cả kênh để Color/Pulse đổi được màu trang trí; "color" là màu dự phòng khi kênh GD không có tương đương.
+            int gameChannel = GameChannel(ch);
+            if (gameChannel > 0)
+            {
+                Param(ob, ColorChannel.ParamKey, ColorChannel.NameOf(gameChannel));
+                ctx.UsedChannels.Add(gameChannel);
+            }
             Param(ob, "z", DecoLayer(z));
             if (opacity < 0.999f) Param(ob, "opacity", (double)opacity);
             // Bánh răng GD tự quay; khóa 98 tắt quay.
@@ -560,7 +601,8 @@ namespace DashClone.Core
                 return ob;
             }
 
-            if (TryTrigger(id, o, x, Make, report)) return;
+            if (TryTrigger(id, o, x, Make, report, ctx)) return;
+            if (TryUtility(id, o, (float)Math.Sqrt(sx * sy), Make, report)) return;
 
             if (Direct.TryGetValue(id, out var direct))
             {
@@ -701,37 +743,165 @@ namespace DashClone.Core
 
         // ------------------------------------------------------------------ Trigger
 
-        static bool TryTrigger(int id, Dictionary<int, string> o, float x, Func<ObjectType, LevelObject> make, GdImportReport report)
+        /// <summary>Group đích của trigger GD (khóa 51).</summary>
+        static double Target(Dictionary<int, string> o) => (int)F(o, 51, 0f);
+
+        /// <summary>Easing (khóa 30: 0 không, 1 in-out, 2 in, 3 out) và rate (khóa 85) của GD → tham số easing, rate.</summary>
+        static void Ease(Dictionary<string, object> p, Dictionary<int, string> o, GdImportReport report, string what)
+        {
+            int e = (int)F(o, 30, 0f);
+            p["easing"] = e == 0 ? "linear" : e == 2 ? "easeIn" : e == 3 ? "easeOut" : "inOut";
+            if (e > 3) report.Approx("easing " + what + " khác in-out/in/out (đổi thành in-out)");
+            if (e != 0 && o.ContainsKey(85)) p["rate"] = (double)Clamp(F(o, 85, 2f), 0.1f, 20f);
+        }
+
+        /// <summary>Trigger GD → trigger của game. Trả false nếu id không phải trigger đã hỗ trợ.</summary>
+        static bool TryTrigger(int id, Dictionary<int, string> o, float x, Func<ObjectType, LevelObject> make, GdImportReport report, Context ctx)
         {
             LevelObject t;
+            bool positional = true; // false: chạy theo sự kiện (chạm, va chạm, chết, đếm), không theo vị trí x
             switch (id)
             {
                 case 901: // Move
-                    if (B(o, 58) || B(o, 59) || B(o, 100)) { report.Skip("trigger Move khóa theo người chơi / tới đích"); return true; }
+                    if (B(o, 100) && (int)F(o, 71, 0f) <= 0) { report.Skip("trigger Move tới group đích thiếu group đích"); return true; }
                     t = make(ObjectType.TriggerMove);
                     t.Params = new Dictionary<string, object>
                     {
-                        { "target", (double)(int)F(o, 51, 0f) },
+                        { "target", Target(o) },
                         { "dx", (double)(F(o, 28, 0f) / Unit) },
                         { "dy", (double)(F(o, 29, 0f) / Unit) },
                         { "duration", (double)F(o, 10, 0.5f) },
-                        { "easing", F(o, 30, 0f) == 0f ? "linear" : "inOut" },
                     };
-                    if (F(o, 30, 0f) > 1f) report.Approx("easing Move khác in-out (đổi thành in-out)");
+                    if (B(o, 100)) // Move to target: group tâm (395) dời tới object của group đích (71)
+                    {
+                        t.Params["dest"] = (double)(int)F(o, 71, 0f);
+                        int center = (int)F(o, 395, 0f);
+                        if (center > 0) t.Params["center"] = (double)center;
+                        int axis = (int)F(o, 101, 0f);
+                        if (axis == 1) t.Params["destAxis"] = "x";
+                        else if (axis == 2) t.Params["destAxis"] = "y";
+                        report.Approx("trigger Move tới group đích (vị trí đích tính một lần lúc kích hoạt)");
+                    }
+                    if (B(o, 58)) t.Params["lockX"] = true; // khóa theo người chơi
+                    if (B(o, 59)) t.Params["lockY"] = true;
+                    Ease(t.Params, o, report, "Move");
                     break;
                 case 1049: // Toggle
                     t = make(ObjectType.TriggerToggle);
-                    t.Params = new Dictionary<string, object> { { "target", (double)(int)F(o, 51, 0f) }, { "on", B(o, 56) } };
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) }, { "on", B(o, 56) } };
                     break;
                 case 1268: // Spawn
                     t = make(ObjectType.TriggerSpawn);
-                    t.Params = new Dictionary<string, object> { { "target", (double)(int)F(o, 51, 0f) }, { "delay", (double)F(o, 63, 0f) } };
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) }, { "delay", (double)F(o, 63, 0f) } };
                     break;
+                case 1616: // Stop
+                    t = make(ObjectType.TriggerStop);
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) } };
+                    break;
+                case 1346: // Rotate: góc = khóa 68 + 360 × số vòng (khóa 69), tâm quay = khóa 71, khóa 70 = không tự xoay
+                {
+                    t = make(ObjectType.TriggerRotate);
+                    float deg = F(o, 68, 0f) + 360f * F(o, 69, 0f);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) },
+                        { "degrees", (double)Clamp(deg, -LevelBaker.MaxRotateDegrees, LevelBaker.MaxRotateDegrees) },
+                        { "duration", (double)F(o, 10, 0.5f) },
+                    };
+                    Ease(t.Params, o, report, "Rotate");
+                    int center = (int)F(o, 71, 0f);
+                    if (center > 0) t.Params["center"] = (double)center;
+                    if (B(o, 70)) t.Params["lockRot"] = true;
+                    break;
+                }
+                case 2067: // Scale: game chỉ có một hệ số, lấy trung bình nhân của X (khóa 150) và Y (khóa 151)
+                {
+                    t = make(ObjectType.TriggerScale);
+                    float fx = F(o, 150, 1f), fy = F(o, 151, 1f);
+                    if (Math.Abs(fx - fy) > 0.01f) report.Approx("trigger Scale hệ số X khác Y (lấy trung bình nhân)");
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) },
+                        { "factor", (double)Clamp((float)Math.Sqrt(Math.Max(0f, fx) * Math.Max(0f, fy)), LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor) },
+                        { "duration", (double)F(o, 10, 0.5f) },
+                    };
+                    Ease(t.Params, o, report, "Scale");
+                    int center = (int)F(o, 71, 0f);
+                    if (center > 0) t.Params["center"] = (double)center;
+                    break;
+                }
+                case 1347: // Follow: group được theo = khóa 71, hệ số X/Y = khóa 72/73
+                    t = make(ObjectType.TriggerFollow);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) },
+                        { "follow", (double)(int)F(o, 71, 0f) },
+                        { "xMod", (double)Clamp(F(o, 72, 1f), -10f, 10f) },
+                        { "yMod", (double)Clamp(F(o, 73, 1f), -10f, 10f) },
+                        { "duration", (double)F(o, 10, 0f) },
+                    };
+                    break;
+                case 1520: // Shake: biên độ = khóa 75, chu kỳ = khóa 84
+                    t = make(ObjectType.TriggerShake);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "strength", (double)Clamp(F(o, 75, 1f), 0f, LevelBaker.MaxShakeStrength) },
+                        { "interval", (double)Clamp(F(o, 84, 0f), 0f, 5f) },
+                        { "duration", (double)F(o, 10, 0.5f) },
+                    };
+                    break;
+                case 1595: // Touch: khóa 81 = thả nút thì đảo lại, 82 = chỉ khi dual
+                    positional = false;
+                    t = make(ObjectType.TriggerTouch);
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) } };
+                    if (B(o, 81)) t.Params["holdMode"] = true;
+                    if (B(o, 82)) t.Params["dualMode"] = true;
+                    break;
+                case 1815: // Collision: khối A = khóa 80, khối B = khóa 95, kích hoạt khi thôi chạm = khóa 93
+                    positional = false;
+                    t = make(ObjectType.TriggerCollision);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "blockA", (double)(int)Clamp(F(o, 80, 0f), 0f, ParamSchema.MaxBlockId) },
+                        { "blockB", (double)(int)Clamp(F(o, 95, 0f), 0f, ParamSchema.MaxBlockId) },
+                        { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) },
+                    };
+                    if (B(o, 93)) t.Params["onExit"] = true;
+                    break;
+                case 1611: // Count: item = khóa 80, số cần đạt = khóa 77
+                    positional = false;
+                    t = make(ObjectType.TriggerCount);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "target", Target(o) },
+                        { "count", (double)(int)Clamp(F(o, 77, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "activate", B(o, 56) },
+                    };
+                    break;
+                case 1812: // On Death
+                    positional = false;
+                    t = make(ObjectType.TriggerOnDeath);
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) } };
+                    break;
+                case 1912: // Random: xác suất = khóa 10 (≤ 1 coi là tỉ lệ), group khi trúng = khóa 51, khi trượt = khóa 71
+                {
+                    float chance = F(o, 10, 50f);
+                    if (chance <= 1f) chance *= 100f;
+                    t = make(ObjectType.TriggerRandom);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "chance", (double)Clamp(chance, 0f, 100f) },
+                        { "target1", Target(o) },
+                        { "target2", (double)(int)F(o, 71, 0f) },
+                    };
+                    break;
+                }
                 case 1007: // Alpha
                     t = make(ObjectType.TriggerAlpha);
                     t.Params = new Dictionary<string, object>
                     {
-                        { "target", (double)(int)F(o, 51, 0f) },
+                        { "target", Target(o) },
                         { "opacity", (double)Clamp(F(o, 35, 1f), 0f, 1f) },
                         { "duration", (double)F(o, 10, 0.5f) },
                     };
@@ -739,23 +909,25 @@ namespace DashClone.Core
                 case 899: case 29: case 30: // Color
                 {
                     int ch = id == 29 ? 1000 : id == 30 ? 1001 : (int)F(o, 23, 1f);
-                    string channel = ch == 1000 ? "bg" : ch == 1001 || ch == 1009 ? "ground" : null;
-                    if (channel == null) { report.Skip("trigger Color cho kênh màu object"); return true; }
+                    string channel = ChannelParam(ch, ctx);
+                    if (channel == null) { report.Skip("trigger Color cho kênh đen/trắng cố định"); return true; }
                     t = make(ObjectType.TriggerColor);
                     t.Params = new Dictionary<string, object> { { "channel", channel }, { "color", Hex(o) }, { "duration", (double)F(o, 10, 0.5f) } };
                     break;
                 }
                 case 1006: // Pulse
                 {
-                    int ch = (int)F(o, 51, 0f);
-                    string channel = ch == 1000 ? "bg" : ch == 1001 || ch == 1009 ? "ground" : null;
-                    if (F(o, 52, 0f) != 0f || channel == null) { report.Skip("trigger Pulse cho group / kênh màu object"); return true; }
+                    bool groupMode = F(o, 52, 0f) == 1f; // 1 = nhịp sáng lên group, 0 = lên kênh màu
+                    string channel = groupMode ? null : ChannelParam((int)F(o, 51, 0f), ctx);
+                    if (!groupMode && channel == null) { report.Skip("trigger Pulse cho kênh đen/trắng cố định"); return true; }
                     t = make(ObjectType.TriggerPulse);
                     t.Params = new Dictionary<string, object>
                     {
-                        { "channel", channel }, { "color", Hex(o) },
+                        { "color", Hex(o) },
                         { "fadeIn", (double)F(o, 45, 0f) }, { "hold", (double)F(o, 46, 0f) }, { "fadeOut", (double)F(o, 47, 0f) },
                     };
+                    if (groupMode) t.Params["group"] = (double)Target(o);
+                    else t.Params["channel"] = channel;
                     break;
                 }
                 case 1913: // Camera Zoom: zoom GD > 1 là phóng to; game nhân độ rộng khung nhìn.
@@ -764,20 +936,112 @@ namespace DashClone.Core
                     t = make(ObjectType.TriggerCamera);
                     t.Params = new Dictionary<string, object>
                     {
-                        { "zoom", (double)Clamp(z > 0f ? 1f / z : 1f, 0.4f, 3f) }, { "offsetY", 0d }, { "duration", (double)F(o, 10, 0.5f) },
+                        { "zoom", (double)Clamp(z > 0f ? 1f / z : 1f, 0.4f, 3f) }, { "duration", (double)F(o, 10, 0.5f) },
                     };
-                    report.Approx("trigger Camera Zoom (đặt lại lệch Y về 0)");
                     break;
                 }
+                case 1916: // Camera Offset: lệch khung nhìn theo px GD (khóa 28/29, thiếu = 0).
+                    t = make(ObjectType.TriggerCameraOffset);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "offsetX", (double)(F(o, 28, 0f) / Unit) }, { "offsetY", (double)(F(o, 29, 0f) / Unit) },
+                        { "duration", (double)F(o, 10, 0.5f) },
+                    };
+                    break;
+                case 1914: // Camera Static: khóa 110 = thoát static (bám người chơi lại); 71 = group đích; 101 = 1 chỉ X, 2 chỉ Y.
+                {
+                    float axis = F(o, 101, 0f);
+                    if (B(o, 110))
+                    {
+                        t = make(ObjectType.TriggerCameraFollow);
+                        t.Params = new Dictionary<string, object> { { "duration", (double)F(o, 10, 0.5f) } };
+                        break;
+                    }
+                    t = make(ObjectType.TriggerCameraStatic);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", (double)(int)F(o, 71, 0f) }, { "duration", (double)F(o, 10, 0.5f) },
+                        { "follow", B(o, 212) }, { "xOnly", axis == 1f }, { "yOnly", axis == 2f },
+                    };
+                    break;
+                }
+                case 3600: // End: kết thúc level ngay khi chạm tới x của trigger
+                    t = make(ObjectType.TriggerEnd);
+                    t.Params = new Dictionary<string, object> { { "delay", 0.0 } };
+                    break;
+                case 1612: case 1613: // Hide / Show Player
+                    t = make(ObjectType.TriggerPlayerVisible);
+                    t.Params = new Dictionary<string, object> { { "on", id == 1613 } };
+                    break;
+                case 32: case 33: // Enable / Disable Trail
+                    t = make(ObjectType.TriggerPlayerTrail);
+                    t.Params = new Dictionary<string, object> { { "on", id == 32 } };
+                    break;
+                case 1917: // Reverse: đảo hướng chạy như portal đảo chiều
+                    t = make(ObjectType.TriggerReverse);
+                    t.Params = new Dictionary<string, object>();
+                    break;
+                case 3022: // Teleport: game chỉ dịch Y tới group đích (dịch X làm sai thứ tự trigger theo x)
+                    report.Approx("trigger Teleport chỉ dịch Y tới group đích");
+                    t = make(ObjectType.TriggerTeleport);
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) } };
+                    break;
                 default:
                     return false;
             }
             t.Rot = 0f;
             t.FlipX = t.FlipY = false;
+            // Trigger theo sự kiện (chạm, va chạm, chết, đếm) không có spawnOnly / kích hoạt theo vị trí.
+            bool touch = positional && !B(o, 62) && B(o, 11);
             // Trigger chỉ dùng x; GD hay giấu trigger dưới sàn, đưa lên cho dễ thấy trong editor.
-            if (t.Y < 0.5f) t.Y = 0.5f;
-            if (B(o, 62)) t.Params["spawnOnly"] = true;
-            if (B(o, 11)) report.Approx("trigger kích hoạt khi chạm (đổi thành theo vị trí x)");
+            // Trigger kích hoạt khi chạm thì giữ nguyên y: vị trí là chỗ người chơi phải chạm vào.
+            if (!touch && t.Y < 0.5f) t.Y = 0.5f;
+            if (positional && B(o, 62)) t.Params["spawnOnly"] = true;
+            if (touch) t.Params["touch"] = true;
+            return true;
+        }
+
+        /// <summary>Tên kênh màu của game cho kênh GD (null: đen/trắng cố định, game không có). Đánh dấu kênh để ghi màu gốc.</summary>
+        static string ChannelParam(int gdChannel, Context ctx)
+        {
+            int g = GameChannel(gdChannel);
+            if (g == 0) return null;
+            ctx.UsedChannels.Add(g);
+            return ColorChannel.NameOf(g);
+        }
+
+        // ------------------------------------------------------------------ Object tiện ích (xu, toggle orb, collision block, item)
+
+        /// <summary>Object GD không đi qua bảng hitbox: xu, toggle orb, collision block, item.</summary>
+        static bool TryUtility(int id, Dictionary<int, string> o, float scale, Func<ObjectType, LevelObject> make, GdImportReport report)
+        {
+            LevelObject ob;
+            switch (id)
+            {
+                case 1329: // Xu bí mật (bảng GD là hộp 40×40 px, không dùng cho xu của game: xu game tròn bán kính 0.5)
+                    ob = make(ObjectType.Coin);
+                    break;
+                case 142: // Xu người dùng
+                    ob = make(ObjectType.CoinUser);
+                    break;
+                case 1594: // Toggle orb: group đích = khóa 51, bật = khóa 56, multi = khóa 99
+                    ob = make(ObjectType.OrbToggle);
+                    ob.Params = new Dictionary<string, object> { { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) } };
+                    if (B(o, 99)) ob.Params["multi"] = true;
+                    break;
+                case 1816: // Collision block
+                    ob = make(ObjectType.CollisionBlock);
+                    ob.Params = new Dictionary<string, object> { { "blockId", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxBlockId) } };
+                    break;
+                case 1614: // Item (Pickup)
+                    ob = make(ObjectType.ItemPickup);
+                    ob.Params = new Dictionary<string, object> { { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) } };
+                    if (F(o, 77, 1f) != 1f) ob.Params["amount"] = (double)(int)Clamp(F(o, 77, 1f), 1f, ParamSchema.MaxItemId);
+                    break;
+                default:
+                    return false;
+            }
+            if (Math.Abs(scale - 1f) > 0.01f) ob.Scale = Clamp(scale, 0.1f, LevelSerializer.MaxScale);
             return true;
         }
 

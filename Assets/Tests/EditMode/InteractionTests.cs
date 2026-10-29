@@ -160,6 +160,17 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Overlapping_Blue_Pads_Flip_Gravity_Once()
+        {
+            var level = TestUtil.Flat(FormKind.Ball)
+                .Add(ObjectType.PadBlue, 2.5f, 0.5f)
+                .Add(ObjectType.PadBlue, 2.5f, 0.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(sim.Players[0].Gravity, Is.EqualTo(-1));
+        }
+
+        [Test]
         public void Orb_Requires_Press()
         {
             var level = TestUtil.Flat().Add(ObjectType.OrbYellow, 3f, 1f);

@@ -143,8 +143,8 @@ namespace DashClone.Tests
                 "1,1049,2,15,3,45,51,4,56,1;" +                       // Toggle bật
                 "1,1268,2,15,3,75,51,9,63,0.25;" +                    // Spawn
                 "1,899,2,15,3,105,23,1000,7,255,8,0,9,0,10,1;" +      // Color nền
-                "1,1006,2,15,3,135,51,4,52,1;" +                      // Pulse group → bỏ
-                "1,1346,2,15,3,165;" +                                // Rotate → bỏ
+                "1,1006,2,15,3,135,51,4,52,1;" +                      // Pulse group → giữ (group=4)
+                "1,1585,2,15,3,165;" +                                // Animate → bỏ
                 "1,901,2,15,3,195,51,9,28,30,62,1,57,9;" +            // Move chỉ chạy khi Spawn
                 "1,1,2,45,3,15,57,4;", out var r);
             var move = l.Objects.First(o => o.Type == ObjectType.TriggerMove);
@@ -158,8 +158,124 @@ namespace DashClone.Tests
             Assert.That(color.GetString("channel", ""), Is.EqualTo("bg"));
             Assert.That(color.GetString("color", ""), Is.EqualTo("#FF0000"));
             Assert.That(l.Objects.Last(o => o.Type == ObjectType.TriggerMove).GetBool("spawnOnly", false), Is.True);
-            Assert.That(r.Skipped.Keys, Has.Some.Contains("Pulse"));
-            Assert.That(r.Skipped.Keys, Has.Some.Contains("Rotate"));
+            Assert.That(One(l, ObjectType.TriggerPulse).GetFloat("group", 0f), Is.EqualTo(4f));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Pulse"));
+            Assert.That(r.Skipped.Keys, Has.Some.Contains("Animate"));
+        }
+
+        [Test]
+        public void Converts_Rotate_Scale_Follow_Shake_Stop()
+        {
+            var l = Import(
+                "1,1346,2,15,3,15,51,5,68,90,69,1,10,2,30,2,85,3,71,6,70,1;" + // Rotate 90° + 1 vòng, in, tâm group 6
+                "1,2067,2,45,3,15,51,5,150,4,151,1,10,1;" +                    // Scale X 4, Y 1 → 2
+                "1,1347,2,75,3,15,51,5,71,6,72,0.5,73,2,10,3;" +               // Follow group 6
+                "1,1520,2,105,3,15,75,3,84,0.2,10,4;" +                        // Shake
+                "1,1616,2,135,3,15,51,5;" +                                    // Stop
+                "1,1,2,45,3,45,57,5;1,1,2,75,3,45,57,6;", out var r);
+            var rot = One(l, ObjectType.TriggerRotate);
+            Assert.That(rot.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(rot.GetFloat("degrees", 0f), Is.EqualTo(450f));
+            Assert.That(rot.GetString("easing", ""), Is.EqualTo("easeIn"));
+            Assert.That(rot.GetFloat("rate", 0f), Is.EqualTo(3f));
+            Assert.That(rot.GetFloat("center", 0f), Is.EqualTo(6f));
+            Assert.That(rot.GetBool("lockRot", false), Is.True);
+            Assert.That(One(l, ObjectType.TriggerScale).GetFloat("factor", 0f), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(r.Approximated.Keys, Has.Some.Contains("Scale"));
+            var follow = One(l, ObjectType.TriggerFollow);
+            Assert.That(follow.GetFloat("follow", 0f), Is.EqualTo(6f));
+            Assert.That(follow.GetFloat("xMod", 0f), Is.EqualTo(0.5f));
+            Assert.That(follow.GetFloat("yMod", 0f), Is.EqualTo(2f));
+            var shake = One(l, ObjectType.TriggerShake);
+            Assert.That(shake.GetFloat("strength", 0f), Is.EqualTo(3f));
+            Assert.That(shake.GetFloat("interval", 0f), Is.EqualTo(0.2f).Within(1e-5));
+            Assert.That(One(l, ObjectType.TriggerStop).GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(LevelValidator.CountErrors(LevelValidator.Check(l)), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Converts_Event_Triggers_Without_Position_Flags()
+        {
+            // Trigger theo sự kiện không nhận spawnOnly và không báo "kích hoạt khi chạm".
+            var l = Import(
+                "1,1595,2,15,3,15,51,5,56,1,81,1,82,1,62,1;" +             // Touch giữ nút, chỉ dual
+                "1,1815,2,45,3,15,51,5,80,2,95,3,93,1,56,1;" +             // Collision A=2 B=3 khi thôi chạm
+                "1,1611,2,75,3,15,51,5,80,7,77,4,56,1;" +                  // Count item 7 đạt 4
+                "1,1812,2,105,3,15,51,5,56,1;" +                           // On Death
+                "1,1912,2,135,3,15,10,0.25,51,5,71,6;" +                   // Random 25% (tỉ lệ ≤ 1)
+                "1,1816,2,165,3,30,80,2;" +                                // Collision block 2
+                "1,1816,2,195,3,30,80,3;" +                                // Collision block 3
+                "1,1614,2,225,3,15,80,7,77,2;" +                           // Item 7 ×2
+                "1,1,2,45,3,45,57,5;1,1,2,75,3,45,57,6;", out var r);
+            var touch = One(l, ObjectType.TriggerTouch);
+            Assert.That(touch.GetString("mode", ""), Is.EqualTo("toggle"));
+            Assert.That(touch.GetBool("on", false), Is.True);
+            Assert.That(touch.GetBool("holdMode", false), Is.True);
+            Assert.That(touch.GetBool("dualMode", false), Is.True);
+            Assert.That(touch.HasParam("spawnOnly"), Is.False);
+            var col = One(l, ObjectType.TriggerCollision);
+            Assert.That(col.GetFloat("blockA", 0f), Is.EqualTo(2f));
+            Assert.That(col.GetFloat("blockB", 0f), Is.EqualTo(3f));
+            Assert.That(col.GetBool("onExit", false), Is.True);
+            var count = One(l, ObjectType.TriggerCount);
+            Assert.That(count.GetFloat("item", 0f), Is.EqualTo(7f));
+            Assert.That(count.GetFloat("count", 0f), Is.EqualTo(4f));
+            Assert.That(count.GetBool("activate", false), Is.True);
+            Assert.That(One(l, ObjectType.TriggerOnDeath).GetBool("on", false), Is.True);
+            var rnd = One(l, ObjectType.TriggerRandom);
+            Assert.That(rnd.GetFloat("chance", 0f), Is.EqualTo(25f).Within(1e-4));
+            Assert.That(rnd.GetFloat("target2", 0f), Is.EqualTo(6f));
+            Assert.That(l.Objects.Count(o => o.Type == ObjectType.CollisionBlock), Is.EqualTo(2));
+            var item = One(l, ObjectType.ItemPickup);
+            Assert.That(item.GetFloat("item", 0f), Is.EqualTo(7f));
+            Assert.That(item.GetFloat("amount", 0f), Is.EqualTo(2f));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("nhắm group không còn"), "Random chỉ cần một group đích còn sống");
+            Assert.That(LevelValidator.CountErrors(LevelValidator.Check(l)), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Coins_And_Toggle_Orb_Skip_Gd_Hitbox_Table()
+        {
+            var l = Import("1,1329,2,15,3,45;1,142,2,45,3,45;1,1594,2,75,3,45,51,5,56,1;1,1,2,75,3,15,57,5;", out var r);
+            var coin = One(l, ObjectType.Coin);
+            Assert.That(coin.HasParam(LevelBaker.HitboxWidthParam), Is.False, "hộp 40×40 của bảng GD không áp cho xu game");
+            One(l, ObjectType.CoinUser);
+            var orb = One(l, ObjectType.OrbToggle);
+            Assert.That(orb.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(orb.GetBool("on", false), Is.True);
+            Assert.That(r.Skipped.Keys, Has.None.Contains("xu"));
+        }
+
+        [Test]
+        public void Color_And_Pulse_Map_User_Channels_And_Fill_Base_Colors()
+        {
+            // Kênh 7 khai báo màu đỏ; Color + Pulse nhắm kênh 7, một khối trang trí dùng kênh 7.
+            const string header = "kS38,1_10_2_20_3_30_6_1000|1_40_2_50_3_60_6_1001|1_255_2_0_3_0_6_7|,kA2,0,kA4,0";
+            var l = Import(
+                "1,899,2,15,3,15,23,7,7,0,8,255,9,0,10,1;" +
+                "1,1006,2,45,3,15,51,7,52,0,7,255,8,255,9,255,45,0.1,46,0.2,47,0.3;" +
+                "1,916,2,105,3,15,21,7;", out var r, header);
+            var color = One(l, ObjectType.TriggerColor);
+            Assert.That(ColorChannel.TryRead(color, out int ch), Is.True);
+            Assert.That(ch, Is.EqualTo(7));
+            Assert.That(color.GetString("color", ""), Is.EqualTo("#00FF00"));
+            var pulse = One(l, ObjectType.TriggerPulse);
+            Assert.That(ColorChannel.TryRead(pulse, out ch), Is.True);
+            Assert.That(ch, Is.EqualTo(7));
+            Assert.That(pulse.GetFloat("hold", 0f), Is.EqualTo(0.2f).Within(1e-5));
+            Assert.That(ColorChannel.TryRead(One(l, ObjectType.DecoSquare), out ch), Is.True);
+            Assert.That(ch, Is.EqualTo(7));
+            Assert.That(l.BaseColorOf(7), Is.EqualTo("#FF0000"), "màu gốc kênh 7 theo header GD");
+            Assert.That(LevelValidator.CountErrors(LevelValidator.Check(l)), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Dead_Triggers_Are_Cleaned_But_Random_With_One_Live_Target_Stays()
+        {
+            var l = Import("1,1912,2,15,3,15,10,50,51,8,71,5;1,1,2,45,3,45,57,5;1,901,2,75,3,15,51,99,28,30;", out var r);
+            Assert.That(l.Objects.Any(o => o.Type == ObjectType.TriggerRandom), Is.True);
+            Assert.That(l.Objects.Any(o => o.Type == ObjectType.TriggerMove), Is.False, "Move nhắm group 99 trống");
+            Assert.That(r.Skipped.Keys, Has.Some.Contains("nhắm group không còn"));
         }
 
         [Test]

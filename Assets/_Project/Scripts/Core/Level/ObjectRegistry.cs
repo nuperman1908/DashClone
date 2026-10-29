@@ -59,6 +59,14 @@ namespace DashClone.Core
                 case ObjectType.TriggerScale:
                 case ObjectType.TriggerFollow:
                 case ObjectType.TriggerShake:
+                case ObjectType.TriggerCameraOffset:
+                case ObjectType.TriggerCameraStatic:
+                case ObjectType.TriggerCameraFollow:
+                case ObjectType.TriggerEnd:
+                case ObjectType.TriggerPlayerVisible:
+                case ObjectType.TriggerPlayerTrail:
+                case ObjectType.TriggerReverse:
+                case ObjectType.TriggerTeleport:
                 case ObjectType.TriggerCount:
                 case ObjectType.TriggerOnDeath:
                 case ObjectType.TriggerRandom:
@@ -88,11 +96,32 @@ namespace DashClone.Core
         public static bool IsPortal(ObjectType t) => (int)t >= 10 && (int)t <= 36;
         public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 49;
         public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 59;
+        /// <summary>Object có thể đảo trọng lực khi chạm (dùng cho <see cref="PlayerState.GravityLock"/>).</summary>
+        public static bool FlipsGravity(ObjectType t)
+        {
+            switch (t)
+            {
+                case ObjectType.PadBlue:
+                case ObjectType.OrbBlue:
+                case ObjectType.OrbGreen:
+                case ObjectType.PortalGravityNormal:
+                case ObjectType.PortalGravityFlip:
+                case ObjectType.PortalGravityToggle:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>Trigger chạy theo vị trí x: nhóm 70..76 cũ và dải 200..249 dành cho trigger mới.</summary>
         public static bool IsScriptTrigger(ObjectType t)
             => ((int)t >= 70 && (int)t <= 76) || ((int)t >= 200 && (int)t <= 249);
-        /// <summary>Object trang trí (90..99): chỉ vẽ, không va chạm.</summary>
-        public static bool IsDecoration(ObjectType t) => (int)t >= 90 && (int)t <= 99;
+        /// <summary>Object trang trí (90..99 và 110..139): chỉ vẽ, không va chạm.</summary>
+        public static bool IsDecoration(ObjectType t)
+        {
+            int i = (int)t;
+            return (i >= 90 && i <= 99) || (i >= 110 && i <= 139);
+        }
 
         /// <summary>Lớp vẽ của trang trí (tham số "z"), cùng tên với lớp Z của Geometry Dash. B = sau khối, T = trước khối.</summary>
         public static readonly string[] DecoLayers = { "B4", "B3", "B2", "B1", "T1", "T2", "T3" };

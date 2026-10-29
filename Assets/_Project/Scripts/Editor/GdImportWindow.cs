@@ -32,6 +32,7 @@ namespace DashClone.EditorTools
         string _error = "";
         Vector2 _scroll;
         bool _decoration = true;
+        bool _keepOrphans = true;
 
         [MenuItem("DashClone/Import Geometry Dash Level...", priority = 23)]
         static void Open() => GetWindow<GdImportWindow>("Import GD Level").minSize = new Vector2(460, 420);
@@ -51,14 +52,21 @@ namespace DashClone.EditorTools
         {
             EditorGUILayout.LabelField("Level Geometry Dash (.gmd)", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Xuất level từ GD bằng GDShare / mod Geode thành file .gmd. Khối, gai, cưa, dốc, portal, pad, orb và các trigger " +
-                "Move/Toggle/Spawn/Alpha/Color/Pulse/Zoom được đổi; trang trí đổi sang hình gần nhất (vuông, tròn, vòng, thanh, " +
-                "đốm sáng, bánh răng...) theo màu kênh của level; trigger chưa hỗ trợ bị bỏ (xem báo cáo).",
+                "Xuất level từ GD bằng GDShare / mod Geode thành file .gmd. Khối, gai, cưa, dốc, portal, pad, orb (kể cả nhện và orb bật/tắt), xu, " +
+                "Collision Block, Item và các trigger Move (kể cả khóa theo người chơi)/Rotate/Scale/Follow/Shake/Stop/Toggle/Spawn/Touch/Collision/" +
+                "Count/On Death/Random/Alpha/Color/Pulse (kể cả theo group)/Camera (Zoom/Offset/Static/Follow)/End/Hide Player/Trail/Reverse/Teleport " +
+                "và Move tới group đích (tính vị trí một lần lúc kích hoạt) " +
+                "được đổi; trigger kích hoạt khi chạm (touch) giữ đúng chế độ chạm. Kênh màu gồm cả P1/P2/3DL/Lbg. " +
+                "Trang trí đổi sang hình gần nhất (vuông, tròn, vòng, thanh, đốm sáng, bánh răng...) và giữ kênh màu người dùng; " +
+                "trigger chưa hỗ trợ (Transition, Animate...) bị bỏ hoặc xấp xỉ (xem báo cáo).",
                 MessageType.None);
             bool deco = EditorGUILayout.Toggle("Nhập cả trang trí", _decoration);
-            if (deco != _decoration)
+            bool keep = EditorGUILayout.Toggle(new GUIContent("Giữ trigger nhắm group chưa nhập được",
+                "Trigger nhắm text, trang trí lạ... vẫn được giữ (chạy vô hại, validator cảnh báo group rỗng) thay vì bị bỏ."), _keepOrphans);
+            if (deco != _decoration || keep != _keepOrphans)
             {
                 _decoration = deco;
+                _keepOrphans = keep;
                 if (_path.Length > 0 && File.Exists(_path)) Load(_path);
             }
             using (new EditorGUILayout.HorizontalScope())
@@ -155,7 +163,7 @@ namespace DashClone.EditorTools
             _level = null;
             try
             {
-                _level = GdImporter.ImportGmd(File.ReadAllText(path), out _report, _decoration);
+                _level = GdImporter.ImportGmd(File.ReadAllText(path), out _report, _decoration, _keepOrphans);
                 _name = _level.Name;
                 _fileName = NextFileName(_level.Name);
                 var issues = LevelValidator.Check(_level);

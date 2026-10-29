@@ -130,6 +130,14 @@ namespace DashClone.Game
             Zone(ObjectType.TriggerScale, s, Palette.Pink);
             Zone(ObjectType.TriggerFollow, s, Palette.Cyan);
             Zone(ObjectType.TriggerShake, s, Palette.Orange);
+            Zone(ObjectType.TriggerCameraOffset, s, Palette.Orange);
+            Zone(ObjectType.TriggerCameraStatic, s, Palette.Orange);
+            Zone(ObjectType.TriggerCameraFollow, s, Palette.Orange);
+            Zone(ObjectType.TriggerEnd, s, Palette.Green);
+            Zone(ObjectType.TriggerPlayerVisible, s, Palette.White);
+            Zone(ObjectType.TriggerPlayerTrail, s, Palette.Cyan);
+            Zone(ObjectType.TriggerReverse, s, Palette.Purple);
+            Zone(ObjectType.TriggerTeleport, s, Palette.Blue);
             Zone(ObjectType.TriggerCount, s, Palette.Yellow);
             Zone(ObjectType.TriggerOnDeath, s, Palette.Red);
             Zone(ObjectType.TriggerRandom, s, Palette.Purple);
@@ -154,6 +162,34 @@ namespace DashClone.Game
             Def(ObjectType.DecoGear, s.Saw, Color.white, Vector2.one, order: deco);
             _defs[(int)ObjectType.DecoGear].SpinDegPerSec = -180f;
             Def(ObjectType.DecoLine, s.White, Color.white, new Vector2(1f, 0.12f), order: deco);
+
+            // Trang trí kiểu GD: mỗi loại một sprite riêng (Tools/DrawSprites.ps1), vẽ đúng tỉ lệ nên Size = (rộng, rộng):
+            // cao thật = rộng * (cao png / rộng png). Tham số "scale" nhân thêm lên trên.
+            Def(ObjectType.DecoSlab, s.DecoSlab, Color.white, new Vector2(1f, 1f), order: deco);
+            Def(ObjectType.DecoSlopeWide, s.DecoSlopeWide, Color.white, new Vector2(2f, 2f), order: deco);
+            Def(ObjectType.DecoSlopeSmall, s.DecoSlopeSmall, Color.white, new Vector2(0.5f, 0.5f), order: deco);
+            Def(ObjectType.DecoPillar, s.DecoPillar, Color.white, new Vector2(0.5f, 0.5f), order: deco);
+            Def(ObjectType.DecoPillarTall, s.DecoPillarTall, Color.white, new Vector2(0.5f, 0.5f), order: deco);
+            Def(ObjectType.DecoBar, s.DecoBar, Color.white, new Vector2(3f, 3f), order: deco);
+            Def(ObjectType.DecoBeam, s.DecoBeam, Color.white, new Vector2(2f, 2f), order: deco);
+            Def(ObjectType.DecoChain, s.DecoChain, Color.white, new Vector2(0.35f, 0.35f), order: deco);
+            Def(ObjectType.DecoSpikeTiny, s.DecoSpikeTiny, Color.white, new Vector2(0.4f, 0.4f), order: deco);
+            Def(ObjectType.DecoSpikeLow, s.DecoSpikeLow, Color.white, new Vector2(1f, 1f), order: deco);
+            Def(ObjectType.DecoSpikeTall, s.DecoSpikeTall, Color.white, new Vector2(0.6f, 0.6f), order: deco);
+            Def(ObjectType.DecoDot, s.DecoDot, Color.white, new Vector2(0.25f, 0.25f), order: deco);
+            Def(ObjectType.DecoCircleBig, s.DecoCircleBig, Color.white, new Vector2(2f, 2f), order: deco);
+            Def(ObjectType.DecoRingBig, s.DecoRingBig, Color.white, new Vector2(2f, 2f), order: deco);
+            Def(ObjectType.DecoHalo, s.DecoHalo, Color.white, new Vector2(3f, 3f), order: deco);
+            Def(ObjectType.DecoGlowSmall, s.DecoGlowSmall, Color.white, new Vector2(0.6f, 0.6f), order: deco);
+            Def(ObjectType.DecoGearBig, s.DecoGearBig, Color.white, new Vector2(2f, 2f), order: deco);
+            _defs[(int)ObjectType.DecoGearBig].SpinDegPerSec = -90f;
+            Def(ObjectType.DecoGearSmall, s.DecoGearSmall, Color.white, new Vector2(0.5f, 0.5f), order: deco);
+            _defs[(int)ObjectType.DecoGearSmall].SpinDegPerSec = 240f;
+            Def(ObjectType.DecoBlockBig, s.DecoBlockBig, Color.white, new Vector2(2f, 2f), order: deco);
+            Def(ObjectType.DecoBlockMini, s.DecoBlockMini, Color.white, new Vector2(0.5f, 0.5f), order: deco);
+            Def(ObjectType.DecoSquareBig, s.DecoSquareBig, Color.white, new Vector2(2f, 2f), order: deco);
+            Def(ObjectType.DecoArrowLong, s.DecoArrowLong, Color.white, new Vector2(1.5f, 1.5f), order: deco);
+            Def(ObjectType.DecoTriangleBig, s.DecoTriangleBig, Color.white, new Vector2(2f, 2f), order: deco);
         }
 
         /// <summary>

@@ -42,10 +42,17 @@ namespace DashClone.Core
         public const int Ground = 1001;
         public const int Line = 1002;
         public const int ObjectColor = 1004;
+        public const int Line3D = 1003;
+        public const int P1 = 1005;
+        public const int P2 = 1006;
+        public const int Lbg = 1007;
 
-        /// <summary>Kênh đặc biệt theo thứ tự hiển thị; <see cref="SpecialNames"/> cùng chỉ số.</summary>
-        public static readonly int[] SpecialIds = { Bg, Ground, Line, ObjectColor };
-        public static readonly string[] SpecialNames = { "bg", "ground", "line", "object" };
+        /// <summary>
+        /// Kênh đặc biệt theo thứ tự hiển thị; <see cref="SpecialNames"/> cùng chỉ số. Số theo kênh GD cùng tên
+        /// (3DL, P1, P2, Lbg): màu gốc là màu người chơi / nền sáng hơn, trigger Color và Pulse đổi được như kênh thường.
+        /// </summary>
+        public static readonly int[] SpecialIds = { Bg, Ground, Line, ObjectColor, Line3D, P1, P2, Lbg };
+        public static readonly string[] SpecialNames = { "bg", "ground", "line", "object", "3dl", "p1", "p2", "lbg" };
 
         public static bool IsValid(int channel) => (channel >= 1 && channel <= MaxUser) || IsSpecial(channel);
 

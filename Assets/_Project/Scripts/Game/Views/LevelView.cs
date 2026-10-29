@@ -30,6 +30,9 @@ namespace DashClone.Game
         Color[] _tint = Array.Empty<Color>();
         // Slot kênh màu của object trong Channels (-1 = không theo kênh nào, dùng _tint); màu kênh đè lên màu RGB của _tint, giữ alpha.
         int[] _chan = Array.Empty<int>();
+        // Màu và trọng số nháy tạm của từng object (Pulse theo group), 0 = không nháy.
+        Color[] _pulseC = Array.Empty<Color>();
+        float[] _pulseW = Array.Empty<float>();
         int[] _order = Array.Empty<int>();
         float[] _spin = Array.Empty<float>();
         SpriteRenderer[] _active = Array.Empty<SpriteRenderer>();
@@ -76,6 +79,8 @@ namespace DashClone.Game
             for (int i = 0; i < n; i++) _alpha[i] = 1f;
             _tint = new Color[n];
             _chan = new int[n];
+            _pulseC = new Color[n];
+            _pulseW = new float[n];
             Channels.Reset(level.Source);
             _order = new int[n];
             _spin = new float[n];
@@ -188,13 +193,31 @@ namespace DashClone.Game
 
         public float GetAlpha(int index) => index >= 0 && index < _alpha.Length ? _alpha[index] : 1f;
 
-        /// <summary>Màu của object: màu kênh hiện tại (nếu có) với alpha của loại, không thì màu cố định.</summary>
+        /// <summary>Nháy màu tạm lên object (Pulse theo group): pha <paramref name="color"/> vào màu gốc với trọng số 0..1.</summary>
+        public void SetPulse(int index, Color color, float weight)
+        {
+            if (index < 0 || index >= _pulseW.Length) return;
+            _pulseC[index] = color;
+            _pulseW[index] = Mathf.Clamp01(weight);
+        }
+
+        public void ClearPulses() => Array.Clear(_pulseW, 0, _pulseW.Length);
+
+        /// <summary>Màu của object: màu kênh hiện tại (nếu có) với alpha của loại, không thì màu cố định; rồi pha màu nháy.</summary>
         Color TintOf(int i)
         {
             int slot = _chan[i];
-            if (slot < 0) return _tint[i];
-            var c = Channels.Get(slot);
-            return new Color(c.R, c.G, c.B, _tint[i].a);
+            Color t;
+            if (slot < 0) t = _tint[i];
+            else
+            {
+                var c = Channels.Get(slot);
+                t = new Color(c.R, c.G, c.B, _tint[i].a);
+            }
+            float w = _pulseW[i];
+            if (w <= 0f) return t;
+            var p = _pulseC[i];
+            return new Color(Mathf.Lerp(t.r, p.r, w), Mathf.Lerp(t.g, p.g, w), Mathf.Lerp(t.b, p.b, w), t.a);
         }
 
         void Release(int i)

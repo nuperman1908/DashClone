@@ -72,12 +72,17 @@ namespace DashClone.Core
                 TargetGroup2 = (int)src.GetFloat("target2", 0f),
                 MoveX = src.GetFloat("dx", 0f),
                 MoveY = src.GetFloat("dy", 0f),
+                LockX = src.GetBool("lockX", false),
+                LockY = src.GetBool("lockY", false),
+                DestGroup = (int)src.GetFloat("dest", 0f),
+                DestAxis = (byte)(src.GetString("destAxis", "both") == "x" ? 1 : src.GetString("destAxis", "both") == "y" ? 2 : 0),
                 Duration = Math.Max(0f, src.GetFloat("duration", 0f)),
                 Delay = Math.Max(0f, src.GetFloat("delay", 0f)),
                 Easing = Ease.Mode(src.GetString("easing", "linear")),
                 Rate = Math.Max(0.1f, src.GetFloat("rate", Ease.DefaultRate)),
                 On = src.Type == ObjectType.TriggerCount ? src.GetBool("activate", true)
-                    : src.GetBool("on", src.Type == ObjectType.TriggerOnDeath),
+                    : src.GetBool("on", src.Type == ObjectType.TriggerOnDeath
+                        || src.Type == ObjectType.TriggerPlayerVisible || src.Type == ObjectType.TriggerPlayerTrail),
                 SpawnMode = src.Type == ObjectType.TriggerCount
                     ? src.GetBool("spawn", false)
                     : (src.Type == ObjectType.OrbToggle || src.Type == ObjectType.TriggerTouch || src.Type == ObjectType.TriggerCollision || src.Type == ObjectType.TriggerOnDeath)
@@ -89,6 +94,7 @@ namespace DashClone.Core
                 BlockA = (int)src.GetFloat("blockA", 0f),
                 BlockB = (int)src.GetFloat("blockB", 0f),
                 SpawnOnly = src.GetBool("spawnOnly", false),
+                TouchOnly = src.GetBool("touch", false),
                 StartHidden = src.GetBool("hidden", false),
                 Degrees = Clamp(src.GetFloat("degrees", 90f), -MaxRotateDegrees, MaxRotateDegrees),
                 Factor = Clamp(src.GetFloat("factor", 1f), MinScaleFactor, MaxScaleFactor),

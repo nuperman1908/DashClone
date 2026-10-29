@@ -67,6 +67,7 @@ Ba tab Build/Edit/Delete; 8 form portal; Gravity Down/Up; Normal/Mini; Mirror; D
 | 60–64 | Zone D, J, S, H, F | 65–69 |
 | 70–76 | Trigger Move, Toggle, Color, Alpha, Pulse, Spawn, Camera | 77–89 |
 | 90–99 | Trang trí | ≥100 |
+| 110–139 | Trang trí kiểu GD (đã dùng 110–132, 133–139 dự trữ) | |
 
 Điểm mở rộng: thêm giá trị enum → khai báo trong `ObjectRegistry` (`CategoryOf`, `HitboxOf`, `IsPortal/IsPad/IsOrb/IsDecoration`) → đăng ký `IInteractable` → thêm `ParamSchema.For` → thêm vào `EditorPalette.Groups` và `DisplayName`.
 
@@ -355,6 +356,7 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 | E16 | Trigger chuyển động: Rotate, Scale, Follow, Shake | P1/P2 | R1 |
 | E17 | UX: Select Filter, Go to/Next Free Group, đường nối trigger | P1/P2 | Đã làm (Core có test; Game chưa qua Unity) |
 | E18 | Count/Item, On Death, Random | P2 | Đã làm (Core có test; Game/Editor chưa qua Unity) |
+| E19 | Đồng bộ trigger GD: touch-activated, Camera Offset/Static/Follow, Pulse group + kênh P1/P2/3DL/Lbg, Move khóa người chơi, End/Hide/Trail/Reverse/Teleport | P1 | Đã làm (Core có test; Game chưa qua Unity) |
 
 ---
 
@@ -399,7 +401,7 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - Core có `Rgb` (không dùng `UnityEngine.Color`) và `ColorChannelState`: mỗi kênh một slot gồm tween (Color trigger) và nhịp sáng (Pulse trigger), độc lập nhau. Nền và sàn chỉ là hai kênh đặc biệt. Kênh không có trong level thì `Apply`/`Pulse` không làm gì.
 - Màu gốc của kênh lưu ở `LevelData.ChannelColors` (khối `"channels"` trong JSON, chỉ ghi khi có mục; trắng = mặc định thì bỏ mục). Bg/Ground vẫn dùng `BackgroundColor`/`GroundColor` qua `BaseColorOf`/`SetBaseColor`. Sửa trong bảng thông tin level của editor (dòng "Kênh màu").
 - **Lệch so với bản FDD gốc:** khối nhận tham số tùy chọn **`channel`** (không phải `color`) để khỏi trùng khóa `color` dạng hex của trang trí và trigger. `channel` của trang trí ghi đè `color` hex. `ParamSchema.SupportsChannel` = khối có skin, Saw và trang trí. Trigger Color/Pulse giữ `channel` bắt buộc, mặc định `"bg"`, nên chuỗi mặc định không đổi.
-- Chưa làm: kênh `line` chưa có chỗ vẽ (vẫn lưu và đổi màu được); kênh `object` chỉ nhuộm object tham chiếu thẳng nó; HSV hoãn; `GdImporter` không đổi (chỉ ánh xạ kênh GD 1000 → `bg`, 1001/1009 → `ground`); `LevelEditorWindow` (cửa sổ Unity Editor) chưa có UI kênh.
+- Chưa làm: kênh `line` chưa có chỗ vẽ (vẫn lưu và đổi màu được); kênh `object` chỉ nhuộm object tham chiếu thẳng nó; HSV hoãn; ~~`GdImporter` không đổi~~ (đã nhập kênh màu, xem "Cập nhật GdImporter"); `LevelEditorWindow` (cửa sổ Unity Editor) chưa có UI kênh.
 - Validator báo Error khi `channel` không hợp lệ (`ColorChannel.HasChannelParam`).
 - Test: `Assets/Tests/EditMode/ColorChannelTests.cs`. Phần Game (`TriggerEffects`, `LevelView.Channels`/`TintOf`, `EditorInspector`) chưa được Unity biên dịch để xác minh.
 
@@ -413,7 +415,7 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - **Xu**: `Coin` (bí mật) và `CoinUser` dùng chung `CoinPickup`; trạng thái đã nhặt = `_activated[player][idx]` nên checkpoint tự khôi phục. API: `IsCollected`, `CoinsCollected`, `SecretCoinsCollected`; phát `SimEventType.Coin`. Xu không có `noTouch`.
 - Validator (đều là Cảnh báo): Stop/Touch/Collision thiếu `target` hoặc trỏ group rỗng; Collision có `blockA == blockB`, hoặc mã khác 0 không có Collision Block; hơn `MaxSecretCoins = 3` xu bí mật.
 - Editor: palette thêm nhóm "Xu", Collision Block trong "Khối đặc biệt (ẩn khi chơi)", Stop/Touch/Collision trong "Trigger" (`EditorPalette`, `LevelEditorWindow`). Hình: vùng màu mờ cho trigger/khối (`ObjectVisuals.Zone`), xu là vòng tròn vàng/trắng, `GameApp.HandleEvents` nháy khi nhặt xu.
-- Chưa làm: nhập GD cho các id này; UI đếm xu trên HUD.
+- Chưa làm: ~~nhập GD cho các id này~~ (đã làm, xem "Cập nhật GdImporter"); UI đếm xu trên HUD.
 - Test: `Assets/Tests/EditMode/TriggerLogicTests.cs` (29 test). `dotnet test`: 374 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip` (mong "25 MB", thông báo ghi "64 MB"). Phần Game/Editor (`ObjectVisuals`, `GameApp`, `LevelEditorWindow`) chưa được Unity biên dịch để xác minh.
 
 ### Ghi chú triển khai E16
@@ -427,7 +429,7 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - Snapshot (`Capture/CaptureInto/Restore`) gồm `Motions`, `MotionCount` và trạng thái rung, nên checkpoint khôi phục đúng tác vụ đang chạy.
 - Validator (Cảnh báo): `center` (Rotate/Scale) hoặc `follow` trỏ tới group rỗng; Follow thiếu `follow` hoặc `follow` trùng `target`. `EditorQueries.GroupKeys` thêm `center`/`follow` nên `UsedGroups` và `RemapGroups` (dán sang group mới) cập nhật cả hai khoá.
 - Game/Editor: `LevelView.ApplyMotion` xoay/phóng sprite theo `RotationOf`/`ScaleOf` (bán kính cắt nở theo scale), `CameraRig.ShakeX/ShakeY` do `GameApp` gán từ `ShakeOffset` trước `Follow` (không áp khi tạm dừng), `TriggerEffects.Reset` xoá rung, palette và vùng màu mờ (`EditorPalette`, `ObjectVisuals.Zone`, `LevelEditorWindow`).
-- Chưa làm: nhập GD cho các id này; ~~đường nối trigger tới `center`/`follow` trên canvas editor~~ (đã làm ở E17); `HitboxView` vẫn vẽ hình tĩnh (Move cũng chưa được phản ánh).
+- Chưa làm: ~~nhập GD cho các id này~~ (đã làm, xem "Cập nhật GdImporter"); ~~đường nối trigger tới `center`/`follow` trên canvas editor~~ (đã làm ở E17); `HitboxView` vẫn vẽ hình tĩnh (Move cũng chưa được phản ánh).
 - Test: `Assets/Tests/EditMode/MotionTriggerTests.cs` (32 test); `EditorPanelTests` cập nhật số trigger trong palette 10 → 14. `dotnet test`: 406 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip` (mong "25 MB", thông báo ghi "64 MB"). Phần Game/Editor (`LevelView`, `CameraRig`, `TriggerEffects`, `GameApp`, `ObjectVisuals`, `LevelEditorWindow`) chưa được Unity biên dịch để xác minh.
 
 ### Ghi chú triển khai E17
@@ -451,7 +453,7 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - **Random** (`chance` 0..100 mặc định 50, `target1`, `target2`): tất định, không có trạng thái. Lần tung = hàm băm của (`Tick`, chỉ số object, `RandomSeed`): `(h % 10000)/100 < chance`. Chance 0 không bao giờ trúng, 100 luôn trúng. Trúng thì spawn `target1`, trượt thì spawn `target2` (0 = không làm gì). `GameSimulation.RandomSeed` đổi được để thay kết quả; cùng seed + cùng input thì ra cùng kết quả, kể cả sau Restore.
 - Validator (Cảnh báo): Count thiếu `item`; Random có `target1`/`target2` trỏ group rỗng hoặc thiếu cả hai (Random không bị báo thiếu `target`). `EditorQueries.GroupKeys` cho Random là `target1`/`target2`, nên đường nối trigger và `RemapGroups` cũng xử lý hai khoá này.
 - Editor: palette thêm Item (nhóm "Xu") và ba trigger trong "Trigger" (`EditorPalette`, `LevelEditorWindow`); Item vẽ vòng tròn cyan (`ObjectVisuals`), ba trigger là vùng màu mờ.
-- Chưa làm: nhập GD cho các id này; HUD hiển thị bộ đếm item; item chỉ có một lớp ID số (chưa có tên).
+- Chưa làm: ~~nhập GD cho các id này~~ (đã làm, xem "Cập nhật GdImporter"); HUD hiển thị bộ đếm item; item chỉ có một lớp ID số (chưa có tên).
 - Test: `Assets/Tests/EditMode/CountRandomTests.cs` (kiểm tra đăng ký/schema, cộng item, Count đủ/chưa đủ/activate false/spawn/checkpoint, On Death toggle/spawn/checkpoint, Random chance 0/50/100, target2, tất định từng tick, đổi seed, replay sau checkpoint, validator, serializer); `EditorPanelTests` cập nhật số trigger trong palette 14 → 17. Phần Game/Editor (`GameApp`, `ObjectVisuals`, `LevelEditorWindow`) chưa được Unity biên dịch để xác minh.
 
 ### Chia lại tab palette
@@ -462,6 +464,43 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - **Bố cục 12 tab, 3 hàng:** Tất cả · Khối · Form · Trạng thái / Tốc độ · Pad/Orb · Đặc biệt · Xu/Item / Vận động · Hiệu ứng · Logic · Trang trí.
 - `SelectFilter.OfPaletteGroup(i)` và các nút lọc trong inspector đi theo chỉ số nhóm mới, nên có thêm ba nút lọc Trigger thay cho một.
 - Test: `Assets/Tests/EditMode/PaletteTabsTests.cs` (nhãn tab ngắn và không trùng, mỗi loại đúng một nhóm, ba nhóm trigger phủ đủ 17, tìm "trigger" vẫn đủ). `dotnet test`: 449 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip`. `EditorPaletteView` chưa được Unity biên dịch để xác minh.
+
+### Khối trang trí kiểu Geometry Dash (110–132)
+
+- **Lý do:** dải 90–99 đã đầy (10 hình nền tảng). Tab Deco của GD có nhiều hình có sẵn theo cỡ và dáng (tấm, cột, dầm, xích, gai trang trí, vòng/bánh răng lớn, quầng sáng), nên thêm dải mới **110–139** (đã dùng 110–132, còn 133–139). ID cũ không đổi.
+- **Quy tắc:** `ObjectRegistry.IsDecoration` = 90–99 hoặc 110–139. Mọi nơi dùng nó (`CategoryOf` = None, `ParamSchema` có `color`/`z`/`spin`/`opacity`/`channel`, `LevelBaker` không tính vào điểm cuối, `LevelValidator` không báo trùng, `HitboxView` bỏ qua, `LevelView` vẽ theo `z`) tự áp dụng.
+- **Hình:** mỗi loại một sprite riêng `Resources/Sprites/Deco*.png` (23 file), vẽ bằng `Tools/DrawSprites.ps1` đúng tỉ lệ thật (vd `DecoBar` 768x32, `DecoPillarTall` 128x768). PPU = rộng png nên sprite rộng 1 unit; `ObjectVisuals` đặt `Size = (rộng, rộng)` để cao thật = rộng × (cao png / rộng png). Thân màu trắng để tô bằng `color`, chi tiết là lớp tối/trắng trong suốt; `DecoHalo` và `DecoGlowSmall` đã nướng alpha trong PNG. Thiếu PNG thì `SpriteFactory.Load` ném lỗi, nên phải để Unity import đủ file (kể cả `.meta`). Tham số `scale` nhân thêm lên trên cỡ gốc.
+- **Danh sách (cỡ gốc, đơn vị ô):**
+  - Khối: `DecoSlab` 110 (1×0.5), `DecoSlopeWide` 111 (2×1), `DecoPillar` 112 (0.5×1), `DecoPillarTall` 113 (0.5×3), `DecoBlockBig` 127 (2×2), `DecoBlockMini` 128 (0.5), `DecoSquareBig` 129 (2×2), `DecoTriangleBig` 131 (2×2), `DecoSlopeSmall` 132 (0.5).
+  - Nét: `DecoBar` 114 (3×0.12), `DecoBeam` 115 (2×0.25), `DecoChain` 116 (mắt xích, vòng 0.35×0.6), `DecoSpikeTiny` 117 (0.4), `DecoSpikeLow` 118 (1×0.5), `DecoSpikeTall` 119 (0.6×1.5), `DecoArrowLong` 130 (1.5×0.75).
+  - Tròn và sáng: `DecoDot` 120 (0.25), `DecoCircleBig` 121 (2), `DecoRingBig` 122 (2), `DecoHalo` 123 (quầng 3×3, mờ 0.5), `DecoGlowSmall` 124 (0.6), `DecoGearBig` 125 (2, quay −90°/s), `DecoGearSmall` 126 (0.5, quay 240°/s).
+- **Palette:** ba nhóm mới "Trang trí – khối" (tab "Deco khối"), "Trang trí – nét" ("Deco nét"), "Trang trí – tròn và sáng" ("Deco tròn"); nhóm "Trang trí" gốc giữ nguyên 10 loại. Tổng 13 tab + "Tất cả" = 14, 4 hàng. Tên nhóm vẫn chứa "Trang trí" nên tìm "trang tri" ra cả ba.
+- **Chưa làm:** `GdImporter.DecoType` vẫn ánh xạ theo 11 chữ cái hình cũ; chưa chọn biến thể theo cỡ/dáng của object GD. Tab Deco của GD còn nhiều hình đặc thù (chữ, hạt, icon) nằm ngoài phạm vi (§13).
+- Test: `DecorationTests` thêm 4 test (ID ổn định và trong dải, không có vai trò gameplay và người chơi xuyên qua, có trong palette với tên và tham số, không kéo dài điểm cuối và không báo trùng khi chồng). `dotnet test`: 453 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip`. `ObjectVisuals` và `EditorPaletteView` chưa được Unity biên dịch để xác minh.
+
+### Ghi chú triển khai E19 (đồng bộ trigger GD)
+
+- **Nguồn:** quét `Press Start Full Fix.gmd`; các chỗ `GdImporter.TryTrigger` đang `Skip`/`Approx` được chuyển sang trigger thật. ID mới (chỉ thêm): `TriggerCameraOffset = 210`, `TriggerCameraStatic = 211`, `TriggerCameraFollow = 212`, `TriggerEnd = 213`, `TriggerPlayerVisible = 214`, `TriggerPlayerTrail = 215`, `TriggerReverse = 216`, `TriggerTeleport = 217`. Cả tám nằm trong Script trigger; palette Trigger có 25 loại (Vận động / Hiệu ứng / Logic).
+- **Touch-activated (GD key 11):** mọi trigger có thêm tham số `touch`. Trigger `touch` không chạy theo x mà nổ khi hitbox người chơi chạm hộp 1×1 của nó. Importer đặt `touch=true` khi key 11 bật và không phải `spawnOnly` (key 62; `spawnOnly` thắng). Trigger touch giữ nguyên Y; chỉ trigger theo x mới bị kẹp Y về 0.5.
+- **Camera:** Camera Zoom giữ lệch Y hiện tại khi GD không có tham số; Camera Offset (GD 1916) dịch camera theo `offsetX/offsetY`; Static (GD 1914, dùng cho cả Camera Static) đóng băng camera tại vị trí hiện tại hoặc tại group; Follow trả lại bám người chơi. Chỉ là thị giác (`CameraRig`: `ExtraOffsetX`, cờ static/follow, do `TriggerEffects` điều khiển), không đụng snapshot sim.
+- **Màu:** `ColorChannel.SpecialIds` thêm P1, P2, 3DL (Line3D) và Lbg bên cạnh Bg/Ground/Line/ObjectColor; Color và Pulse lên các kênh này được nhập thay vì Skip. Pulse có `group` (GD key 52 = 1): tô tạm lên các object của group (fadeIn/hold/fadeOut) thay vì Skip.
+- **Move khóa:** `TriggerMove` thêm `lockX`/`lockY` (GD key 58/59): độ dời của group = độ dời người chơi kể từ lúc kích hoạt (trong `Duration`). Gốc người chơi lúc kích hoạt nằm trong snapshot.
+- **Trạng thái người chơi (trong sim, vào snapshot):** `End` kết thúc level sau `delay` (`_endTick`); `PlayerVisible` bật/tắt `IconHidden`; `PlayerTrail` đặt `TrailMode`; `Reverse` lật `Direction` như cổng Reverse; `Teleport` chuyển Y người chơi tới group đích. `PlayerView.Render(..., hidden, trailMode)` đọc các cờ.
+- **Giả định / Approx (chưa xác minh với GD thật):** key tham số của Camera Static (101, 110, 212); ID Trail 32/33; Teleport chỉ dịch Y (Approx); End nhập với delay 0.
+- **Move tới group đích (GD key 100):** `TriggerMove` thêm `dest` (key 71), `center` (key 395, mặc định = group `target`) và `destAxis` (`both`/`x`/`y`, key 101 = 1/2). Khi kích hoạt, sim tính một lần độ dời = vị trí object đầu của `dest` − vị trí object đầu của `center` rồi chạy như Move thường (ghi đè `dx/dy`). Approx: không bám theo `dest` nếu nó đang chuyển động sau đó. `EditorQueries.GroupKeys(Move)` = `target/dest/center` (đổi tên group, validator cảnh báo `dest`/`center` trỏ group rỗng). Importer Skip khi thiếu group đích.
+- **Giữ trigger mồ côi (`keepOrphanTriggers`):** `Cleanup` mặc định xoá trigger nhắm group không còn object (vd text 914, deco lạ). Tham số mới `ImportGmd(..., keepOrphanTriggers)` giữ lại những trigger mà group vẫn xuất hiện trong file GD gốc (`Context.RawGroups`); chúng chạy vô hại và validator chỉ cảnh báo. `GdImportWindow` có toggle "Giữ trigger nhắm group chưa nhập được" (mặc định bật; API mặc định tắt). Trên level mẫu: trigger bị bỏ vì group rỗng 121 → 23 (23 còn lại nhắm group không có trong file).
+- **Vẫn Skip:** Transition (30), Spawn tạo vòng lặp (32), Don't Fade, Follow Player Y, Animate, các id chưa nhận diện (918, 1584, 1327, 1328). Trigger nhắm text 914 vẫn không có tác dụng vì text chưa được nhập. Particle, text 914 và hiệu ứng nền (thuần thị giác) chưa làm.
+- Test: `Assets/Tests/EditMode/GdTriggerParityTests.cs` (20 test: đăng ký/palette, importer cho từng nhóm trên, sim cho touch/End/Reverse/Hide/Trail/Teleport/Move khóa/Move tới đích, trigger mồ côi). Đã cập nhật số liệu trong `ColorChannelTests`, `EditorPanelTests`, `PaletteTabsTests` (17 → 25 trigger) và `TriggerLogicTests`. `dotnet test`: 480/481 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip`; `UnityCompileCheck` 0 lỗi. Chưa chạy EditMode trong Unity, chưa xem Play Mode và chưa chạy bot replay `level_4.replay.json`.
+
+### Cập nhật GdImporter (khớp bộ object hiện tại)
+
+- **Số khoá GD** (key 51 = group đích, 80/95 = block/item, 68–73 = Rotate/Follow...) được nhớ lại, **chưa đối chiếu** với tệp tham chiếu GD vì repo không có; cần thử với vài level thật trước khi tin.
+- **Trigger mới** (`TryTrigger`): Stop 1616, Rotate 1346 (`degrees` = key68 + 360·key69, `center` key71, `lockRot` key70), Scale 2067 (`factor` = √(X·Y), báo gần đúng khi X ≠ Y), Follow 1347, Shake 1520, Touch 1595, Collision 1815, Count 1611, On Death 1812, Random 1912 (`chance` ≤ 1 hiểu là tỉ lệ, nhân 100). Touch/Collision/Count/On Death là trigger theo sự kiện nên **không** nhận `spawnOnly` và không báo "kích hoạt khi chạm → theo vị trí". Easing dùng chung `Ease` (key 30: 0 linear, 1 inOut, 2 easeIn, 3 easeOut; key 85 = rate).
+- **Vật dụng** (`TryUtility`): xu bí mật 1329 → `Coin`, xu người dùng 142 → `CoinUser`, orb bật/tắt 1594 → `OrbToggle`, Collision Block 1816 → `CollisionBlock` (1..999), Item 1614 → `ItemPickup`. Xu không áp hộp 40×40 của bảng GD. Orb/pad nhện 3004/3005 đã có trong `Direct`.
+- **Kênh màu:** Color 899/29/30 và Pulse 1006 nhắm kênh người dùng (`ChannelParam`); kênh người chơi/kênh đặc biệt khác và Pulse theo group bị bỏ kèm lý do. Trang trí ghi tham số `channel`. Màu gốc của các kênh **đang được dùng** lấy từ header GD vào `LevelData.ChannelColors` (kênh không dùng thì không ghi, giữ JSON nhỏ).
+- **Dọn trigger chết:** `Cleanup` dùng `HasLiveTarget` nên Random (không có `target`) không bị xoá khi còn một group đích sống.
+- **Vẫn bỏ:** Animate 1585, Reverse 1917, các trigger 2.2 và hiệu ứng chuyển cảnh/vệt (xem bảng `Unsupported`). Chưa ánh xạ id deco GD sang 110–132 (vẫn dùng 10 hình cũ).
+- Test: `GdImporterTests` thêm 5 test (Rotate/Scale/Follow/Shake/Stop, trigger sự kiện + Collision Block + Item, xu + orb bật/tắt, kênh màu + màu gốc, Random qua `Cleanup`) và đổi test "trigger bị bỏ" từ Rotate sang Animate. `dotnet test`: 458 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip`. `GdImportWindow` (chỉ đổi chữ hướng dẫn) chưa được Unity biên dịch để xác minh.
 
 ---
 
@@ -476,7 +515,7 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 | Orb | Pink, Yellow, Red, Blue, Green, Black, 2 Dash | Spider orb, Toggle orb | | | |
 | Vật thu thập | | Xu bí mật/người dùng | Key | Pickup item | |
 | Trigger | Move, Toggle, Color, Alpha, Pulse, Spawn, Camera | Stop, Touch, Rotate, easing, kênh màu | Scale, Follow, Count, On Death, Random, Collision, Shake | | Shader, Keyframe, Area, Audio, Item đầy đủ |
-| Trang trí | 90–99 | | Z-order | | Icon, Particle, Text, Custom object |
+| Trang trí | 90–99, 110–132, Z-order `B4`…`T3` | | | | Icon, Particle, Text, Custom object |
 | Thuộc tính | Group, layer, hidden, opacity | `noTouch`, kênh màu | Parent group, HSV | High Detail, Scale Lock | Don't Enter/Fade (khi chưa có enter effect) |
 | Level | StartPos, guideline, bookmark, nhạc | | Dual startpos | | Platformer |
 | Editor | Palette, undo, inspector, copy/paste, swipe, template, zip | Select Filter, Go to Group | Đường nối trigger | Warp, Scale XY, Link Controls, Paste State, Build Helper | |

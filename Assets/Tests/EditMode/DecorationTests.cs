@@ -13,6 +13,74 @@ namespace DashClone.Tests
             ObjectType.DecoSlope, ObjectType.DecoGlow, ObjectType.DecoArrow, ObjectType.DecoGear, ObjectType.DecoLine,
         };
 
+        /// <summary>Trang trí kiểu GD (dải 110..139).</summary>
+        static readonly ObjectType[] GdStyle =
+        {
+            ObjectType.DecoSlab, ObjectType.DecoSlopeWide, ObjectType.DecoPillar, ObjectType.DecoPillarTall, ObjectType.DecoBar,
+            ObjectType.DecoBeam, ObjectType.DecoChain, ObjectType.DecoSpikeTiny, ObjectType.DecoSpikeLow, ObjectType.DecoSpikeTall,
+            ObjectType.DecoDot, ObjectType.DecoCircleBig, ObjectType.DecoRingBig, ObjectType.DecoHalo, ObjectType.DecoGlowSmall,
+            ObjectType.DecoGearBig, ObjectType.DecoGearSmall, ObjectType.DecoBlockBig, ObjectType.DecoBlockMini, ObjectType.DecoSquareBig,
+            ObjectType.DecoArrowLong, ObjectType.DecoTriangleBig, ObjectType.DecoSlopeSmall,
+        };
+
+        [Test]
+        public void Gd_Style_Decoration_Ids_Are_Stable_And_In_Range()
+        {
+            Assert.That((int)ObjectType.DecoSlab, Is.EqualTo(110));
+            Assert.That((int)ObjectType.DecoSlopeSmall, Is.EqualTo(132));
+            foreach (var t in GdStyle) Assert.That((int)t, Is.InRange(110, 139), t.ToString());
+            Assert.That(GdStyle.Distinct().Count(), Is.EqualTo(GdStyle.Length));
+            Assert.That(ObjectRegistry.IsDecoration((ObjectType)109), Is.False);
+            Assert.That(ObjectRegistry.IsDecoration((ObjectType)140), Is.False);
+        }
+
+        [Test]
+        public void Gd_Style_Decoration_Has_No_Gameplay_Role_And_Is_Passable()
+        {
+            foreach (var t in GdStyle)
+            {
+                Assert.That(ObjectRegistry.IsDecoration(t), t.ToString());
+                Assert.That(ObjectRegistry.CategoryOf(t), Is.EqualTo(ObjectCategory.None), t.ToString());
+                Assert.That(ObjectRegistry.HandlerOf(t), Is.Null, t.ToString());
+            }
+            var l = TestUtil.Flat();
+            for (int i = 0; i < GdStyle.Length; i++)
+                for (int y = 0; y < 4; y++)
+                    l.Add(GdStyle[i], 5f + i, 0.5f + y);
+            var sim = TestUtil.Sim(l);
+            TestUtil.Run(sim, TestUtil.Seconds(3f), TickInput.None);
+            Assert.That(sim.Status, Is.EqualTo(SimStatus.Running));
+            Assert.That(sim.Players[0].Form, Is.EqualTo(FormKind.Cube));
+        }
+
+        [Test]
+        public void Gd_Style_Decoration_Is_In_Palette_Tabs_With_Params()
+        {
+            foreach (var t in GdStyle)
+            {
+                Assert.That(EditorPalette.GroupOf(t), Is.GreaterThanOrEqualTo(0), t.ToString());
+                Assert.That(EditorPalette.DisplayName(t), Is.Not.EqualTo(t.ToString()), "thiếu tên hiển thị: " + t);
+                Assert.That(ParamSchema.SupportsScale(t), t.ToString());
+                Assert.That(ParamSchema.Defaults(t)["z"], Is.EqualTo(ObjectRegistry.DefaultDecoLayer), t.ToString());
+                Assert.That(ParamSchema.Find(t, "color"), Is.Not.Null, t.ToString());
+            }
+            CollectionAssert.IsSubsetOf(GdStyle, EditorPalette.Search("trang tri"));
+            // Nhóm "Trang trí" gốc giữ nguyên 10 loại.
+            CollectionAssert.AreEquivalent(All, EditorPalette.Groups[EditorPalette.GroupOf(ObjectType.DecoSquare)].Types);
+        }
+
+        [Test]
+        public void Gd_Style_Decoration_Does_Not_Extend_Level_End_Or_Warn_When_Stacked()
+        {
+            var end = new LevelData { Name = "t" };
+            end.Add(ObjectType.Block, 10f, 0.5f).Add(ObjectType.DecoHalo, 300f, 3f);
+            Assert.That(LevelBaker.Bake(end, TestUtil.Config()).FinishX, Is.LessThan(30f));
+
+            var l = TestUtil.Flat();
+            l.Add(ObjectType.DecoPillar, 5f, 0.5f).Add(ObjectType.DecoPillar, 5f, 0.5f);
+            Assert.That(LevelValidator.Check(l).Count(i => i.Message.Contains("trùng")), Is.EqualTo(0));
+        }
+
         [Test]
         public void Decoration_Has_No_Gameplay_Role()
         {

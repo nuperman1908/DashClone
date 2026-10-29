@@ -161,7 +161,10 @@ namespace DashClone.EditorTools
                 ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera,
                 ObjectType.TriggerStop, ObjectType.TriggerTouch, ObjectType.TriggerCollision,
                 ObjectType.TriggerRotate, ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerShake,
-                ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom);
+                ObjectType.TriggerCameraOffset, ObjectType.TriggerCameraStatic, ObjectType.TriggerCameraFollow,
+                ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom,
+                ObjectType.TriggerEnd, ObjectType.TriggerReverse, ObjectType.TriggerTeleport,
+                ObjectType.TriggerPlayerVisible, ObjectType.TriggerPlayerTrail);
 
             scroll.Add(Header("Chơi thử"));
             var pr = new Toggle("Practice") { value = _practice };

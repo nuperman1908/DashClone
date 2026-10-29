@@ -140,6 +140,18 @@ namespace DashClone.Core
                 if (target <= 0) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu tham số target (group đích)", i);
                 else if (!groups.Contains(target)) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trỏ tới group {target} không có object nào", i);
 
+                // Move tới đích: dest và center (0 = không dùng) nếu có đặt thì phải có thật.
+                if (o.Type == ObjectType.TriggerMove)
+                {
+                    foreach (string key in new[] { "dest", "center" })
+                    {
+                        int g = (int)o.GetFloat(key, 0f);
+                        if (g > 0 && !groups.Contains(g))
+                            Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có {key} trỏ tới group {g} không có object nào", i);
+                    }
+                    continue;
+                }
+
                 // Rotate/Scale: center (0 = tâm riêng) và Follow: follow là group tham chiếu, phải có thật.
                 string refKey = o.Type == ObjectType.TriggerFollow ? "follow" : o.Type == ObjectType.TriggerRotate || o.Type == ObjectType.TriggerScale ? "center" : null;
                 if (refKey == null) continue;

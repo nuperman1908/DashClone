@@ -417,7 +417,7 @@ namespace DashClone.Tests
         [Test]
         public void Schema_Has_Expected_Params()
         {
-            Assert.That(ParamSchema.For(ObjectType.TriggerStop).Select(d => d.Key), Is.EquivalentTo(new[] { "target" }));
+            Assert.That(ParamSchema.For(ObjectType.TriggerStop).Select(d => d.Key), Is.EquivalentTo(new[] { "target", "touch" }));
             var touch = ParamSchema.For(ObjectType.TriggerTouch).Select(d => d.Key).ToList();
             Assert.That(touch, Is.SupersetOf(new[] { "target", "mode", "on", "delay", "holdMode", "dualMode" }));
             var col = ParamSchema.For(ObjectType.TriggerCollision).Select(d => d.Key).ToList();

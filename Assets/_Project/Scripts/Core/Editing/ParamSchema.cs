@@ -102,13 +102,33 @@ namespace DashClone.Core
             new ParamDef { Key = "opacity", Label = "Độ mờ", Kind = ParamKind.Float, Default = 1d, Min = 0, Max = 1, Required = false },
         };
 
+        /// <summary>Trigger chạy theo vị trí x (không phải trigger theo sự kiện): có thể đặt touch=true để chạy khi chạm.</summary>
+        public static bool SupportsTouch(ObjectType t)
+        {
+            if (!ObjectRegistry.IsScriptTrigger(t)) return false;
+            return t != ObjectType.TriggerTouch && t != ObjectType.TriggerCollision
+                && t != ObjectType.TriggerCount && t != ObjectType.TriggerOnDeath;
+        }
+
         public static IReadOnlyList<ParamDef> For(ObjectType t)
+        {
+            var core = ForCore(t);
+            if (!SupportsTouch(t)) return core;
+            var list = new List<ParamDef>(core) { B("touch", "Chạy khi chạm (thay vì theo x)", false, false) };
+            return list;
+        }
+
+        static IReadOnlyList<ParamDef> ForCore(ObjectType t)
         {
             switch (t)
             {
                 case ObjectType.TriggerMove:
                     return new[] { G("target", "Group đích", 1), F("dx", "Dịch X (block)", 0), F("dy", "Dịch Y (block)", 2),
-                        F("duration", "Thời gian (s)", 0.5, 0, 60), Ch("easing", "Easing", "inOut", EasingNames), RateDef() };
+                        F("duration", "Thời gian (s)", 0.5, 0, 60), Ch("easing", "Easing", "inOut", EasingNames), RateDef(),
+                        B("lockX", "Cộng thêm độ dời X của người chơi", false, false), B("lockY", "Cộng thêm độ dời Y của người chơi", false, false),
+                        new ParamDef { Key = "dest", Label = "Group đích đến (0 = dùng dx / dy)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false },
+                        new ParamDef { Key = "center", Label = "Group tâm khi Move tới đích (0 = object đầu của target)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false },
+                        new ParamDef { Key = "destAxis", Label = "Trục khi Move tới đích", Kind = ParamKind.Choice, Default = "both", Options = new[] { "both", "x", "y" }, Required = false } };
                 case ObjectType.TriggerToggle:
                     return new[] { G("target", "Group đích", 1), B("on", "Bật", false) };
                 case ObjectType.TriggerSpawn:
@@ -130,9 +150,28 @@ namespace DashClone.Core
                     return new[] { G("target", "Group đích", 1), F("opacity", "Độ mờ", 0.3, 0, 1), F("duration", "Thời gian (s)", 0.5, 0, 60) };
                 case ObjectType.TriggerPulse:
                     return new[] { Cn("channel", "Kênh", "bg"), C("color", "Màu", "#FFFFFF"),
-                        F("fadeIn", "Vào (s)", 0.05, 0, 60), F("hold", "Giữ (s)", 0.05, 0, 60), F("fadeOut", "Ra (s)", 0.3, 0, 60) };
+                        F("fadeIn", "Vào (s)", 0.05, 0, 60), F("hold", "Giữ (s)", 0.05, 0, 60), F("fadeOut", "Ra (s)", 0.3, 0, 60),
+                        new ParamDef { Key = "group", Label = "Group (0 = sáng kênh màu)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false } };
                 case ObjectType.TriggerCamera:
                     return new[] { F("zoom", "Zoom", 1.3, 0.4f, 3f), F("offsetY", "Lệch Y (block)", 0), F("duration", "Thời gian (s)", 1, 0, 60) };
+                case ObjectType.TriggerCameraOffset:
+                    return new[] { F("offsetX", "Lệch X (block)", 0, -100, 100), F("offsetY", "Lệch Y (block)", 0, -100, 100), F("duration", "Thời gian (s)", 0.5, 0, 60) };
+                case ObjectType.TriggerCameraStatic:
+                    return new[] { new ParamDef { Key = "target", Label = "Group đích (0 = vị trí camera hiện tại)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId },
+                        F("duration", "Thời gian (s)", 0.5, 0, 60), B("follow", "Theo group khi group di chuyển", false, false),
+                        B("xOnly", "Chỉ khóa trục X", false, false), B("yOnly", "Chỉ khóa trục Y", false, false) };
+                case ObjectType.TriggerCameraFollow:
+                    return new[] { F("duration", "Thời gian (s)", 0.5, 0, 60) };
+                case ObjectType.TriggerEnd:
+                    return new[] { F("delay", "Trễ (s)", 0, 0, 60) };
+                case ObjectType.TriggerPlayerVisible:
+                    return new[] { B("on", "Hiện icon", true) };
+                case ObjectType.TriggerPlayerTrail:
+                    return new[] { B("on", "Bật vệt đuôi", true) };
+                case ObjectType.TriggerReverse:
+                    return System.Array.Empty<ParamDef>();
+                case ObjectType.TriggerTeleport:
+                    return new[] { G("target", "Group đích (dịch Y tới group)", 1) };
                 case ObjectType.TriggerRotate:
                     return new[] { G("target", "Group đích", 1), F("degrees", "Góc (độ, + = theo chiều kim đồng hồ)", 90, -LevelBaker.MaxRotateDegrees, LevelBaker.MaxRotateDegrees),
                         F("duration", "Thời gian (s)", 1, 0, 60), Ch("easing", "Easing", "inOut", EasingNames), RateDef(),
@@ -213,14 +252,28 @@ namespace DashClone.Core
 
         public static string Help(ObjectType t)
         {
+            string h = HelpCore(t);
+            return SupportsTouch(t) ? h + " touch=true: chạy một lần khi người chơi chạm vào trigger, không chạy theo x." : h;
+        }
+
+        static string HelpCore(ObjectType t)
+        {
             if (ObjectRegistry.IsDecoration(t))
                 return "Trang trí, không va chạm. color=#RRGGBB, z=B4..B1 (sau khối) | T1..T3 (trước khối), opacity, spin (độ/s), hidden.";
             switch (t)
             {
-                case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut|easeIn|easeOut, rate (0.1..20, số mũ của easeIn/easeOut). Group bị Move trở thành object động.";
+                case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut|easeIn|easeOut, rate (0.1..20, số mũ của easeIn/easeOut), lockX / lockY=true (group đi theo người chơi theo trục đó trong suốt duration, cộng với dx / dy). dest (group đích, GD: Move to target): lúc kích hoạt group target dời tới vị trí object đầu của dest (center = group tâm thay cho object đầu của target, destAxis=both|x|y), thay cho dx / dy; dest di chuyển sau đó thì không bị đuổi theo. Group bị Move trở thành object động.";
                 case ObjectType.TriggerToggle: return "target, on=true|false. Object có hidden=true bắt đầu ẩn.";
                 case ObjectType.TriggerSpawn: return "target (group chứa trigger spawnOnly=true), delay (s).";
                 case ObjectType.TriggerStop: return "target. Dừng mọi Move, Rotate, Scale và Follow đang chạy trên group, object giữ nguyên trạng thái hiện tại.";
+                case ObjectType.TriggerCameraOffset: return "offsetX, offsetY (block), duration (s). Dịch khung nhìn camera so với vị trí bám người chơi. Chỉ hình ảnh.";
+                case ObjectType.TriggerCameraStatic: return "target (group để camera nhìn vào, 0 = đứng yên tại vị trí hiện tại), duration (s), follow=true (theo group khi nó di chuyển), xOnly / yOnly (chỉ khóa một trục). Dùng Camera Follow để thoát. Chỉ hình ảnh.";
+                case ObjectType.TriggerCameraFollow: return "duration (s). Thoát Camera Static: camera bám người chơi lại. Chỉ hình ảnh.";
+                case ObjectType.TriggerEnd: return "delay (s). Kết thúc level (hoàn thành) sau delay giây, như chạm cột đích.";
+                case ObjectType.TriggerPlayerVisible: return "on=true|false: hiện hoặc ẩn icon người chơi. Chỉ hình ảnh, vật lý và va chạm giữ nguyên.";
+                case ObjectType.TriggerPlayerTrail: return "on=true|false: bật (luôn vẽ vệt) hoặc tắt vệt đuôi của icon. Chỉ hình ảnh.";
+                case ObjectType.TriggerReverse: return "Không tham số. Đảo hướng chạy ngang như Reverse Portal.";
+                case ObjectType.TriggerTeleport: return "target (group đích). Đặt y của icon chính bằng y của object đầu tiên trong group (kể cả khi đã bị Move); x và vận tốc giữ nguyên.";
                 case ObjectType.TriggerRotate: return "target, degrees (-36000..36000, + = theo chiều kim đồng hồ), duration (s), easing, rate, center (group tâm quay, 0 = tâm riêng), lockRot=true (quay quanh tâm nhưng không tự xoay). Hitbox xoay theo (hộp có hướng); dốc không tự xoay.";
                 case ObjectType.TriggerScale: return "target, factor (0.1..10), duration (s), easing, rate, center (group tâm phóng, 0 = tâm riêng). Chỉ đổi hình ảnh, hitbox giữ nguyên; cỡ hiển thị bị chặn trong [1/16, 16].";
                 case ObjectType.TriggerFollow: return "target (group đi theo), follow (group được theo), xMod, yMod (nhân độ dời), duration (s, 0 = tới khi Stop). Theo độ dời của group follow kể từ lúc kích hoạt.";
@@ -234,9 +287,9 @@ namespace DashClone.Core
                 case ObjectType.TriggerCount: return "item (mã item), count (số cần đạt), target, activate=true|false (hiện/ẩn group), spawn=true (gọi trigger trong group thay vì hiện/ẩn), delay (s, mode spawn). Theo dõi suốt level, chạy đúng một lần khi bộ đếm đạt count.";
                 case ObjectType.TriggerOnDeath: return "target, mode=toggle|spawn, on=true|false. Chạy ngay lúc người chơi chết (mode spawn gọi thẳng trigger trong group, bỏ qua delay). Hiệu ứng được hoàn tác khi hồi checkpoint.";
                 case ObjectType.TriggerRandom: return "chance 0..100 (%), target1 (group spawn khi trúng), target2 (group spawn khi trượt), delay (s). Tất định: kết quả phụ thuộc hạt giống, tick và chỉ số trigger.";
-                case ObjectType.TriggerColor: return "channel=1..999|bg|ground|line|object, color=#RRGGBB, duration (s). Màu gốc của kênh đặt trong thông tin level.";
+                case ObjectType.TriggerColor: return "channel=1..999|bg|ground|line|object|3dl|p1|p2|lbg, color=#RRGGBB, duration (s). Màu gốc của kênh đặt trong thông tin level.";
                 case ObjectType.TriggerAlpha: return "target, opacity 0..1, duration (s). Chỉ ảnh hưởng hình ảnh.";
-                case ObjectType.TriggerPulse: return "channel=1..999|bg|ground|line|object, color, fadeIn, hold, fadeOut (s).";
+                case ObjectType.TriggerPulse: return "channel=1..999|bg|ground|line|object|3dl|p1|p2|lbg, color, fadeIn, hold, fadeOut (s). group (>0): nháy màu lên các object của group thay vì kênh màu (kênh bị bỏ qua).";
                 case ObjectType.TriggerCamera: return "zoom (nhân độ rộng khung nhìn), offsetY (block), duration (s).";
                 case ObjectType.OrbToggle: return "target (group), mode=toggle|spawn, on=true|false (mode toggle: hiện/ẩn group), delay (s, mode spawn), multi, reverse. Bấm khi đang chạm; không đổi trạng thái người chơi.";
                 case ObjectType.PadSpider:

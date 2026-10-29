@@ -82,13 +82,15 @@ namespace DashClone.Core
         static readonly string[] TargetRandomKeys = { "target1", "target2" };
         static readonly string[] TargetCenterKeys = { "target", "center" };
         static readonly string[] TargetFollowKeys = { "target", "follow" };
+        static readonly string[] TargetMoveKeys = { "target", "dest", "center" };
 
-        /// <summary>Mọi tham số của trigger trỏ tới group: "target", thêm "center" (Rotate, Scale) hay "follow" (Follow).</summary>
+        /// <summary>Mọi tham số của trigger trỏ tới group: "target", thêm "center" (Rotate, Scale, Move tới đích), "follow" (Follow) hay "dest" (Move tới đích).</summary>
         public static string[] GroupKeys(ObjectType t)
         {
             if (!TargetsGroup(t)) return Array.Empty<string>();
             if (t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale) return TargetCenterKeys;
             if (t == ObjectType.TriggerRandom) return TargetRandomKeys;
+            if (t == ObjectType.TriggerMove) return TargetMoveKeys;
             return t == ObjectType.TriggerFollow ? TargetFollowKeys : TargetKeys;
         }
 

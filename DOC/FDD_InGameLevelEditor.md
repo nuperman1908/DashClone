@@ -27,7 +27,7 @@ Hiện tại `LevelEditorWindow` chỉ chạy trong Unity Editor (`EditorWindow`
 
 - Chia sẻ online, tài khoản, xếp hạng, tìm level của người khác (GDD 1.1 đã loại).
 - Trigger ngoài 7 loại đã có (Move, Toggle, Spawn, Color, Alpha, Pulse, Camera).
-- Platformer mode, Jetpack, Force block, object tùy biến (art do người chơi tải lên).
+- Platformer mode, Jetpack, Force block, object tùy biến (art do người chơi tải lên; thiết kế riêng ở `FDD_CustomObjects.md`).
 - Tự nhận diện bản quyền của nhạc người chơi chèn vào (chỉ cảnh báo, xem 9.3).
 - Mã hóa lại / chuyển định dạng nhạc, chỉnh sửa âm thanh trong game (cắt, EQ). Nhạc được chép nguyên file.
 - Cộng tác nhiều người cùng sửa một level.
