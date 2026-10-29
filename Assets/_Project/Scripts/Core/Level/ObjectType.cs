@@ -57,6 +57,8 @@ namespace DashClone.Core
         PadYellow = 41,
         PadRed = 42,
         PadBlue = 43,
+        /// <summary>Dịch chuyển tới bề mặt gần nhất phía trên (theo trọng lực) rồi đảo trọng lực.</summary>
+        PadSpider = 44,
 
         // Orb
         OrbPink = 50,
@@ -67,6 +69,10 @@ namespace DashClone.Core
         OrbBlack = 55,
         OrbDashGreen = 56,
         OrbDashPink = 57,
+        /// <summary>Như <see cref="PadSpider"/> nhưng cần bấm khi đang chạm.</summary>
+        OrbSpider = 58,
+        /// <summary>Bấm khi đang chạm để Toggle hoặc Spawn một group, không đổi trạng thái người chơi.</summary>
+        OrbToggle = 59,
 
         // Khối đặc biệt, không hiện khi chơi (GDD 5.4)
         BlockD = 60,
@@ -95,6 +101,38 @@ namespace DashClone.Core
         DecoArrow = 97,
         DecoGear = 98,
         DecoLine = 99,
+
+        // Vật thu thập và khối báo va chạm (FDD 3.7).
+        /// <summary>Xu bí mật: chạm là nhặt, hoàn tác khi chết.</summary>
+        Coin = 100,
+        /// <summary>Xu người dùng: như xu bí mật, tối đa 3 mỗi level.</summary>
+        CoinUser = 101,
+        /// <summary>Khối vô hình, không đặc, không gây chết; chỉ báo va chạm cho <see cref="TriggerCollision"/> qua tham số blockId.</summary>
+        CollisionBlock = 102,
+        /// <summary>Vật phẩm đếm: chạm là nhặt (tham số item, amount), cộng vào bộ đếm item cho <see cref="TriggerCount"/>; hoàn tác khi chết.</summary>
+        ItemPickup = 103,
+
+        // Trigger mở rộng (dải 200..249).
+        /// <summary>Dừng mọi Move đang chạy trên group đích, giữ nguyên vị trí hiện tại.</summary>
+        TriggerStop = 200,
+        /// <summary>Xoay group đích (degrees, theo chiều kim đồng hồ) quanh tâm riêng hoặc quanh tâm group center.</summary>
+        TriggerRotate = 201,
+        /// <summary>Phóng to/thu nhỏ hình vẽ của group đích (factor); hitbox giữ nguyên kích thước.</summary>
+        TriggerScale = 202,
+        /// <summary>Group đích đi theo độ dời của group follow, nhân hệ số xMod, yMod.</summary>
+        TriggerFollow = 203,
+        /// <summary>Kích hoạt khi người chơi bấm trong lúc trigger nằm trong khoảng nhìn.</summary>
+        TriggerTouch = 204,
+        /// <summary>Theo dõi bộ đếm item: khi số item đã nhặt (hoặc cộng bằng pickup) đạt count thì Toggle (activate) hoặc Spawn group đích, một lần.</summary>
+        TriggerCount = 205,
+        /// <summary>Chạy ngay khi người chơi chết (Toggle hoặc Spawn group đích); hoàn tác khi hồi checkpoint.</summary>
+        TriggerOnDeath = 206,
+        /// <summary>Khi icon đi qua x: gieo chance% (tất định), trúng thì spawn target1, trượt thì spawn target2.</summary>
+        TriggerRandom = 207,
+        /// <summary>Kích hoạt khi hai khối (blockA, blockB; 0 = người chơi) bắt đầu hoặc thôi chạm nhau.</summary>
+        TriggerCollision = 208,
+        /// <summary>Rung camera (strength, interval, duration). Chỉ ảnh hưởng hình ảnh, không đổi vật lý.</summary>
+        TriggerShake = 209,
     }
 
     public enum FormKind : byte

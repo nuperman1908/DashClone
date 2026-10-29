@@ -79,6 +79,10 @@ namespace DashClone.Core
         FormChanged,
         /// <summary>Trigger theo x vừa chạy (Object = chỉ số trigger).</summary>
         Script,
+        /// <summary>Nhặt xu (Object = chỉ số xu).</summary>
+        Coin,
+        /// <summary>Nhặt vật phẩm đếm (Object = chỉ số pickup).</summary>
+        Item,
     }
 
     public struct SimEvent

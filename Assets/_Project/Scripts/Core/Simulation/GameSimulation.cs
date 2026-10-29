@@ -36,6 +36,7 @@ namespace DashClone.Core
         readonly bool[][] _activated;
         readonly int[] _query = new int[QueryCapacity];
         readonly int[] _query2 = new int[QueryCapacity];
+        readonly int[] _query3 = new int[QueryCapacity];
         int _currentPlayer;
 
         // ---- Trạng thái trigger (GDD 5.5) ----
@@ -53,6 +54,29 @@ namespace DashClone.Core
         int _spawnCount;
         int _nextXTrigger;
 
+        // ---- Rotate, Scale, Follow, Shake (E16) ----
+        /// <summary>Biên độ rung của Shake mỗi đơn vị strength (block).</summary>
+        public const float ShakeAmplitude = 0.03f;
+        /// <summary>Chu kỳ lấy mẫu của Shake khi interval = 0 (tick), tức 60 lần mỗi giây.</summary>
+        const int DefaultShakeStep = 4;
+        /// <summary>Góc xoay cộng thêm của từng object (radian, ngược chiều kim đồng hồ), chồng lên góc gốc trong level.</summary>
+        readonly float[] _rot;
+        /// <summary>Hệ số phóng hình vẽ của từng object (mặc định 1), kẹp trong [1/MaxScale, MaxScale].</summary>
+        readonly float[] _scale;
+        MotionTask[] _motions = new MotionTask[InitialTaskCapacity];
+        int _motionCount;
+        float _shakeStrength;
+        int _shakeStart;
+        int _shakeEnd;
+        int _shakeStep = DefaultShakeStep;
+
+        // ---- Touch và Collision (E15): trigger luôn theo dõi, không chạy theo x ----
+        /// <summary>Khoảng nhìn của Touch quanh icon chính (Core không biết camera): phía sau và phía trước, tính bằng block.</summary>
+        public const float TouchViewBehind = 6f;
+        public const float TouchViewAhead = 13f;
+        readonly bool[] _collInside;
+        bool _wasHeld;
+
         public GameSimulation(BakedLevel level, PhysicsConfig config)
         {
             Level = level ?? throw new ArgumentNullException(nameof(level));
@@ -63,6 +87,9 @@ namespace DashClone.Core
             _offX = new float[level.Count];
             _offY = new float[level.Count];
             _hidden = new bool[level.Count];
+            _rot = new float[level.Count];
+            _scale = new float[level.Count];
+            _collInside = new bool[level.Count];
             Reset();
         }
 
@@ -75,8 +102,15 @@ namespace DashClone.Core
         /// <summary>Object bị Toggle tắt: không va chạm, không vẽ.</summary>
         public bool IsHidden(int i) => _hidden[i];
 
+        /// <summary>Góc xoay thêm do trigger Rotate (radian, ngược chiều kim đồng hồ). Hình vẽ xoay thêm góc này so với Rot gốc.</summary>
+        public float RotationOf(int i) => _rot[i];
+
+        /// <summary>Hệ số phóng hình vẽ do trigger Scale (1 = nguyên bản). Hitbox không đổi kích thước.</summary>
+        public float ScaleOf(int i) => _scale[i];
+
         public Aabb BoundsOf(int i)
         {
+            if (_rot[i] != 0f) return ShapeOf(i).Bounds;
             var b = Level.Objects[i].Shape.Bounds;
             if (!Level.IsDynamic[i]) return b;
             return new Aabb(b.MinX + _offX[i], b.MinY + _offY[i], b.MaxX + _offX[i], b.MaxY + _offY[i]);
@@ -86,6 +120,19 @@ namespace DashClone.Core
         {
             var s = Level.Objects[i].Shape;
             if (!Level.IsDynamic[i]) return s;
+            if (_rot[i] != 0f)
+            {
+                // Xoay hitbox quanh tâm object (x, y); hộp thành hộp nghiêng (OBB), tròn chỉ đổi tâm.
+                ref readonly var o = ref Level.Objects[i];
+                float r = _rot[i];
+                float c = (float)Math.Cos(r), sn = (float)Math.Sin(r);
+                float dx = s.CenterX - o.X, dy = s.CenterY - o.Y;
+                float cx = o.X + _offX[i] + dx * c - dy * sn;
+                float cy = o.Y + _offY[i] + dx * sn + dy * c;
+                if (s.Kind == ShapeKind.Circle)
+                    return Shape.CircleShape(cx, cy, s.Radius);
+                return Shape.Oriented(cx, cy, s.HalfW, s.HalfH, (float)Math.Atan2(s.Sin, s.Cos) + r);
+            }
             s.CenterX += _offX[i];
             s.CenterY += _offY[i];
             s.Bounds = new Aabb(s.Bounds.MinX + _offX[i], s.Bounds.MinY + _offY[i], s.Bounds.MaxX + _offX[i], s.Bounds.MaxY + _offY[i]);
@@ -222,7 +269,9 @@ namespace DashClone.Core
 
             // Trigger: object di chuyển trước khi người chơi va chạm trong tick này.
             UpdateMoves();
+            UpdateMotions();
             ProcessSpawns();
+            ProcessTouch(in input);
 
             // Dual có thể bật giữa tick: chỉ chạy những icon có từ đầu tick.
             int count = PlayerCount;
@@ -237,8 +286,84 @@ namespace DashClone.Core
 
             if (Status != SimStatus.Dead)
             {
+                ProcessCollisions();
+                ProcessCounts();
                 FireXTriggers();
                 ProcessSpawns();
+            }
+        }
+
+        // ------------------------------------------------------------------ Item, Count, Random (E18)
+
+        /// <summary>
+        /// Hạt giống của trigger Random. Kết quả mỗi lần tung chỉ phụ thuộc hạt giống, tick lúc chạy và chỉ số trigger
+        /// (không có trạng thái ẩn), nên cùng level, cùng input, cùng hạt giống thì chạy lại ra y hệt, kể cả sau khi khôi phục checkpoint.
+        /// </summary>
+        public uint RandomSeed;
+
+        /// <summary>
+        /// Bộ đếm của một mã item: tổng "amount" của các vật phẩm cùng mã đã nhặt. Suy ra từ trạng thái kích hoạt
+        /// (nằm trong snapshot) nên checkpoint khôi phục bộ đếm, không cần trạng thái riêng.
+        /// </summary>
+        public int ItemCount(int item)
+        {
+            int n = 0;
+            var items = Level.Items;
+            for (int k = 0; k < items.Length; k++)
+            {
+                ref readonly var o = ref Level.Objects[items[k]];
+                if (o.Item == item && IsCollected(items[k])) n += o.Count;
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// Trigger Count: khi bộ đếm đạt <see cref="BakedObject.Count"/> thì chạy đúng một lần (cờ xong nằm ở
+        /// <c>_activated[0]</c> của chính trigger, đi theo snapshot). Spawn gọi group đích, ngược lại hiện/ẩn group.
+        /// </summary>
+        void ProcessCounts()
+        {
+            var counts = Level.CountTriggers;
+            for (int k = 0; k < counts.Length; k++)
+            {
+                int idx = counts[k];
+                if (_activated[0][idx]) continue;
+                ref readonly var o = ref Level.Objects[idx];
+                if (ItemCount(o.Item) < o.Count) continue;
+                _activated[0][idx] = true;
+                ApplyGroupEffect(in o, o.On);
+                Events.Add(SimEventType.Script, 0, idx, Tick);
+            }
+        }
+
+        /// <summary>Tung xu cho trigger Random: true = trúng (spawn target1), false = trượt (spawn target2). Chance 0 không bao giờ trúng, 100 luôn trúng.</summary>
+        bool RollRandom(int idx, float chance)
+        {
+            uint h = unchecked((uint)Tick * 0x9E3779B1u ^ (uint)idx * 0x85EBCA6Bu ^ RandomSeed * 0xC2B2AE35u);
+            h = unchecked((h ^ (h >> 15)) * 0x2C1B3C6Du);
+            h = unchecked((h ^ (h >> 12)) * 0x297A2D39u);
+            h ^= h >> 15;
+            return (h % 10000u) / 100f < chance;
+        }
+
+        /// <summary>
+        /// Trigger On Death chạy ngay lúc chết (mô phỏng dừng sau đó nên không xếp hàng Spawn): Spawn gọi thẳng trigger
+        /// trong group đích, ngược lại hiện/ẩn group. Hiệu ứng nằm trong trạng thái snapshot nên checkpoint hoàn tác được.
+        /// </summary>
+        void FireDeathTriggers()
+        {
+            var deaths = Level.DeathTriggers;
+            for (int k = 0; k < deaths.Length; k++)
+            {
+                ref readonly var o = ref Level.Objects[deaths[k]];
+                if (o.SpawnMode)
+                {
+                    foreach (int m in Level.GroupMembers(o.TargetGroup))
+                        if (Level.Objects[m].Category == ObjectCategory.Script)
+                            Fire(m);
+                }
+                else SetGroupVisible(o.TargetGroup, o.On);
+                Events.Add(SimEventType.Script, 0, deaths[k], Tick);
             }
         }
 
@@ -258,6 +383,17 @@ namespace DashClone.Core
             ref readonly var o = ref Level.Objects[idx];
             switch (o.Type)
             {
+                case ObjectType.TriggerTouch:
+                case ObjectType.TriggerCollision:
+                case ObjectType.TriggerCount:
+                case ObjectType.TriggerOnDeath:
+                    return; // luôn theo dõi bằng ProcessTouch / ProcessCollisions / ProcessCounts / Die, Spawn gọi vào cũng không làm gì
+                case ObjectType.TriggerRandom:
+                    QueueSpawn(RollRandom(idx, o.Chance) ? o.TargetGroup : o.TargetGroup2, o.Delay);
+                    break;
+                case ObjectType.TriggerStop:
+                    StopMoves(o.TargetGroup);
+                    break;
                 case ObjectType.TriggerMove:
                     if (_moveCount == _moves.Length) Array.Resize(ref _moves, _moves.Length * 2);
                     _moves[_moveCount++] = new MoveTask
@@ -268,23 +404,315 @@ namespace DashClone.Core
                             Dx = o.MoveX,
                             Dy = o.MoveY,
                             Easing = o.Easing,
+                            Rate = o.Rate,
                         };
+                    break;
+                case ObjectType.TriggerRotate:
+                case ObjectType.TriggerScale:
+                case ObjectType.TriggerFollow:
+                    AddMotion(in o);
+                    break;
+                case ObjectType.TriggerShake:
+                    _shakeStrength = o.Strength;
+                    _shakeStart = Tick;
+                    _shakeEnd = Tick + Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
+                    _shakeStep = o.Interval <= 0f ? DefaultShakeStep : Math.Max(1, (int)Math.Round(o.Interval * PhysicsConfig.TickRate));
                     break;
                 case ObjectType.TriggerToggle:
-                    foreach (int m in Level.GroupMembers(o.TargetGroup))
-                        _hidden[m] = !o.On;
+                    SetGroupVisible(o.TargetGroup, o.On);
                     break;
                 case ObjectType.TriggerSpawn:
-                    if (_spawnCount == _spawns.Length) Array.Resize(ref _spawns, _spawns.Length * 2);
-                    _spawns[_spawnCount++] = new SpawnTask
-                        {
-                            Group = o.TargetGroup,
-                            FireTick = Tick + (int)Math.Round(o.Delay * PhysicsConfig.TickRate),
-                        };
+                    QueueSpawn(o.TargetGroup, o.Delay);
                     break;
             }
             // Color, Alpha, Pulse, Camera chỉ ảnh hưởng hình ảnh: Presentation đọc sự kiện này.
             Events.Add(SimEventType.Script, 0, idx, Tick);
+        }
+
+        /// <summary>
+        /// Trigger Stop: bỏ mọi Move, Rotate, Scale, Follow đang chạy trên group, object giữ nguyên vị trí, góc, cỡ hiện tại.
+        /// Giữ thứ tự các tác vụ còn lại.
+        /// </summary>
+        void StopMoves(int group)
+        {
+            int w = 0;
+            for (int i = 0; i < _moveCount; i++)
+                if (_moves[i].Group != group) _moves[w++] = _moves[i];
+            _moveCount = w;
+            w = 0;
+            for (int i = 0; i < _motionCount; i++)
+                if (_motions[i].Group != group) _motions[w++] = _motions[i];
+            _motionCount = w;
+        }
+
+        /// <summary>Tạo tác vụ Rotate/Scale/Follow từ trigger <paramref name="o"/>. Tâm quay/phóng cố định tại thời điểm kích hoạt.</summary>
+        void AddMotion(in BakedObject o)
+        {
+            if (_motionCount == _motions.Length) Array.Resize(ref _motions, _motions.Length * 2);
+            bool follow = o.Type == ObjectType.TriggerFollow;
+            var t = new MotionTask
+            {
+                Type = o.Type,
+                Group = o.TargetGroup,
+                Ref = follow ? o.FollowGroup : o.CenterGroup,
+                StartTick = Tick,
+                Easing = o.Easing,
+                Rate = o.Rate,
+                LockRot = o.LockRot,
+                XMod = o.XMod,
+                YMod = o.YMod,
+            };
+            if (follow)
+            {
+                // Duration = 0: theo tới khi bị Stop.
+                t.Ticks = o.Duration <= 0f ? 0 : Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
+                var refs = Level.GroupMembers(t.Ref);
+                if (refs.Length > 0)
+                {
+                    t.LastRefX = _offX[refs[0]];
+                    t.LastRefY = _offY[refs[0]];
+                }
+            }
+            else
+            {
+                t.Ticks = Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
+                // Degrees theo chiều kim đồng hồ như Rot của object; _rot đếm ngược chiều kim đồng hồ.
+                t.Amount = o.Type == ObjectType.TriggerRotate ? (float)(-o.Degrees * Math.PI / 180.0) : (float)Math.Log(o.Factor);
+                var centers = Level.GroupMembers(t.Ref);
+                if (t.Ref != 0 && centers.Length > 0)
+                {
+                    float sx = 0f, sy = 0f;
+                    for (int k = 0; k < centers.Length; k++)
+                    {
+                        sx += Level.Objects[centers[k]].X + _offX[centers[k]];
+                        sy += Level.Objects[centers[k]].Y + _offY[centers[k]];
+                    }
+                    t.HasPivot = true;
+                    t.PivotX = sx / centers.Length;
+                    t.PivotY = sy / centers.Length;
+                }
+            }
+            _motions[_motionCount++] = t;
+        }
+
+        /// <summary>
+        /// Chạy Rotate/Scale rồi Follow (để Follow thấy độ dời mới nhất của group được theo). Như Move, áp phần chênh mỗi tick
+        /// nên nhiều tác vụ cộng dồn được.
+        /// </summary>
+        void UpdateMotions()
+        {
+            if (_motionCount == 0) return;
+            int w = 0;
+            for (int i = 0; i < _motionCount; i++)
+            {
+                var t = _motions[i];
+                if (t.Type == ObjectType.TriggerFollow)
+                {
+                    _motions[w++] = t;
+                    continue;
+                }
+                float k = Math.Min(1f, (Tick - t.StartTick) / (float)t.Ticks);
+                float target = t.Amount * Ease.Apply(t.Easing, k, t.Rate);
+                float d = target - t.Done;
+                t.Done = target;
+                if (t.Type == ObjectType.TriggerRotate) ApplyRotate(in t, d);
+                else ApplyScale(in t, d);
+                if (k < 1f) _motions[w++] = t;
+            }
+            _motionCount = w;
+
+            w = 0;
+            for (int i = 0; i < _motionCount; i++)
+            {
+                var t = _motions[i];
+                if (t.Type == ObjectType.TriggerFollow)
+                {
+                    ApplyFollow(ref t);
+                    if (t.Ticks != 0 && Tick - t.StartTick >= t.Ticks) continue;
+                }
+                _motions[w++] = t;
+            }
+            _motionCount = w;
+        }
+
+        void ApplyRotate(in MotionTask t, float da)
+        {
+            if (da == 0f) return;
+            float c = (float)Math.Cos(da), s = (float)Math.Sin(da);
+            foreach (int m in Level.GroupMembers(t.Group))
+            {
+                // Dốc không xoay được (chỉ quay quanh tâm group nếu có).
+                if (!t.LockRot && Level.Objects[m].Category != ObjectCategory.Slope)
+                    _rot[m] += da;
+                if (!t.HasPivot) continue;
+                float px = Level.Objects[m].X + _offX[m] - t.PivotX;
+                float py = Level.Objects[m].Y + _offY[m] - t.PivotY;
+                _offX[m] += px * (c - 1f) - py * s;
+                _offY[m] += px * s + py * (c - 1f);
+            }
+        }
+
+        void ApplyScale(in MotionTask t, float ds)
+        {
+            if (ds == 0f) return;
+            float ratio = (float)Math.Exp(ds);
+            const float max = LevelSerializer.MaxScale;
+            foreach (int m in Level.GroupMembers(t.Group))
+            {
+                float before = _scale[m];
+                float after = before * ratio;
+                after = after < 1f / max ? 1f / max : (after > max ? max : after);
+                _scale[m] = after;
+                if (!t.HasPivot) continue;
+                float eff = after / before - 1f;
+                _offX[m] += (Level.Objects[m].X + _offX[m] - t.PivotX) * eff;
+                _offY[m] += (Level.Objects[m].Y + _offY[m] - t.PivotY) * eff;
+            }
+        }
+
+        /// <summary>Follow: group đích nhận độ dời mới của object đầu tiên trong group được theo, nhân xMod, yMod.</summary>
+        void ApplyFollow(ref MotionTask t)
+        {
+            var refs = Level.GroupMembers(t.Ref);
+            if (refs.Length == 0) return;
+            float rx = _offX[refs[0]], ry = _offY[refs[0]];
+            float dx = (rx - t.LastRefX) * t.XMod, dy = (ry - t.LastRefY) * t.YMod;
+            t.LastRefX = rx;
+            t.LastRefY = ry;
+            if (dx == 0f && dy == 0f) return;
+            foreach (int m in Level.GroupMembers(t.Group))
+            {
+                _offX[m] += dx;
+                _offY[m] += dy;
+            }
+        }
+
+        /// <summary>
+        /// Độ lệch camera do trigger Shake ở tick hiện tại (block); false khi không rung. Tất định theo tick: giá trị đổi mỗi
+        /// chu kỳ lấy mẫu, biên độ giảm tuyến tính về 0 lúc hết thời lượng. Chỉ để vẽ, không ảnh hưởng vật lý.
+        /// </summary>
+        public bool ShakeOffset(out float dx, out float dy)
+        {
+            dx = 0f;
+            dy = 0f;
+            if (_shakeStrength <= 0f || Tick >= _shakeEnd || Tick < _shakeStart)
+                return false;
+            int slot = (Tick - _shakeStart) / _shakeStep;
+            float amp = _shakeStrength * ShakeAmplitude * (1f - (Tick - _shakeStart) / (float)(_shakeEnd - _shakeStart));
+            uint h = unchecked((uint)slot * 0x9E3779B1u ^ (uint)_shakeStart * 0x85EBCA6Bu);
+            h = unchecked((h ^ (h >> 15)) * 0x2C1B3C6Du);
+            h = unchecked((h ^ (h >> 12)) * 0x297A2D39u);
+            h ^= h >> 15;
+            dx = ((h & 0xFFFFu) / 32767.5f - 1f) * amp;
+            dy = ((h >> 16) / 32767.5f - 1f) * amp;
+            return true;
+        }
+
+        /// <summary>Áp hiệu ứng của Touch/Collision: Spawn gọi group đích, ngược lại hiện/ẩn group theo <paramref name="visible"/>.</summary>
+        void ApplyGroupEffect(in BakedObject o, bool visible)
+        {
+            if (o.SpawnMode) QueueSpawn(o.TargetGroup, o.Delay);
+            else SetGroupVisible(o.TargetGroup, visible);
+        }
+
+        /// <summary>
+        /// Touch: bấm nút khi trigger nằm trong khoảng nhìn quanh icon chính thì áp hiệu ứng (On). Với holdMode
+        /// (chế độ toggle) thả nút thì đặt ngược lại. dualMode: chỉ hoạt động khi đang dual.
+        /// </summary>
+        void ProcessTouch(in TickInput input)
+        {
+            bool released = _wasHeld && !input.Held;
+            _wasHeld = input.Held;
+            if (!input.Pressed && !released)
+                return;
+            var touch = Level.TouchTriggers;
+            float px = Players[0].X;
+            for (int k = 0; k < touch.Length; k++)
+            {
+                int idx = touch[k];
+                ref readonly var o = ref Level.Objects[idx];
+                if (_hidden[idx] || (o.DualOnly && !Dual))
+                    continue;
+                if (o.X < px - TouchViewBehind || o.X > px + TouchViewAhead)
+                    continue;
+                if (input.Pressed)
+                    ApplyGroupEffect(in o, o.On);
+                else if (o.Hold && !o.SpawnMode)
+                    ApplyGroupEffect(in o, !o.On);
+                else
+                    continue;
+                Events.Add(SimEventType.Script, 0, idx, Tick);
+            }
+        }
+
+        /// <summary>
+        /// Collision: theo dõi cặp (blockA, blockB). Kích hoạt lúc bắt đầu chạm, hoặc lúc thôi chạm nếu onExit.
+        /// Mã 0 là người chơi (cả hai icon khi dual); mã khác là các Collision Block cùng blockId.
+        /// </summary>
+        void ProcessCollisions()
+        {
+            var col = Level.CollisionTriggers;
+            for (int k = 0; k < col.Length; k++)
+            {
+                int idx = col[k];
+                if (_hidden[idx]) continue;
+                ref readonly var o = ref Level.Objects[idx];
+                bool now = BlocksOverlap(o.BlockA, o.BlockB);
+                if (now == _collInside[idx])
+                    continue;
+                _collInside[idx] = now;
+                if (now == o.OnExit)
+                    continue; // vào mà cần ra, hoặc ra mà cần vào
+                ApplyGroupEffect(in o, o.On);
+                Events.Add(SimEventType.Script, 0, idx, Tick);
+            }
+        }
+
+        bool BlocksOverlap(int a, int b)
+        {
+            if (a == b)
+                return false;
+            var blocks = Level.CollisionBlocks;
+            if (a == 0 || b == 0)
+            {
+                int id = a | b;
+                for (int i = 0; i < PlayerCount; i++)
+                {
+                    float h = HalfSize(Players[i]);
+                    var box = Aabb.FromCenter(Players[i].X, Players[i].Y, h, h);
+                    for (int k = 0; k < blocks.Length; k++)
+                        if (Level.Objects[blocks[k]].BlockId == id && !_hidden[blocks[k]] && BoundsOf(blocks[k]).Overlaps(box))
+                            return true;
+                }
+                return false;
+            }
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                if (Level.Objects[blocks[i]].BlockId != a || _hidden[blocks[i]]) continue;
+                var ba = BoundsOf(blocks[i]);
+                for (int k = 0; k < blocks.Length; k++)
+                    if (Level.Objects[blocks[k]].BlockId == b && !_hidden[blocks[k]] && ba.Overlaps(BoundsOf(blocks[k])))
+                        return true;
+            }
+            return false;
+        }
+
+        /// <summary>Hiện (true) hoặc ẩn (false) mọi object trong group. Dùng chung cho trigger Toggle và orb Toggle.</summary>
+        internal void SetGroupVisible(int group, bool visible)
+        {
+            foreach (int m in Level.GroupMembers(group))
+                _hidden[m] = !visible;
+        }
+
+        /// <summary>Hẹn gọi mọi trigger trong group sau <paramref name="delay"/> giây. Dùng chung cho trigger Spawn và orb Toggle.</summary>
+        internal void QueueSpawn(int group, float delay)
+        {
+            if (_spawnCount == _spawns.Length) Array.Resize(ref _spawns, _spawns.Length * 2);
+            _spawns[_spawnCount++] = new SpawnTask
+                {
+                    Group = group,
+                    FireTick = Tick + (int)Math.Round(delay * PhysicsConfig.TickRate),
+                };
         }
 
         /// <summary>Dời object theo các Move đang chạy. Áp phần chênh mỗi tick để nhiều Move cộng dồn được.</summary>
@@ -295,7 +723,7 @@ namespace DashClone.Core
             {
                 var t = _moves[i];
                 float k = Math.Min(1f, (Tick - t.StartTick) / (float)t.Ticks);
-                float e = t.Easing == 1 ? k * k * (3f - 2f * k) : k;
+                float e = Ease.Apply(t.Easing, k, t.Rate);
                 float tx = t.Dx * e, ty = t.Dy * e;
                 float ddx = tx - t.DoneX, ddy = ty - t.DoneY;
                 foreach (int m in Level.GroupMembers(t.Group))
@@ -340,8 +768,17 @@ namespace DashClone.Core
             for (int i = 0; i < _hidden.Length; i++)
                 _hidden[i] = Level.Objects[i].StartHidden;
             _moveCount = 0;
+            _motionCount = 0;
+            Array.Clear(_rot, 0, _rot.Length);
+            for (int i = 0; i < _scale.Length; i++) _scale[i] = 1f;
+            _shakeStrength = 0f;
+            _shakeStart = 0;
+            _shakeEnd = 0;
+            _shakeStep = DefaultShakeStep;
             _spawnCount = 0;
             _nextXTrigger = 0;
+            _wasHeld = false;
+            Array.Clear(_collInside, 0, _collInside.Length);
             var xt = Level.XTriggers;
             while (_nextXTrigger < xt.Length && Level.Objects[xt[_nextXTrigger]].X < startX)
                 _nextXTrigger++;
@@ -418,10 +855,12 @@ namespace DashClone.Core
 
         void Die(int index)
         {
+            bool first = Status != SimStatus.Dead;
             Status = SimStatus.Dead;
             DeadPlayer = index;
             Players[index].Alive = false;
             Events.Add(SimEventType.Died, index, -1, Tick);
+            if (first) FireDeathTriggers();
         }
 
         // ------------------------------------------------------------------ Va chạm solid
@@ -708,6 +1147,8 @@ namespace DashClone.Core
                     continue;
                 if (handler.RequiresPress && !(p.PressBuffered && input.Held))
                     continue;
+                if (handler is IConditionalInteractable cond && !cond.CanActivate(this, in p, in obj))
+                    continue;
                 activated[idx] = true;
                 if (handler.RequiresPress)
                     p.PressBuffered = false;
@@ -730,8 +1171,11 @@ namespace DashClone.Core
                 ref readonly var obj = ref Level.Objects[_query2[k]];
                 if (!ObjectRegistry.IsOrb(obj.Type) || (activated[_query2[k]] && !obj.Multi))
                     continue;
-                if (ShapeOf(_query2[k]).Intersects(box))
-                    return true;
+                if (!ShapeOf(_query2[k]).Intersects(box))
+                    continue;
+                if (ObjectRegistry.HandlerOf(obj.Type) is IConditionalInteractable cond && !cond.CanActivate(this, in p, in obj))
+                    continue;
+                return true;
             }
             return false;
         }
@@ -811,11 +1255,39 @@ namespace DashClone.Core
         /// <summary>Spider: tìm bề mặt gần nhất phía "trên" (theo trọng lực), dịch tới đó và đảo trọng lực.</summary>
         public void SpiderTeleport(ref PlayerState p)
         {
+            if (TrySpiderTeleport(ref p, Config.spider.ceiling + 1f))
+                return;
+            // Không có bề mặt trong tầm: form Spider vẫn đảo trọng lực tại chỗ.
+            FlipGravity(ref p);
+            p.VelY = 0f;
+            Events.Add(SimEventType.Teleport, _currentPlayer, -1, Tick);
+        }
+
+        /// <summary>Dịch tới bề mặt gần nhất trong tầm <paramref name="range"/> rồi đảo trọng lực. Không có bề mặt thì không đổi gì và trả về false.</summary>
+        public bool TrySpiderTeleport(ref PlayerState p, float range)
+        {
+            if (!FindSpiderSurface(in p, range, out float newLy))
+                return false;
+            p.Y = newLy * p.Gravity;
+            FlipGravity(ref p);
+            p.OnGround = true;
+            p.VelY = 0f;
+            Events.Add(SimEventType.Teleport, _currentPlayer, -1, Tick);
+            return true;
+        }
+
+        /// <summary>
+        /// Tìm bề mặt đặc (khối, trần/sàn vùng chơi, sàn y = 0 khi trọng lực ngược) gần nhất phía trên người chơi
+        /// trong tầm <paramref name="range"/>; <paramref name="newLy"/> là y cục bộ (nhân trọng lực) của tâm sau khi dịch.
+        /// Bỏ qua dốc. Dùng bộ đệm riêng nên gọi được từ trong vòng lặp ProcessTriggers.
+        /// </summary>
+        internal bool FindSpiderSurface(in PlayerState p, float range, out float newLy)
+        {
             float h = HalfSize(p);
             int s = p.Gravity;
             float topL = p.Y * s + h;
-            float range = Config.spider.ceiling + 1f;
             float best = float.PositiveInfinity;
+            newLy = 0f;
 
             if (p.HasCorridor)
             {
@@ -831,10 +1303,10 @@ namespace DashClone.Core
             var sweep = s > 0
                 ? new Aabb(p.X - h, p.Y, p.X + h, p.Y + h + range)
                 : new Aabb(p.X - h, p.Y - h - range, p.X + h, p.Y);
-            int n = Query(Level.Solids, ObjectCategory.Solid, sweep, _query);
+            int n = Query(Level.Solids, ObjectCategory.Solid, sweep, _query3);
             for (int k = 0; k < n; k++)
             {
-                var b = BoundsOf(_query[k]);
+                var b = BoundsOf(_query3[k]);
                 if (sweep.OverlapX(b) <= Eps)
                     continue;
                 float botL = s > 0 ? b.MinY : -b.MaxY;
@@ -842,19 +1314,10 @@ namespace DashClone.Core
                     best = botL;
             }
 
-            if (!float.IsPositiveInfinity(best) && best - topL <= range)
-            {
-                float newLy = best - h;
-                p.Y = newLy * s;
-                FlipGravity(ref p);
-                p.OnGround = true;
-            }
-            else
-            {
-                FlipGravity(ref p);
-            }
-            p.VelY = 0f;
-            Events.Add(SimEventType.Teleport, _currentPlayer, -1, Tick);
+            if (float.IsPositiveInfinity(best) || best - topL > range)
+                return false;
+            newLy = best - h;
+            return true;
         }
 
         // ------------------------------------------------------------------ Checkpoint
@@ -886,6 +1349,17 @@ namespace DashClone.Core
             snap.MoveCount = _moveCount;
             snap.SpawnCount = _spawnCount;
             snap.NextXTrigger = _nextXTrigger;
+            snap.WasHeld = _wasHeld;
+            Array.Copy(_collInside, snap.CollInside, _collInside.Length);
+            Array.Copy(_rot, snap.Rot, _rot.Length);
+            Array.Copy(_scale, snap.Scale, _scale.Length);
+            if (snap.Motions.Length < _motionCount) snap.Motions = new MotionTask[_motions.Length];
+            Array.Copy(_motions, snap.Motions, _motionCount);
+            snap.MotionCount = _motionCount;
+            snap.ShakeStrength = _shakeStrength;
+            snap.ShakeStart = _shakeStart;
+            snap.ShakeEnd = _shakeEnd;
+            snap.ShakeStep = _shakeStep;
         }
 
         public SimSnapshot Capture()
@@ -921,11 +1395,56 @@ namespace DashClone.Core
             _moveCount = snap.MoveCount;
             _spawnCount = snap.SpawnCount;
             _nextXTrigger = snap.NextXTrigger;
+            _wasHeld = snap.WasHeld;
+            Array.Copy(snap.CollInside, _collInside, _collInside.Length);
+            Array.Copy(snap.Rot, _rot, _rot.Length);
+            Array.Copy(snap.Scale, _scale, _scale.Length);
+            if (_motions.Length < snap.MotionCount) _motions = new MotionTask[snap.Motions.Length];
+            Array.Copy(snap.Motions, _motions, snap.MotionCount);
+            _motionCount = snap.MotionCount;
+            _shakeStrength = snap.ShakeStrength;
+            _shakeStart = snap.ShakeStart;
+            _shakeEnd = snap.ShakeEnd;
+            _shakeStep = snap.ShakeStep;
             Events.Clear();
         }
 
         /// <summary>Đã kích hoạt object này chưa (để view ẩn orb đã dùng...).</summary>
         public bool IsActivated(int player, int objectIndex) => _activated[player][objectIndex];
+
+        /// <summary>Xu này đã được nhặt chưa (bởi icon nào cũng được). Trạng thái nằm trong snapshot nên checkpoint khôi phục xu.</summary>
+        public bool IsCollected(int coinIndex)
+        {
+            for (int i = 0; i < MaxPlayers; i++)
+                if (_activated[i][coinIndex]) return true;
+            return false;
+        }
+
+        /// <summary>Số xu đã nhặt. Xu bí mật và xu người dùng tính chung; <see cref="ObjectType.Coin"/> riêng ở <see cref="SecretCoinsCollected"/>.</summary>
+        public int CoinsCollected
+        {
+            get
+            {
+                int n = 0;
+                var coins = Level.Coins;
+                for (int k = 0; k < coins.Length; k++)
+                    if (IsCollected(coins[k])) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Số xu bí mật (<see cref="ObjectType.Coin"/>) đã nhặt.</summary>
+        public int SecretCoinsCollected
+        {
+            get
+            {
+                int n = 0;
+                var coins = Level.Coins;
+                for (int k = 0; k < coins.Length; k++)
+                    if (Level.Objects[coins[k]].Type == ObjectType.Coin && IsCollected(coins[k])) n++;
+                return n;
+            }
+        }
     }
 
     /// <summary>Ảnh chụp trạng thái mô phỏng (checkpoint practice, bộ giải level).</summary>
@@ -950,9 +1469,25 @@ namespace DashClone.Core
         internal int MoveCount;
         internal int SpawnCount;
         internal int NextXTrigger;
+        internal bool WasHeld;
+        internal bool[] CollInside = Array.Empty<bool>();
+        internal float[] Rot = Array.Empty<float>();
+        internal float[] Scale = Array.Empty<float>();
+        internal MotionTask[] Motions = new MotionTask[GameSimulation.InitialTaskCapacity];
+        internal int MotionCount;
+        internal float ShakeStrength;
+        internal int ShakeStart;
+        internal int ShakeEnd;
+        internal int ShakeStep;
 
         internal void Ensure(int count)
         {
+            if (CollInside.Length != count) CollInside = new bool[count];
+            if (Rot.Length != count)
+            {
+                Rot = new float[count];
+                Scale = new float[count];
+            }
             for (int i = 0; i < GameSimulation.MaxPlayers; i++)
                 if (Activated[i] == null || Activated[i].Length != count)
                     Activated[i] = new bool[count];
@@ -974,8 +1509,34 @@ namespace DashClone.Core
         public float Dx;
         public float Dy;
         public byte Easing;
+        public float Rate;
         public float DoneX;
         public float DoneY;
+    }
+
+    /// <summary>Một trigger Rotate, Scale hay Follow đang chạy.</summary>
+    internal struct MotionTask
+    {
+        public ObjectType Type;
+        public int Group;
+        /// <summary>Group làm tâm (Rotate, Scale) hoặc group được theo (Follow).</summary>
+        public int Ref;
+        public int StartTick;
+        /// <summary>Số tick chạy; Follow có 0 = chạy tới khi bị Stop.</summary>
+        public int Ticks;
+        public byte Easing;
+        public float Rate;
+        /// <summary>Rotate: radian (ngược chiều kim đồng hồ); Scale: ln(factor).</summary>
+        public float Amount;
+        public float Done;
+        public bool HasPivot;
+        public bool LockRot;
+        public float PivotX;
+        public float PivotY;
+        public float XMod;
+        public float YMod;
+        public float LastRefX;
+        public float LastRefY;
     }
 
     /// <summary>Một trigger Spawn đang chờ tới hạn.</summary>

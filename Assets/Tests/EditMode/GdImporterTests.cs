@@ -111,6 +111,15 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Spider_Pad_And_Orb_Map_To_Types()
+        {
+            var l = Import("1,3005,2,15,3,15;1,3004,2,45,3,15;", out var r);
+            Assert.That(One(l, ObjectType.PadSpider).X, Is.EqualTo(0.5f));
+            Assert.That(One(l, ObjectType.OrbSpider).X, Is.EqualTo(1.5f));
+            Assert.That(r.Converted, Is.EqualTo(2));
+        }
+
+        [Test]
         public void Portals_Pads_Orbs_Map_To_Types()
         {
             var l = Import("1,12,2,15,3,45;1,203,2,45,3,15;1,35,2,75,3,2;1,36,2,105,3,45;1,1704,2,135,3,45,6,45;", out _);

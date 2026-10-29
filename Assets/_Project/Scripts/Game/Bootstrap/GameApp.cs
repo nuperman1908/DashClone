@@ -990,6 +990,10 @@ namespace DashClone.Game
                     case SimEventType.Pad:
                         _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 1.6f);
                         break;
+                    case SimEventType.Coin:
+                    case SimEventType.Item:
+                        _world.Pulse(ObjectPos(e.Object), _visuals.Get(_sim.Level.Objects[e.Object].Type).Color, 2.5f);
+                        break;
                     case SimEventType.Portal:
                     case SimEventType.Teleport:
                         if (e.Object >= 0)
@@ -1042,6 +1046,12 @@ namespace DashClone.Game
             var main = _sim.Players[0];
             var rp = _playerViews[0].Position;
             float camX = main.Alive ? rp.x : main.X;
+            if (!_paused)
+            {
+                _sim.ShakeOffset(out float shakeX, out float shakeY);
+                _cam.ShakeX = shakeX;
+                _cam.ShakeY = shakeY;
+            }
             using (MarkerCamera.Auto()) _cam.Follow(main, camX, main.Alive ? rp.y : main.Y, _sim.Mirrored, _sim.Direction, dt);
             using (MarkerWorld.Auto()) _world.Render(_cam, main, dt, false);
             using (MarkerLevel.Auto())

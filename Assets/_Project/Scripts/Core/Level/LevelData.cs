@@ -90,6 +90,11 @@ namespace DashClone.Core
         public float SongOffset;
         public string BackgroundColor = "#287DFF";
         public string GroundColor = "#0047C2";
+        /// <summary>
+        /// Màu gốc của kênh màu người dùng (1..999) và kênh line/object, dạng "#RRGGBB". Kênh không có ở đây là trắng;
+        /// bg và ground dùng <see cref="BackgroundColor"/> / <see cref="GroundColor"/>.
+        /// </summary>
+        public Dictionary<int, string> ChannelColors = new Dictionary<int, string>();
         /// <summary>Chỉ số tốc độ ban đầu: 0 = 0.5x, 1 = 1x, 2 = 2x, 3 = 3x, 4 = 4x.</summary>
         public int StartSpeed = 1;
         public FormKind StartForm = FormKind.Cube;
@@ -111,10 +116,28 @@ namespace DashClone.Core
 
         public bool HasUserSong => Song == UserSong;
 
+        /// <summary>Màu gốc "#RRGGBB" của kênh màu (lúc chưa có trigger nào chạy).</summary>
+        public string BaseColorOf(int channel)
+        {
+            if (channel == ColorChannel.Bg) return BackgroundColor;
+            if (channel == ColorChannel.Ground) return GroundColor;
+            return ChannelColors.TryGetValue(channel, out var hex) ? hex : "#FFFFFF";
+        }
+
+        /// <summary>Đặt màu gốc của kênh; trắng với kênh người dùng thì xóa mục cho file gọn.</summary>
+        public void SetBaseColor(int channel, string hex)
+        {
+            if (channel == ColorChannel.Bg) BackgroundColor = hex;
+            else if (channel == ColorChannel.Ground) GroundColor = hex;
+            else if (string.Equals(hex, "#FFFFFF", StringComparison.OrdinalIgnoreCase)) ChannelColors.Remove(channel);
+            else ChannelColors[channel] = hex;
+        }
+
         public LevelData Clone()
         {
             var l = (LevelData)MemberwiseClone();
             l.Editor = Editor.Clone();
+            l.ChannelColors = new Dictionary<int, string>(ChannelColors);
             l.Objects = new List<LevelObject>(Objects.Count);
             for (int i = 0; i < Objects.Count; i++)
                 l.Objects.Add(Objects[i].Clone());
@@ -126,6 +149,7 @@ namespace DashClone.Core
         {
             Name = s.Name; Song = s.Song; SongOffset = s.SongOffset;
             BackgroundColor = s.BackgroundColor; GroundColor = s.GroundColor;
+            ChannelColors = new Dictionary<int, string>(s.ChannelColors);
             StartSpeed = s.StartSpeed; StartForm = s.StartForm; StartMini = s.StartMini;
             StartGravityFlipped = s.StartGravityFlipped; Bpm = s.Bpm;
             MusicHash = s.MusicHash; MusicName = s.MusicName; Author = s.Author;

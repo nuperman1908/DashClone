@@ -154,10 +154,14 @@ namespace DashClone.EditorTools
             AddPalette(scroll, "Tốc độ", ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x, ObjectType.PortalReverse);
             AddPalette(scroll, "Pad và orb", ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
                 ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
-                ObjectType.OrbDashGreen, ObjectType.OrbDashPink);
-            AddPalette(scroll, "Khối đặc biệt (ẩn khi chơi)", ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF);
+                ObjectType.OrbDashGreen, ObjectType.OrbDashPink, ObjectType.PadSpider, ObjectType.OrbSpider, ObjectType.OrbToggle);
+            AddPalette(scroll, "Khối đặc biệt (ẩn khi chơi)", ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF, ObjectType.CollisionBlock);
+            AddPalette(scroll, "Xu", ObjectType.Coin, ObjectType.CoinUser, ObjectType.ItemPickup);
             AddPalette(scroll, "Trigger (ẩn khi chơi)", ObjectType.TriggerMove, ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
-                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera);
+                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera,
+                ObjectType.TriggerStop, ObjectType.TriggerTouch, ObjectType.TriggerCollision,
+                ObjectType.TriggerRotate, ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerShake,
+                ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom);
 
             scroll.Add(Header("Chơi thử"));
             var pr = new Toggle("Practice") { value = _practice };

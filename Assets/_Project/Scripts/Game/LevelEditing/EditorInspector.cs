@@ -40,6 +40,10 @@ namespace DashClone.Game
         float _nudgeShown = -1f;
         float _sinceBuild;
         bool _force;
+        int _infoChannel = 1; // kênh màu đang xem màu gốc trong Thông tin level
+        readonly SelectFilter _filter = new SelectFilter(); // bộ lọc chọn (F21)
+        int _filterPalette = -1; // nhóm palette đang làm bộ lọc loại, -1 nếu không
+        int _gotoGroup = 1;
 
         public EditorInspector(RectTransform panel, UIFactory f)
         {
@@ -129,8 +133,16 @@ namespace DashClone.Game
         {
             var t = _f.Label(parent ?? _content, text, 18, TextAnchor.UpperLeft, color ?? new Color(1, 1, 1, 0.6f));
             var le = t.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = Mathf.Max(26f, 24f * Mathf.Ceil(text.Length / 38f));
+            le.preferredHeight = Mathf.Max(26f, 24f * Mathf.Ceil(text.Length / 30f) + 4f);
             return t;
+        }
+
+        /// <summary>Hàng nhiều nút không đủ chỗ cho nhãn bên trái: nhãn đứng riêng một dòng, các nút ở hàng ngay dưới.</summary>
+        public RectTransform StackedRow(string label)
+        {
+            var l = _f.Label(_content, label, Font, TextAnchor.MiddleLeft, new Color(1, 1, 1, 0.8f));
+            l.gameObject.AddComponent<LayoutElement>().preferredHeight = 30f;
+            return Row(null);
         }
 
         public RectTransform Row(string label, float labelWidth = 150f)
@@ -248,6 +260,7 @@ namespace DashClone.Game
             BuildGroups(sel);
             if (types.Count == 1) BuildParams(sel, type);
             Note(ParamSchema.Help(type));
+            BuildSelectFilter();
         }
 
         void BuildTransformPanel(IReadOnlyList<LevelObject> sel)
@@ -303,21 +316,90 @@ namespace DashClone.Game
             var ops = Row(null);
             Btn(ops, "+ Group trống", () =>
             {
-                int g = Model.NextFreeGroup();
-                if (g > 0) { Model.AddGroup(g); Toast?.Invoke("Thêm group " + g); }
+                int g = Model.AssignNextFreeGroup();
+                Toast?.Invoke(g > 0 ? "Thêm group " + g : "Không thêm được group trống (hết ID hoặc object đã đủ " + EditorQueries.MaxGroupsPerObject + " group)");
             });
             if (common.Count > 0)
             {
                 int g = common.Min();
                 Btn(ops, "Chọn group " + g, () => SelectGroup(g));
             }
+            BuildGoToGroup();
+        }
+
+        /// <summary>Đến group (F21): nhập ID, chọn mọi object của group và căn camera tới chúng.</summary>
+        void BuildGoToGroup()
+        {
+            var row = Row("Đến group", 150f);
+            NumberField(row, _gotoGroup, v => _gotoGroup = Mathf.Clamp(Mathf.RoundToInt(v), 1, ParamSchema.MaxGroupId), 90f);
+            Btn(row, "Đến", () => SelectGroup(_gotoGroup));
+            Btn(row, "Group trống", () =>
+            {
+                int g = Model.NextFreeGroup();
+                if (g > 0) { _gotoGroup = g; _force = true; }
+            });
         }
 
         void SelectGroup(int g)
         {
-            var members = EditorQueries.InGroup(Model.Level, g);
-            Model.Select(members);
-            FocusRequested?.Invoke(members);
+            var members = Model.SelectGroup(g);
+            if (members.Count == 0) Toast?.Invoke($"Group {g} chưa có object nào");
+            else FocusRequested?.Invoke(members);
+        }
+
+        /// <summary>Lọc chọn (F21): theo nhóm loại, layer, group; kết hợp với vùng chọn hiện tại bằng bốn chế độ.</summary>
+        void BuildSelectFilter()
+        {
+            Heading("Lọc chọn");
+            var kinds = StackedRow("Loại");
+            for (int i = 0; i < EditorPalette.Groups.Length; i++)
+            {
+                int idx = i;
+                string name = EditorPalette.Groups[i].Name.Split('(')[0].Trim();
+                Btn(kinds, name, () =>
+                {
+                    _filter.Types.Clear();
+                    _filterPalette = _filterPalette == idx ? -1 : idx;
+                    if (_filterPalette >= 0) foreach (var t in EditorPalette.Groups[idx].Types) _filter.Types.Add(t);
+                    _force = true;
+                }, 0f, _filterPalette == i);
+            }
+            var cur = Row(null);
+            if (Model.Selection.Count > 0)
+                Btn(cur, "Loại đang chọn", () =>
+                {
+                    _filter.Types.Clear();
+                    foreach (var o in Model.Selection) _filter.Types.Add(o.Type);
+                    _filterPalette = -1;
+                    _force = true;
+                });
+            if (_filter.Types.Count > 0)
+                Btn(cur, "Mọi loại", () => { _filter.Types.Clear(); _filterPalette = -1; _force = true; });
+
+            var layer = Row("Lớp (-1 = mọi)", 200f);
+            NumberField(layer, _filter.Layer, v => { _filter.Layer = Mathf.Clamp(Mathf.RoundToInt(v), -1, LevelSerializer.MaxLayer); _force = true; }, 90f);
+            var group = Row("Group (0 = mọi)", 200f);
+            NumberField(group, _filter.Group, v => { _filter.Group = Mathf.Clamp(Mathf.RoundToInt(v), 0, ParamSchema.MaxGroupId); _force = true; }, 90f);
+
+            var go = Row(null);
+            Btn(go, "Chọn", () => ApplyFilter(SelectMode.Replace));
+            Btn(go, "Thêm", () => ApplyFilter(SelectMode.Add));
+            Btn(go, "Bớt", () => ApplyFilter(SelectMode.Subtract));
+            Btn(go, "Thu hẹp", () => ApplyFilter(SelectMode.Within));
+            if (!_filter.IsEmpty)
+                Btn(go, "Xóa lọc", () =>
+                {
+                    _filter.Types.Clear(); _filter.Layer = -1; _filter.Group = 0; _filterPalette = -1;
+                    _force = true;
+                });
+            Note("Chỉ tác động object sửa được (lớp không ẩn/khóa). Thu hẹp giữ lại trong vùng chọn chỉ object khớp lọc.");
+        }
+
+        void ApplyFilter(SelectMode mode)
+        {
+            if (_filter.IsEmpty && mode != SelectMode.Replace) { Toast?.Invoke("Chưa đặt tiêu chí lọc"); return; }
+            int n = Model.SelectWhere(_filter, mode);
+            Toast?.Invoke($"Đang chọn {n} object");
         }
 
         void BuildParams(IReadOnlyList<LevelObject> sel, ObjectType type)
@@ -345,7 +427,7 @@ namespace DashClone.Game
                     }
                     case ParamKind.Choice:
                     {
-                        var row = Row(label, 150f);
+                        var row = d.Options.Length > 2 ? StackedRow(label) : Row(label, 150f);
                         string cur = value as string;
                         foreach (var opt in d.Options)
                         {
@@ -357,6 +439,19 @@ namespace DashClone.Game
                     case ParamKind.Color:
                         ColorRow(label, value as string ?? "#FFFFFF", hex => Commit(d, hex));
                         break;
+                    case ParamKind.Channel:
+                    {
+                        var row = StackedRow(label);
+                        ColorChannel.TryParse(value, out int ch);
+                        NumberField(row, ColorChannel.IsSpecial(ch) ? 0f : ch, v => Commit(d, (double)Mathf.RoundToInt(v)), 56f);
+                        foreach (var nm in d.Options)
+                        {
+                            string name = nm;
+                            Btn(row, name, () => Commit(d, name), 0f, ColorChannel.NameOf(ch) == name);
+                        }
+                        if (!d.Required && has) Btn(row, "Mặc định", () => Model.ClearParam(d.Key), 120f);
+                        break;
+                    }
                     case ParamKind.Group:
                     {
                         var row = Row(label, 150f);
@@ -365,6 +460,14 @@ namespace DashClone.Game
                         Btn(row, "Chọn đích", () => SelectGroup(g));
                         if (g > 0 && EditorQueries.InGroup(Model.Level, g).Count == 0)
                             Note($"Group {g} chưa có object nào. Chọn object rồi gán group {g} cho chúng.", Warn);
+                        break;
+                    }
+                    case ParamKind.Int:
+                    {
+                        var row = Row(label, 220f);
+                        float n = value is double nd ? (float)nd : 0f;
+                        NumberField(row, n, v => Commit(d, (double)Mathf.RoundToInt(v)));
+                        if (!d.Required && has) Btn(row, "Mặc định", () => Model.ClearParam(d.Key), 120f);
                         break;
                     }
                     default:
@@ -404,7 +507,22 @@ namespace DashClone.Game
             ColorRow("Màu nền", l.BackgroundColor, hex => Model.SetMeta("bg", d => d.BackgroundColor = hex));
             ColorRow("Màu sàn", l.GroundColor, hex => Model.SetMeta("ground", d => d.GroundColor = hex));
 
-            var speed = Row("Tốc độ đầu", 150f);
+            // Màu gốc của kênh màu: số 1..999 cho kênh người dùng, hoặc line/object. Object và trigger trỏ tới kênh qua tham số channel.
+            var chRow = StackedRow("Kênh màu");
+            NumberField(chRow, ColorChannel.IsSpecial(_infoChannel) ? 0f : _infoChannel, v =>
+            {
+                _infoChannel = Mathf.Clamp(Mathf.RoundToInt(v), 1, ColorChannel.MaxUser);
+                _force = true;
+            }, 56f);
+            for (int i = 2; i < ColorChannel.SpecialIds.Length; i++)
+            {
+                int id = ColorChannel.SpecialIds[i];
+                Btn(chRow, ColorChannel.SpecialNames[i], () => { _infoChannel = id; _force = true; }, 0f, _infoChannel == id);
+            }
+            int infoCh = _infoChannel;
+            ColorRow("Màu kênh " + ColorChannel.NameOf(infoCh), l.BaseColorOf(infoCh), hex => Model.SetMeta("channel" + infoCh, d => d.SetBaseColor(infoCh, hex)));
+
+            var speed = StackedRow("Tốc độ đầu");
             for (int i = 0; i < SpeedNames.Length; i++)
             {
                 int s = i;
@@ -413,7 +531,7 @@ namespace DashClone.Game
             var forms = (FormKind[])Enum.GetValues(typeof(FormKind));
             for (int start = 0; start < forms.Length; start += 4)
             {
-                var row = Row(start == 0 ? "Form đầu" : "", 150f);
+                var row = start == 0 ? StackedRow("Form đầu") : Row(null);
                 for (int i = start; i < Mathf.Min(forms.Length, start + 4); i++)
                 {
                     var f = forms[i];
@@ -445,6 +563,9 @@ namespace DashClone.Game
             });
             Note("Chơi thử bắt đầu từ điểm này (form, tốc độ, trọng lực lấy theo portal phía trước). Không dùng để xác minh.");
 
+            Heading("Group");
+            BuildGoToGroup();
+            BuildSelectFilter();
             BuildLayers();
         }
 

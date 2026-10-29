@@ -5,7 +5,11 @@ using System.Linq;
 
 namespace DashClone.Core
 {
-    public enum ParamKind { Float, Bool, Group, Color, Choice }
+    /// <summary>
+    /// Int: số nguyên trong [Min, Max] (đếm, item ID...), khác Group ở chỗ không bị chặn bởi MaxGroupId.
+    /// Channel: kênh màu, số 1..999 hoặc tên đặc biệt (bg, ground, line, object), xem <see cref="ColorChannel"/>.
+    /// </summary>
+    public enum ParamKind { Float, Bool, Group, Color, Choice, Int, Channel }
 
     /// <summary>Mô tả một tham số của object: kiểu, mặc định, khoảng cho phép (dùng cho inspector có kiểu).</summary>
     public sealed class ParamDef
@@ -27,6 +31,8 @@ namespace DashClone.Core
             => new ParamDef { Key = key, Label = label, Kind = ParamKind.Float, Default = def, Min = min, Max = max };
         static ParamDef G(string key, string label, double def)
             => new ParamDef { Key = key, Label = label, Kind = ParamKind.Group, Default = def, Min = 1, Max = MaxGroupId };
+        static ParamDef I(string key, string label, double def, float min, float max, bool required = true)
+            => new ParamDef { Key = key, Label = label, Kind = ParamKind.Int, Default = def, Min = min, Max = max, Required = required };
         static ParamDef B(string key, string label, bool def, bool required = true)
             => new ParamDef { Key = key, Label = label, Kind = ParamKind.Bool, Default = def, Required = required };
         static ParamDef C(string key, string label, string def)
@@ -34,9 +40,61 @@ namespace DashClone.Core
         static ParamDef Ch(string key, string label, string def, params string[] options)
             => new ParamDef { Key = key, Label = label, Kind = ParamKind.Choice, Default = def, Options = options };
 
+        static ParamDef Cn(string key, string label, string def, bool required = true)
+            => new ParamDef { Key = key, Label = label, Kind = ParamKind.Channel, Default = def, Min = 1, Max = ColorChannel.MaxUser, Options = ColorChannel.SpecialNames, Required = required };
+
+        static ParamDef Delay()
+            => new ParamDef { Key = "delay", Label = "Trễ (mode spawn, s)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = 60, Required = false };
+
+        static ParamDef RateDef()
+            => new ParamDef { Key = "rate", Label = "Rate (easeIn/Out)", Kind = ParamKind.Float, Default = (double)Ease.DefaultRate, Min = 0.1f, Max = 20f, Required = false };
+
         public const int MaxGroupId = 9999;
+        /// <summary>Mã item lớn nhất và số lượng/đích đếm lớn nhất (item, amount, count).</summary>
+        public const int MaxItemId = 9999;
+        /// <summary>Mã Collision Block lớn nhất (blockId, blockA, blockB).</summary>
+        public const int MaxBlockId = 999;
 
         static readonly ParamDef[] None = new ParamDef[0];
+
+        /// <summary>Easing của Move. Thứ tự giữ nguyên hai tên cũ ở đầu; chỉ được thêm vào cuối.</summary>
+        public static readonly string[] EasingNames = { "linear", "inOut", "easeIn", "easeOut" };
+
+        /// <summary>Chế độ của orb Toggle: hiện/ẩn group, hoặc gọi các trigger trong group (như Spawn).</summary>
+        public static readonly string[] ToggleModes = { "toggle", "spawn" };
+
+        /// <summary>Kiểu hình của khối/gai. Chỉ đổi hình vẽ, không đổi va chạm.</summary>
+        public static readonly string[] Skins = { "solid", "outline", "pixel", "3d" };
+
+        static bool SupportsSkin(ObjectType t)
+        {
+            switch (t)
+            {
+                case ObjectType.Block:
+                case ObjectType.Slab:
+                case ObjectType.Slope:
+                case ObjectType.SlopeWide:
+                case ObjectType.Spike:
+                case ObjectType.SpikeSmall:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>Loại có thể tô theo kênh màu (tham số tùy chọn "channel"): khối, dốc, gai, cưa và trang trí.</summary>
+        public static bool SupportsChannel(ObjectType t)
+            => SupportsSkin(t) || t == ObjectType.Saw || ObjectRegistry.IsDecoration(t);
+
+        /// <summary>Loại có đổi được vai trò va chạm bằng noTouch: mọi thứ có va chạm, trừ trigger, cột kết thúc và trang trí.</summary>
+        public static bool SupportsNoTouch(ObjectType t)
+        {
+            if (t == ObjectType.Coin || t == ObjectType.CoinUser || t == ObjectType.ItemPickup)
+                return false; // xu, item mà không nhặt được thì vô nghĩa
+            var c = ObjectRegistry.CategoryOf(t);
+            return c == ObjectCategory.Solid || c == ObjectCategory.Slope || c == ObjectCategory.Hazard
+                || c == ObjectCategory.Trigger || c == ObjectCategory.Zone;
+        }
 
         static readonly ParamDef[] CommonVisual =
         {
@@ -50,20 +108,53 @@ namespace DashClone.Core
             {
                 case ObjectType.TriggerMove:
                     return new[] { G("target", "Group đích", 1), F("dx", "Dịch X (block)", 0), F("dy", "Dịch Y (block)", 2),
-                        F("duration", "Thời gian (s)", 0.5, 0, 60), Ch("easing", "Easing", "inOut", "linear", "inOut") };
+                        F("duration", "Thời gian (s)", 0.5, 0, 60), Ch("easing", "Easing", "inOut", EasingNames), RateDef() };
                 case ObjectType.TriggerToggle:
                     return new[] { G("target", "Group đích", 1), B("on", "Bật", false) };
                 case ObjectType.TriggerSpawn:
                     return new[] { G("target", "Group đích", 2), F("delay", "Trễ (s)", 0.5, 0, 60) };
+                case ObjectType.TriggerStop:
+                    return new[] { G("target", "Group đích", 1) };
+                case ObjectType.TriggerTouch:
+                    return new[] { G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true),
+                        Delay(), B("holdMode", "Thả nút thì đảo lại", false, false), B("dualMode", "Chỉ khi dual", false, false) };
+                case ObjectType.TriggerCollision:
+                    return new[] { I("blockA", "Khối A (0 = người chơi)", 1, 0, MaxBlockId), I("blockB", "Khối B (0 = người chơi)", 0, 0, MaxBlockId),
+                        G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true),
+                        Delay(), B("onExit", "Kích hoạt khi thôi chạm", false, false) };
+                case ObjectType.CollisionBlock:
+                    return new[] { I("blockId", "Mã khối", 1, 1, MaxBlockId), CommonVisual[0] };
                 case ObjectType.TriggerColor:
-                    return new[] { Ch("channel", "Kênh", "bg", "bg", "ground"), C("color", "Màu", "#FF3366"), F("duration", "Thời gian (s)", 0.5, 0, 60) };
+                    return new[] { Cn("channel", "Kênh", "bg"), C("color", "Màu", "#FF3366"), F("duration", "Thời gian (s)", 0.5, 0, 60) };
                 case ObjectType.TriggerAlpha:
                     return new[] { G("target", "Group đích", 1), F("opacity", "Độ mờ", 0.3, 0, 1), F("duration", "Thời gian (s)", 0.5, 0, 60) };
                 case ObjectType.TriggerPulse:
-                    return new[] { Ch("channel", "Kênh", "bg", "bg", "ground"), C("color", "Màu", "#FFFFFF"),
+                    return new[] { Cn("channel", "Kênh", "bg"), C("color", "Màu", "#FFFFFF"),
                         F("fadeIn", "Vào (s)", 0.05, 0, 60), F("hold", "Giữ (s)", 0.05, 0, 60), F("fadeOut", "Ra (s)", 0.3, 0, 60) };
                 case ObjectType.TriggerCamera:
                     return new[] { F("zoom", "Zoom", 1.3, 0.4f, 3f), F("offsetY", "Lệch Y (block)", 0), F("duration", "Thời gian (s)", 1, 0, 60) };
+                case ObjectType.TriggerRotate:
+                    return new[] { G("target", "Group đích", 1), F("degrees", "Góc (độ, + = theo chiều kim đồng hồ)", 90, -LevelBaker.MaxRotateDegrees, LevelBaker.MaxRotateDegrees),
+                        F("duration", "Thời gian (s)", 1, 0, 60), Ch("easing", "Easing", "inOut", EasingNames), RateDef(),
+                        new ParamDef { Key = "center", Label = "Group tâm (0 = tâm riêng)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false },
+                        B("lockRot", "Không tự xoay", false, false) };
+                case ObjectType.TriggerScale:
+                    return new[] { G("target", "Group đích", 1), F("factor", "Hệ số", 2, LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor),
+                        F("duration", "Thời gian (s)", 1, 0, 60), Ch("easing", "Easing", "inOut", EasingNames), RateDef(),
+                        new ParamDef { Key = "center", Label = "Group tâm (0 = tâm riêng)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false } };
+                case ObjectType.TriggerFollow:
+                    return new[] { G("target", "Group đích", 1), G("follow", "Group được theo", 2),
+                        F("xMod", "Nhân X", 1, -10, 10), F("yMod", "Nhân Y", 1, -10, 10), F("duration", "Thời gian (s, 0 = tới khi Stop)", 0, 0, 60) };
+                case ObjectType.TriggerShake:
+                    return new[] { F("strength", "Biên độ", 1, 0, LevelBaker.MaxShakeStrength), F("interval", "Chu kỳ (s, 0 = mặc định)", 0, 0, 5),
+                        F("duration", "Thời gian (s)", 0.5, 0, 60) };
+                case ObjectType.TriggerCount:
+                    return new[] { I("item", "Mã item", 1, 1, MaxItemId), G("target", "Group đích", 1), I("count", "Số item cần đạt", 1, 1, MaxItemId),
+                        B("activate", "Bật group (mode toggle)", true), B("spawn", "Spawn group thay vì hiện/ẩn", false), Delay() };
+                case ObjectType.TriggerOnDeath:
+                    return new[] { G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true), Delay() };
+                case ObjectType.TriggerRandom:
+                    return new[] { F("chance", "Xác suất trúng (%)", 50, 0, 100), G("target1", "Group khi trúng", 1), G("target2", "Group khi trượt", 2), Delay() };
             }
             if (ObjectRegistry.CategoryOf(t) == ObjectCategory.Finish || t == ObjectType.None) return None;
             var list = new List<ParamDef>(CommonVisual);
@@ -72,6 +163,21 @@ namespace DashClone.Core
                 list.Insert(0, C("color", "Màu", "#FFFFFF"));
                 list.Insert(1, Ch("z", "Lớp vẽ", ObjectRegistry.DefaultDecoLayer, ObjectRegistry.DecoLayers));
                 list.Add(new ParamDef { Key = "spin", Label = "Quay (độ/s)", Kind = ParamKind.Float, Default = 0d, Min = -3600, Max = 3600, Required = false });
+            }
+            if (SupportsChannel(t)) list.Add(Cn("channel", "Kênh màu", "1", false));
+            if (SupportsNoTouch(t)) list.Add(B("noTouch", "Không va chạm", false, false));
+            if (SupportsSkin(t)) list.Add(new ParamDef { Key = "skin", Label = "Kiểu hình", Kind = ParamKind.Choice, Default = Skins[0], Options = Skins, Required = false });
+            if (t == ObjectType.OrbToggle)
+            {
+                list.Insert(0, G("target", "Group đích", 1));
+                list.Insert(1, Ch("mode", "Chế độ", ToggleModes[0], ToggleModes));
+                list.Insert(2, B("on", "Bật (mode toggle)", true));
+                list.Insert(3, new ParamDef { Key = "delay", Label = "Trễ (mode spawn, s)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = 60, Required = false });
+            }
+            if (t == ObjectType.ItemPickup)
+            {
+                list.Insert(0, I("item", "Mã item", 1, 1, MaxItemId));
+                list.Insert(1, I("amount", "Số lượng mỗi lần nhặt", 1, 1, MaxItemId, false));
             }
             if (ObjectRegistry.IsOrb(t)) list.Add(B("multi", "Dùng lặp", false, false));
             if (ObjectRegistry.IsOrb(t) || ObjectRegistry.IsPad(t)) list.Add(B("reverse", "Đảo chiều", false, false));
@@ -111,14 +217,31 @@ namespace DashClone.Core
                 return "Trang trí, không va chạm. color=#RRGGBB, z=B4..B1 (sau khối) | T1..T3 (trước khối), opacity, spin (độ/s), hidden.";
             switch (t)
             {
-                case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut. Group bị Move trở thành object động.";
+                case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut|easeIn|easeOut, rate (0.1..20, số mũ của easeIn/easeOut). Group bị Move trở thành object động.";
                 case ObjectType.TriggerToggle: return "target, on=true|false. Object có hidden=true bắt đầu ẩn.";
                 case ObjectType.TriggerSpawn: return "target (group chứa trigger spawnOnly=true), delay (s).";
-                case ObjectType.TriggerColor: return "channel=bg|ground, color=#RRGGBB, duration (s).";
+                case ObjectType.TriggerStop: return "target. Dừng mọi Move, Rotate, Scale và Follow đang chạy trên group, object giữ nguyên trạng thái hiện tại.";
+                case ObjectType.TriggerRotate: return "target, degrees (-36000..36000, + = theo chiều kim đồng hồ), duration (s), easing, rate, center (group tâm quay, 0 = tâm riêng), lockRot=true (quay quanh tâm nhưng không tự xoay). Hitbox xoay theo (hộp có hướng); dốc không tự xoay.";
+                case ObjectType.TriggerScale: return "target, factor (0.1..10), duration (s), easing, rate, center (group tâm phóng, 0 = tâm riêng). Chỉ đổi hình ảnh, hitbox giữ nguyên; cỡ hiển thị bị chặn trong [1/16, 16].";
+                case ObjectType.TriggerFollow: return "target (group đi theo), follow (group được theo), xMod, yMod (nhân độ dời), duration (s, 0 = tới khi Stop). Theo độ dời của group follow kể từ lúc kích hoạt.";
+                case ObjectType.TriggerShake: return "strength 0..50, interval (s, 0 = mặc định), duration (s). Chỉ rung camera, giảm dần về 0.";
+                case ObjectType.TriggerTouch: return "target, mode=toggle|spawn, on=true|false, delay (s, mode spawn), holdMode=true (mode toggle: thả nút thì đặt ngược lại), dualMode=true (chỉ khi dual). Không chạy theo x: mỗi lần bấm nút khi trigger nằm trong khoảng nhìn quanh icon.";
+                case ObjectType.TriggerCollision: return "blockA, blockB (mã Collision Block, 0 = người chơi), target, mode=toggle|spawn, on, delay (s), onExit=true (kích hoạt lúc thôi chạm). Theo dõi suốt level, chạy mỗi lần bắt đầu chạm.";
+                case ObjectType.CollisionBlock: return "blockId 1..999. Không vẽ khi chơi, không gây chết; chỉ để Trigger Collision đo va chạm. hidden=true bắt đầu ẩn (ẩn thì không tính va chạm).";
+                case ObjectType.Coin: return "Xu bí mật: chạm để nhặt (hiện trong thống kê level). Không có tham số riêng; hidden, opacity.";
+                case ObjectType.CoinUser: return "Xu người dùng: giống xu bí mật, tính riêng. Không có tham số riêng; hidden, opacity.";
+                case ObjectType.ItemPickup: return "Vật phẩm đếm: chạm để nhặt, cộng amount (mặc định 1) vào bộ đếm của mã item (1..9999). Bộ đếm theo checkpoint. hidden, opacity.";
+                case ObjectType.TriggerCount: return "item (mã item), count (số cần đạt), target, activate=true|false (hiện/ẩn group), spawn=true (gọi trigger trong group thay vì hiện/ẩn), delay (s, mode spawn). Theo dõi suốt level, chạy đúng một lần khi bộ đếm đạt count.";
+                case ObjectType.TriggerOnDeath: return "target, mode=toggle|spawn, on=true|false. Chạy ngay lúc người chơi chết (mode spawn gọi thẳng trigger trong group, bỏ qua delay). Hiệu ứng được hoàn tác khi hồi checkpoint.";
+                case ObjectType.TriggerRandom: return "chance 0..100 (%), target1 (group spawn khi trúng), target2 (group spawn khi trượt), delay (s). Tất định: kết quả phụ thuộc hạt giống, tick và chỉ số trigger.";
+                case ObjectType.TriggerColor: return "channel=1..999|bg|ground|line|object, color=#RRGGBB, duration (s). Màu gốc của kênh đặt trong thông tin level.";
                 case ObjectType.TriggerAlpha: return "target, opacity 0..1, duration (s). Chỉ ảnh hưởng hình ảnh.";
-                case ObjectType.TriggerPulse: return "channel=bg|ground, color, fadeIn, hold, fadeOut (s).";
+                case ObjectType.TriggerPulse: return "channel=1..999|bg|ground|line|object, color, fadeIn, hold, fadeOut (s).";
                 case ObjectType.TriggerCamera: return "zoom (nhân độ rộng khung nhìn), offsetY (block), duration (s).";
-                default: return "Tham số chung: multi=true (orb dùng lặp), reverse=true, hidden=true, opacity, corridorBottom (portal form).";
+                case ObjectType.OrbToggle: return "target (group), mode=toggle|spawn, on=true|false (mode toggle: hiện/ẩn group), delay (s, mode spawn), multi, reverse. Bấm khi đang chạm; không đổi trạng thái người chơi.";
+                case ObjectType.PadSpider:
+                case ObjectType.OrbSpider: return "Dịch tới bề mặt đặc gần nhất phía trên (theo trọng lực) trong tầm padOrb.spiderRange rồi đảo trọng lực; không có bề mặt thì không làm gì và không bị tiêu thụ. multi (orb), reverse.";
+                default: return "Tham số chung: multi=true (orb dùng lặp), reverse=true, hidden=true, opacity, noTouch=true (vẫn vẽ nhưng không va chạm), skin=solid|outline|pixel|3d (khối, dốc, gai), corridorBottom (portal form).";
             }
         }
 
@@ -157,12 +280,15 @@ namespace DashClone.Core
                     return value is bool ? null : $"{def.Key} phải là true/false";
                 case ParamKind.Float:
                 case ParamKind.Group:
+                case ParamKind.Int:
                     if (!(value is double d) || double.IsNaN(d) || double.IsInfinity(d)) return $"{def.Key} phải là số hữu hạn";
                     if (d < def.Min || d > def.Max) return $"{def.Key} ngoài khoảng {def.Min}..{def.Max}";
-                    if (def.Kind == ParamKind.Group && d != Math.Floor(d)) return $"{def.Key} phải là số nguyên";
+                    if (def.Kind != ParamKind.Float && d != Math.Floor(d)) return $"{def.Key} phải là số nguyên";
                     return null;
                 case ParamKind.Color:
                     return value is string s && LevelSerializer.TryParseColor(s, out _, out _, out _) ? null : $"{def.Key} phải có dạng #RRGGBB";
+                case ParamKind.Channel:
+                    return ColorChannel.TryParse(value, out _) ? null : $"{def.Key} phải là số 1..{ColorChannel.MaxUser} hoặc {string.Join("|", ColorChannel.SpecialNames)}";
                 case ParamKind.Choice:
                     return value is string c && Array.IndexOf(def.Options, c) >= 0 ? null : $"{def.Key} phải là một trong: {string.Join(", ", def.Options)}";
             }

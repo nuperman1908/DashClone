@@ -43,7 +43,7 @@ namespace DashClone.Game
     /// <summary>Bảng tra hình ảnh theo <see cref="ObjectType"/> (phía Presentation của ObjectRegistry).</summary>
     public sealed class ObjectVisuals
     {
-        readonly VisualDef[] _defs = new VisualDef[128];
+        readonly VisualDef[] _defs = new VisualDef[256]; // cùng cỡ với bảng handler của ObjectRegistry: ID tới 255 (trigger nằm ở 200+)
 
         public ObjectVisuals(SpriteFactory s)
         {
@@ -95,6 +95,7 @@ namespace DashClone.Game
             Def(ObjectType.PadYellow, s.Pad, Palette.Yellow, pad, padOffset, 15);
             Def(ObjectType.PadRed, s.Pad, Palette.Red, pad, padOffset, 15);
             Def(ObjectType.PadBlue, s.Pad, Palette.Cyan, pad, padOffset, 15);
+            Def(ObjectType.PadSpider, s.Pad, Palette.Purple, pad, padOffset, 15);
 
             var orb = new Vector2(0.85f, 0.85f);
             Orb(ObjectType.OrbPink, s.Circle, Palette.Pink, orb);
@@ -103,6 +104,8 @@ namespace DashClone.Game
             Orb(ObjectType.OrbBlue, s.Circle, Palette.Cyan, orb);
             Orb(ObjectType.OrbGreen, s.Circle, Palette.Green, orb);
             Orb(ObjectType.OrbBlack, s.Circle, Palette.Black, orb);
+            Orb(ObjectType.OrbSpider, s.Circle, Palette.Purple, orb);
+            Orb(ObjectType.OrbToggle, s.Circle, Palette.White, orb);
             Orb(ObjectType.OrbDashGreen, s.Arrow, Palette.Green, Vector2.one);
             Orb(ObjectType.OrbDashPink, s.Arrow, Palette.Pink, Vector2.one);
 
@@ -120,6 +123,23 @@ namespace DashClone.Game
             Zone(ObjectType.TriggerPulse, s, Palette.Yellow);
             Zone(ObjectType.TriggerSpawn, s, Palette.Green);
             Zone(ObjectType.TriggerCamera, s, Palette.Orange);
+            Zone(ObjectType.TriggerStop, s, Palette.Red);
+            Zone(ObjectType.TriggerTouch, s, Palette.Green);
+            Zone(ObjectType.TriggerCollision, s, Palette.Purple);
+            Zone(ObjectType.TriggerRotate, s, Palette.Blue);
+            Zone(ObjectType.TriggerScale, s, Palette.Pink);
+            Zone(ObjectType.TriggerFollow, s, Palette.Cyan);
+            Zone(ObjectType.TriggerShake, s, Palette.Orange);
+            Zone(ObjectType.TriggerCount, s, Palette.Yellow);
+            Zone(ObjectType.TriggerOnDeath, s, Palette.Red);
+            Zone(ObjectType.TriggerRandom, s, Palette.Purple);
+            Zone(ObjectType.CollisionBlock, s, Palette.Blue);
+
+            // Xu: bí mật vàng, người dùng bạc. Nhặt rồi thì mờ đi (xem LevelView.AnimateOne).
+            var coin = new Vector2(0.8f, 0.8f);
+            Orb(ObjectType.Coin, s.Circle, Palette.Yellow, coin);
+            Orb(ObjectType.CoinUser, s.Circle, Palette.White, coin);
+            Orb(ObjectType.ItemPickup, s.Circle, Palette.Cyan, coin);
 
             // Trang trí: sprite trắng, tô theo tham số "color"; thứ tự vẽ theo tham số "z" (DecoOrder).
             int deco = DecoOrder(ObjectRegistry.DefaultDecoLayer);

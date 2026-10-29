@@ -142,6 +142,8 @@ namespace DashClone.Core
         public float orbSwingFactor = 0.6f; // [V] ringJump GD 2.2081
         /// <summary>Tốc độ dash so với tốc độ ngang.</summary>
         public float dashSpeedFactor = 2f;
+        /// <summary>Tầm dò tối đa (block) của pad/orb Spider để không xuyên qua cả level.</summary>
+        public float spiderRange = 20f;     // [T]
     }
 
     /// <summary>Hitbox object (GDD 5.1, [T]). Kích thước theo block, trước khi nhân scale.</summary>

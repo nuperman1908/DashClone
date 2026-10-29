@@ -11,6 +11,15 @@ namespace DashClone.Core
         void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj);
     }
 
+    /// <summary>
+    /// Interactable có điều kiện: khi <see cref="CanActivate"/> trả về false thì object không bị tiêu thụ,
+    /// không chiếm lần bấm của form và vẫn kích hoạt được ở lần chạm sau.
+    /// </summary>
+    public interface IConditionalInteractable : IInteractable
+    {
+        bool CanActivate(GameSimulation sim, in PlayerState p, in BakedObject obj);
+    }
+
     public sealed class FormPortal : IInteractable
     {
         readonly FormKind _form;
@@ -260,6 +269,71 @@ namespace DashClone.Core
                 default: return 1f;
             }
         }
+    }
+
+    /// <summary>
+    /// Pad/orb Spider: dịch chuyển tới bề mặt đặc gần nhất phía "trên" (ngược trọng lực) rồi đảo trọng lực.
+    /// Không có bề mặt trong tầm thì không làm gì và không bị tiêu thụ.
+    /// </summary>
+    public sealed class SpiderTrigger : IConditionalInteractable
+    {
+        readonly bool _orb;
+        public SpiderTrigger(bool orb) { _orb = orb; }
+        public bool RequiresPress => _orb;
+        public SimEventType EventType => _orb ? SimEventType.Orb : SimEventType.Pad;
+
+        public bool CanActivate(GameSimulation sim, in PlayerState p, in BakedObject obj)
+            => sim.FindSpiderSurface(in p, sim.Config.padOrb.spiderRange, out _);
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+        {
+            if (obj.Reverse)
+                sim.Direction = -sim.Direction;
+            if (p.Form == FormKind.Wave)
+                return; // Wave chỉ nhận orb xanh dương/xanh lá và pad xanh dương.
+            sim.TrySpiderTeleport(ref p, sim.Config.padOrb.spiderRange);
+        }
+    }
+
+    /// <summary>Orb Toggle: bấm khi đang chạm để Toggle hoặc Spawn group đích; không đổi trạng thái người chơi.</summary>
+    public sealed class ToggleOrb : IInteractable
+    {
+        public bool RequiresPress => true;
+        public SimEventType EventType => SimEventType.Orb;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+        {
+            if (obj.Reverse)
+                sim.Direction = -sim.Direction;
+            if (obj.SpawnMode)
+                sim.QueueSpawn(obj.TargetGroup, obj.Delay);
+            else
+                sim.SetGroupVisible(obj.TargetGroup, obj.On);
+        }
+    }
+
+    /// <summary>
+    /// Xu: chạm là nhặt. Không đổi trạng thái người chơi; "đã nhặt" nằm ở cờ kích hoạt của mô phỏng
+    /// (được chụp và hoàn tác cùng checkpoint), đếm bằng <see cref="GameSimulation.CoinsCollected"/>.
+    /// </summary>
+    public sealed class CoinPickup : IInteractable
+    {
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Coin;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj) { }
+    }
+
+    /// <summary>
+    /// Vật phẩm đếm: như xu, chạm là nhặt và "đã nhặt" nằm ở cờ kích hoạt (chụp/hoàn tác cùng checkpoint).
+    /// Bộ đếm item được suy ra từ các pickup đã nhặt (<see cref="GameSimulation.ItemCount"/>), nên không có trạng thái riêng.
+    /// </summary>
+    public sealed class ItemPickup : IInteractable
+    {
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Item;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj) { }
     }
 
     /// <summary>Dash orb: bay thẳng theo mũi tên khi còn giữ nút. Bản hồng đảo trọng lực.</summary>

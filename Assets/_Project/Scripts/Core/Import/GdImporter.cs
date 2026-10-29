@@ -432,7 +432,7 @@ namespace DashClone.Core
             { 35, ObjectType.PadYellow }, { 140, ObjectType.PadPink }, { 1332, ObjectType.PadRed }, { 67, ObjectType.PadBlue },
             { 36, ObjectType.OrbYellow }, { 141, ObjectType.OrbPink }, { 1333, ObjectType.OrbRed }, { 84, ObjectType.OrbBlue },
             { 1022, ObjectType.OrbGreen }, { 1330, ObjectType.OrbBlack }, { 1704, ObjectType.OrbDashGreen },
-            { 1751, ObjectType.OrbDashPink },
+            { 1751, ObjectType.OrbDashPink }, { 3004, ObjectType.OrbSpider }, { 3005, ObjectType.PadSpider },
         };
 
         /// <summary>Chiều cao hitbox pad trong GD (px): pad nằm sát mặt đỡ, tâm cao bằng nửa hitbox.</summary>
@@ -454,7 +454,7 @@ namespace DashClone.Core
             { 22, "trigger Transition" }, { 23, "trigger Transition" }, { 24, "trigger Transition" }, { 25, "trigger Transition" },
             { 26, "trigger Transition" }, { 27, "trigger Transition" }, { 28, "trigger Transition" }, { 55, "trigger Transition" },
             { 56, "trigger Transition" }, { 57, "trigger Transition" }, { 58, "trigger Transition" }, { 59, "trigger Transition" },
-            { 1594, "orb Toggle" }, { 3004, "orb Spider (2.2)" }, { 3005, "pad Spider (2.2)" }, { 3027, "orb Teleport (2.2)" },
+            { 1594, "orb Toggle" }, { 3027, "orb Teleport (2.2)" },
             { 1329, "coin bí mật" }, { 142, "coin bí mật" }, { 1275, "chìa khóa / vật nhặt" }, { 1587, "vật nhặt" },
             { 1589, "vật nhặt" }, { 1598, "vật nhặt" }, { 1614, "vật nhặt" }, { 1816, "khối Collision" },
             { 31, "Start Pos" }, { 3812, "object 2.2" }, { 3823, "object 2.2" },

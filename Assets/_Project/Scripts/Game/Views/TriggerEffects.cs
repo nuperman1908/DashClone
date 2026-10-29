@@ -7,37 +7,12 @@ namespace DashClone.Game
     /// <summary>
     /// Phần hình ảnh của trigger (GDD 5.5): Color, Pulse, Alpha, Camera. Mô phỏng chỉ báo trigger nào vừa chạy;
     /// lớp này đọc tham số từ object nguồn và diễn hoạt. Không ảnh hưởng vật lý.
-    /// Tham số: Color {channel: bg|ground, color, duration}; Pulse {channel, color, fadeIn, hold, fadeOut};
+    /// Tham số: Color {channel: 1..999|bg|ground|line|object, color, duration}; Pulse {channel, color, fadeIn, hold, fadeOut};
     /// Alpha {target, opacity, duration}; Camera {zoom, offsetY, duration}.
+    /// Màu chạy theo kênh trong <see cref="LevelView.Channels"/>; nền và sàn chỉ là hai kênh đặc biệt bg và ground.
     /// </summary>
     public sealed class TriggerEffects
     {
-        struct ColorTween
-        {
-            public Color From, To;
-            public float Time, Duration;
-            public Color Value => Duration <= 0f ? To : Color.Lerp(From, To, Mathf.Clamp01(Time / Duration));
-        }
-
-        struct PulseState
-        {
-            public Color Color;
-            public float Time, FadeIn, Hold, FadeOut;
-            public bool Active;
-
-            public float Weight
-            {
-                get
-                {
-                    if (!Active) return 0f;
-                    if (Time < FadeIn) return FadeIn <= 0f ? 1f : Time / FadeIn;
-                    if (Time < FadeIn + Hold) return 1f;
-                    float t = Time - FadeIn - Hold;
-                    return FadeOut <= 0f ? 0f : Mathf.Clamp01(1f - t / FadeOut);
-                }
-            }
-        }
-
         /// <summary>Sức chứa ban đầu, không phải giới hạn: đầy thì nới gấp đôi.</summary>
         const int InitialAlphaTweens = 32;
 
@@ -52,10 +27,7 @@ namespace DashClone.Game
         readonly float _baseViewWidth;
 
         BakedLevel _level;
-        Color[] _colors = new Color[0]; // màu của từng trigger, parse sẵn để lúc chơi không cấp phát
-        Color _baseBg, _baseGround;
-        ColorTween _bg, _ground;
-        PulseState _pulseBg, _pulseGround;
+        Rgb[] _colors = new Rgb[0]; // màu của từng trigger, parse sẵn để lúc chơi không cấp phát
         AlphaTween[] _alphas = new AlphaTween[InitialAlphaTweens];
         int _alphaCount;
         float _zoomFrom = 1f, _zoomTo = 1f, _zoomTime, _zoomDuration;
@@ -75,16 +47,11 @@ namespace DashClone.Game
         public void Reset(BakedLevel level)
         {
             _level = level;
-            if (_colors.Length != level.Count) _colors = new Color[level.Count];
+            if (_colors.Length != level.Count) _colors = new Rgb[level.Count];
             for (int i = 0; i < level.Count; i++)
                 if (level.Objects[i].Category == ObjectCategory.Script)
-                    _colors[i] = Palette.Hex(level.Source.Objects[level.Objects[i].SourceIndex].GetString("color", "#FFFFFF"));
-            _baseBg = Palette.Hex(level.Source.BackgroundColor);
-            _baseGround = Palette.Hex(level.Source.GroundColor);
-            _bg = new ColorTween { From = _baseBg, To = _baseBg };
-            _ground = new ColorTween { From = _baseGround, To = _baseGround };
-            _pulseBg = default;
-            _pulseGround = default;
+                    _colors[i] = Rgb.Parse(level.Source.Objects[level.Objects[i].SourceIndex].GetString("color", "#FFFFFF"), Rgb.White);
+            _levelView.Channels.Reset(level.Source);
             _alphaCount = 0;
             for (int i = 0; i < level.Count; i++)
                 _levelView.SetAlpha(i, level.Source.Objects[level.Objects[i].SourceIndex].GetFloat("opacity", 1f));
@@ -93,8 +60,15 @@ namespace DashClone.Game
             _offFrom = _offTo = 0f;
             _camera.ViewWidth = _baseViewWidth;
             _camera.ExtraOffsetY = 0f;
-            Background = _baseBg;
-            Ground = _baseGround;
+            _camera.ShakeX = _camera.ShakeY = 0f;
+            Background = ChannelColor(ColorChannel.Bg, level.Source.BackgroundColor);
+            Ground = ChannelColor(ColorChannel.Ground, level.Source.GroundColor);
+        }
+
+        Color ChannelColor(int channel, string fallbackHex)
+        {
+            var c = _levelView.Channels.GetChannel(channel, Rgb.Parse(fallbackHex, Rgb.White));
+            return new Color(c.R, c.G, c.B, 1f);
         }
 
         /// <summary>
@@ -119,26 +93,14 @@ namespace DashClone.Game
             {
                 case ObjectType.TriggerColor:
                 {
-                    var target = _colors[index];
-                    if (src.GetString("channel", "bg") == "ground")
-                        _ground = new ColorTween { From = _ground.Value, To = target, Duration = duration };
-                    else
-                        _bg = new ColorTween { From = _bg.Value, To = target, Duration = duration };
+                    _levelView.Channels.Apply(ColorChannel.Read(src, ColorChannel.Bg), _colors[index], duration);
                     break;
                 }
                 case ObjectType.TriggerPulse:
                 {
                     if (instant) break; // nhịp sáng đã qua thì bỏ
-                    var p = new PulseState
-                    {
-                        Active = true,
-                        Color = _colors[index],
-                        FadeIn = src.GetFloat("fadeIn", 0.05f),
-                        Hold = src.GetFloat("hold", 0.05f),
-                        FadeOut = src.GetFloat("fadeOut", 0.3f),
-                    };
-                    if (src.GetString("channel", "bg") == "ground") _pulseGround = p;
-                    else _pulseBg = p;
+                    _levelView.Channels.Pulse(ColorChannel.Read(src, ColorChannel.Bg), _colors[index],
+                        src.GetFloat("fadeIn", 0.05f), src.GetFloat("hold", 0.05f), src.GetFloat("fadeOut", 0.3f));
                     break;
                 }
                 case ObjectType.TriggerAlpha:
@@ -177,13 +139,10 @@ namespace DashClone.Game
         public bool Update(float dt)
         {
             if (_level == null) return false;
-            _bg.Time += dt;
-            _ground.Time += dt;
-            if (_pulseBg.Active) { _pulseBg.Time += dt; if (_pulseBg.Weight <= 0f && _pulseBg.Time > _pulseBg.FadeIn) _pulseBg.Active = false; }
-            if (_pulseGround.Active) { _pulseGround.Time += dt; if (_pulseGround.Weight <= 0f && _pulseGround.Time > _pulseGround.FadeIn) _pulseGround.Active = false; }
+            _levelView.Channels.Advance(dt);
 
-            var bg = Color.Lerp(_bg.Value, _pulseBg.Color, _pulseBg.Weight);
-            var ground = Color.Lerp(_ground.Value, _pulseGround.Color, _pulseGround.Weight);
+            var bg = ChannelColor(ColorChannel.Bg, _level.Source.BackgroundColor);
+            var ground = ChannelColor(ColorChannel.Ground, _level.Source.GroundColor);
             bool changed = bg != Background || ground != Ground;
             Background = bg;
             Ground = ground;

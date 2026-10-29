@@ -28,6 +28,8 @@ namespace DashClone.Game
         float[] _alpha = Array.Empty<float>();
         // Màu, thứ tự vẽ, tốc độ quay của từng object: theo loại, trang trí lấy từ tham số color / z / spin.
         Color[] _tint = Array.Empty<Color>();
+        // Slot kênh màu của object trong Channels (-1 = không theo kênh nào, dùng _tint); màu kênh đè lên màu RGB của _tint, giữ alpha.
+        int[] _chan = Array.Empty<int>();
         int[] _order = Array.Empty<int>();
         float[] _spin = Array.Empty<float>();
         SpriteRenderer[] _active = Array.Empty<SpriteRenderer>();
@@ -54,6 +56,9 @@ namespace DashClone.Game
         /// <summary>Số lần phải tạo renderer mới lúc chơi vì pool tạo sẵn không đủ; mong đợi luôn bằng 0.</summary>
         public int PoolMisses => _poolMisses;
 
+        /// <summary>Màu hiện tại của các kênh màu; <see cref="TriggerEffects"/> điều khiển, object có tham số channel đọc từ đây.</summary>
+        public ColorChannelState Channels { get; } = new ColorChannelState();
+
         /// <summary>
         /// Gắn level mới và tạo sẵn renderer cho số object nhiều nhất có thể cùng nằm trong vùng nhìn
         /// <paramref name="viewWidth"/> × <paramref name="viewHeight"/> (không cấp phát lúc chơi).
@@ -70,6 +75,8 @@ namespace DashClone.Game
             _alpha = new float[n];
             for (int i = 0; i < n; i++) _alpha[i] = 1f;
             _tint = new Color[n];
+            _chan = new int[n];
+            Channels.Reset(level.Source);
             _order = new int[n];
             _spin = new float[n];
             var cx = new float[n];
@@ -78,6 +85,7 @@ namespace DashClone.Game
             for (int i = 0; i < n; i++)
             {
                 var type = level.Objects[i].Type;
+                _chan[i] = -1;
                 cx[i] = level.Objects[i].X;
                 cy[i] = level.Objects[i].Y;
                 // Object động tự xét vùng nhìn theo vị trí hiện tại; loại không có hình thì không cần renderer.
@@ -89,6 +97,8 @@ namespace DashClone.Game
                 _tint[i] = def.Color;
                 _order[i] = def.Order;
                 _spin[i] = def.SpinDegPerSec;
+                if (ParamSchema.SupportsChannel(type) && ColorChannel.TryRead(src, out int channel))
+                    _chan[i] = Channels.SlotOf(channel);
                 if (!ObjectRegistry.IsDecoration(type)) continue;
                 if (src.Params == null) continue;
                 string hex = src.GetString("color", null);
@@ -156,13 +166,16 @@ namespace DashClone.Game
                     float oy = sim != null ? sim.OffsetY(i) : 0f;
                     ref readonly var obj = ref _level.Objects[i];
                     var rect = _active[i] != null ? keep : enter;
-                    bool visibleNow = rect.Overlaps(obj.X + ox, obj.Y + oy, _radius[i]) && !(sim != null && sim.IsHidden(i));
+                    // Trigger Scale phóng hình vẽ tới 16 lần nên bán kính cắt cũng nở theo.
+                    float radius = sim != null ? _radius[i] * Mathf.Max(1f, sim.ScaleOf(i)) : _radius[i];
+                    bool visibleNow = rect.Overlaps(obj.X + ox, obj.Y + oy, radius) && !(sim != null && sim.IsHidden(i));
                     if (!visibleNow) { Release(i); continue; }
                     if (_active[i] == null) Acquire(i);
                     if (_active[i] == null) continue;
                     if (sim != null)
                         _active[i].transform.localPosition = new Vector3(_baseX[i] + ox, _baseY[i] + oy, 0f);
                     AnimateOne(i, sim, time, pulse);
+                    if (sim != null) ApplyMotion(i, sim, time);
                 }
             }
         }
@@ -174,6 +187,15 @@ namespace DashClone.Game
         }
 
         public float GetAlpha(int index) => index >= 0 && index < _alpha.Length ? _alpha[index] : 1f;
+
+        /// <summary>Màu của object: màu kênh hiện tại (nếu có) với alpha của loại, không thì màu cố định.</summary>
+        Color TintOf(int i)
+        {
+            int slot = _chan[i];
+            if (slot < 0) return _tint[i];
+            var c = Channels.Get(slot);
+            return new Color(c.R, c.G, c.B, _tint[i].a);
+        }
 
         void Release(int i)
         {
@@ -197,7 +219,8 @@ namespace DashClone.Game
             sr.gameObject.SetActive(true);
             sr.sprite = def.Sprite;
             // Áp ngay độ mờ hiện tại (trigger Alpha), kể cả khi object được Move kéo vào màn hình.
-            sr.color = _alpha[i] >= 1f ? _tint[i] : _tint[i].WithAlpha(_tint[i].a * _alpha[i]);
+            var tint = TintOf(i);
+            sr.color = _alpha[i] >= 1f ? tint : tint.WithAlpha(tint.a * _alpha[i]);
             sr.sortingOrder = _order[i];
 
             Vector2 world = Pose(sr.transform, def, src);
@@ -267,7 +290,7 @@ namespace DashClone.Game
             var type = _level.Objects[i].Type;
             ref readonly var def = ref _visuals.Get(type);
             float a = _alpha[i];
-            var tint = _tint[i];
+            var tint = TintOf(i);
             if (!def.Pulse) sr.color = a >= 1f ? tint : tint.WithAlpha(tint.a * a);
             if (_spin[i] != 0f)
                 sr.transform.localRotation = Quaternion.Euler(0f, 0f, _spin[i] * time - _level.Source.Objects[_level.Objects[i].SourceIndex].Rot);
@@ -276,8 +299,42 @@ namespace DashClone.Game
                 bool used = sim != null && sim.IsActivated(0, i) && !_level.Objects[i].Multi;
                 float s = (used ? 0.7f : pulse) * def.Size.x;
                 sr.transform.localScale = new Vector3(s, s, 1f);
-                sr.color = def.Color.WithAlpha((used ? 0.3f : def.Color.a) * a);
+                sr.color = tint.WithAlpha((used ? 0.3f : def.Color.a) * a);
             }
+        }
+
+        /// <summary>
+        /// Áp xoay và phóng của trigger Rotate/Scale lên sprite (chạy sau <see cref="AnimateOne"/>).
+        /// Xoay quanh tâm object (x, y), lệch tâm cục bộ của sprite xoay và nở theo; góc sim ngược chiều kim đồng hồ.
+        /// </summary>
+        void ApplyMotion(int i, GameSimulation sim, float time)
+        {
+            float rot = sim.RotationOf(i), sc = sim.ScaleOf(i);
+            if (rot == 0f && sc == 1f) return;
+            var sr = _active[i];
+            if (sr == null) return;
+            var src = _level.Source.Objects[_level.Objects[i].SourceIndex];
+            var t = sr.transform;
+
+            float c = Mathf.Cos(rot), s = Mathf.Sin(rot);
+            float dx = _baseX[i] - src.X, dy = _baseY[i] - src.Y;
+            t.localPosition = new Vector3(src.X + sim.OffsetX(i) + (dx * c - dy * s) * sc,
+                                          src.Y + sim.OffsetY(i) + (dx * s + dy * c) * sc, 0f);
+
+            if (rot != 0f)
+                t.localRotation = Quaternion.Euler(0f, 0f, (_spin[i] != 0f ? _spin[i] * time : 0f) - src.Rot + rot * Mathf.Rad2Deg);
+
+            if (sc == 1f) return;
+            ref readonly var def = ref _visuals.Get(_level.Objects[i].Type);
+            if (def.Pulse)
+            {
+                var cur = t.localScale;
+                t.localScale = new Vector3(cur.x * sc, cur.y * sc, 1f);
+                return;
+            }
+            Geometry(def, src, out var size, out _);
+            float k = (src.Scale <= 0f ? 1f : src.Scale) * sc;
+            t.localScale = new Vector3(size.x * k * (src.FlipX ? -1f : 1f), size.y * k * (src.FlipY ? -1f : 1f), 1f);
         }
 
         public void ReleaseAll()

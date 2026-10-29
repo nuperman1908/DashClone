@@ -51,6 +51,8 @@ namespace DashClone.Core
             };
             if (root.TryGetValue("editor", out var edRaw) && edRaw is Dictionary<string, object> ed)
                 ReadEditor(ed, level.Editor);
+            if (root.TryGetValue("channels", out var chRaw) && chRaw is Dictionary<string, object> chd)
+                ReadChannels(chd, level.ChannelColors);
 
             if (root.TryGetValue("objects", out var objsRaw) && objsRaw is List<object> objs)
             {
@@ -99,6 +101,31 @@ namespace DashClone.Core
         public const int MaxLayer = 99;
 
         static double Clamp(double v, double min, double max) => v < min ? min : v > max ? max : v;
+
+        /// <summary>Khối "channels": {"5": "#RRGGBB"}. Bỏ qua khóa không phải kênh có màu gốc riêng và màu sai định dạng.</summary>
+        static void ReadChannels(Dictionary<string, object> d, Dictionary<int, string> into)
+        {
+            foreach (var kv in d)
+            {
+                if (!ColorChannel.TryParse(kv.Key, out int ch) || ch == ColorChannel.Bg || ch == ColorChannel.Ground) continue;
+                if (kv.Value is string hex && TryParseColor(hex, out _, out _, out _)) into[ch] = hex;
+            }
+        }
+
+        static void WriteChannels(StringBuilder sb, Dictionary<int, string> channels)
+        {
+            var keys = new List<int>(channels.Keys);
+            keys.Sort();
+            sb.Append("  \"channels\": {");
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                MiniJson.WriteString(sb, ColorChannel.NameOf(keys[i]));
+                sb.Append(": ");
+                MiniJson.WriteString(sb, channels[keys[i]]);
+            }
+            sb.Append("},\n");
+        }
 
         static void ReadEditor(Dictionary<string, object> d, EditorMeta m)
         {
@@ -197,6 +224,7 @@ namespace DashClone.Core
             Field(sb, "songOffset", level.SongOffset);
             Field(sb, "bgColor", level.BackgroundColor);
             Field(sb, "groundColor", level.GroundColor);
+            if (level.ChannelColors.Count > 0) WriteChannels(sb, level.ChannelColors);
             Field(sb, "startSpeed", level.StartSpeed);
             Field(sb, "startForm", level.StartForm.ToString());
             Field(sb, "startMini", level.StartMini);

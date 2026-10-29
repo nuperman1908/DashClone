@@ -36,6 +36,9 @@ namespace DashClone.Core
     /// <summary>Kiểm tra hợp lệ khi import level (TECH_PLAN 6) và trong editor (FDD 8: hai mức Lỗi / Cảnh báo).</summary>
     public static class LevelValidator
     {
+        /// <summary>Số xu bí mật tối đa mỗi level trong game gốc.</summary>
+        public const int MaxSecretCoins = 3;
+
         /// <summary>Danh sách thông báo (giữ cho cửa sổ Unity Editor và test cũ).</summary>
         public static List<string> Validate(LevelData level)
         {
@@ -97,6 +100,8 @@ namespace DashClone.Core
                             Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có group {g}, ngoài 1..{ParamSchema.MaxGroupId}", i);
                             break;
                         }
+                if (ColorChannel.HasChannelParam(o) && !ColorChannel.TryRead(o, out _))
+                    Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có channel không hợp lệ: phải là số 1..{ColorChannel.MaxUser} hoặc {string.Join("|", ColorChannel.SpecialNames)}", i);
                 // Trùng hoàn toàn (cùng loại, cùng vị trí, cùng góc) là vô nghĩa. Trigger thì được chồng
                 // (mỗi cái mang tham số riêng, ví dụ đổi màu nền và màu sàn cùng lúc). Trang trí chồng nhiều lớp là bình thường.
                 if (ObjectRegistry.CategoryOf(o.Type) == ObjectCategory.Script || ObjectRegistry.IsDecoration(o.Type)) continue;
@@ -115,10 +120,61 @@ namespace DashClone.Core
             {
                 var o = level.Objects[i];
                 if (!EditorQueries.TargetsGroup(o.Type)) continue;
+                // Count cần item để đếm; thiếu thì không bao giờ đạt.
+                if (o.Type == ObjectType.TriggerCount && (int)o.GetFloat("item", 0f) <= 0)
+                    Add(IssueSeverity.Warning, $"Object #{i} (TriggerCount) thiếu tham số item: không bao giờ kích hoạt", i);
+                // Random có hai group đích (target1 khi trúng, target2 khi trượt); chỉ kiểm tra group đã đặt.
+                if (o.Type == ObjectType.TriggerRandom)
+                {
+                    foreach (string key in EditorQueries.GroupKeys(o.Type))
+                    {
+                        int g = (int)o.GetFloat(key, 0f);
+                        if (g > 0 && !groups.Contains(g))
+                            Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có {key} trỏ tới group {g} không có object nào", i);
+                    }
+                    if ((int)o.GetFloat("target1", 0f) <= 0 && (int)o.GetFloat("target2", 0f) <= 0)
+                        Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu cả target1 lẫn target2", i);
+                    continue;
+                }
                 int target = (int)o.GetFloat("target", 0f);
                 if (target <= 0) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu tham số target (group đích)", i);
                 else if (!groups.Contains(target)) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trỏ tới group {target} không có object nào", i);
+
+                // Rotate/Scale: center (0 = tâm riêng) và Follow: follow là group tham chiếu, phải có thật.
+                string refKey = o.Type == ObjectType.TriggerFollow ? "follow" : o.Type == ObjectType.TriggerRotate || o.Type == ObjectType.TriggerScale ? "center" : null;
+                if (refKey == null) continue;
+                int refGroup = (int)o.GetFloat(refKey, 0f);
+                if (refGroup > 0 && !groups.Contains(refGroup))
+                    Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có {refKey} trỏ tới group {refGroup} không có object nào", i);
+                else if (o.Type == ObjectType.TriggerFollow && refGroup <= 0)
+                    Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu tham số follow (group tham chiếu)", i);
+                else if (o.Type == ObjectType.TriggerFollow && refGroup == target)
+                    Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có follow trùng target: không có chuyển động", i);
             }
+
+            // Collision: mỗi mã khối (khác 0 = người chơi) cần có Collision Block mang mã đó, không thì không bao giờ chạm.
+            var blockIds = new HashSet<int>();
+            foreach (var o in level.Objects)
+                if (o.Type == ObjectType.CollisionBlock) blockIds.Add((int)o.GetFloat("blockId", 0f));
+            for (int i = 0; i < level.Objects.Count; i++)
+            {
+                var o = level.Objects[i];
+                if (o.Type != ObjectType.TriggerCollision) continue;
+                int a = (int)o.GetFloat("blockA", 0f), b = (int)o.GetFloat("blockB", 0f);
+                if (a == b)
+                    Add(IssueSeverity.Warning, $"Object #{i} (TriggerCollision) có blockA = blockB = {a}: không bao giờ kích hoạt", i);
+                else
+                {
+                    if (a != 0 && !blockIds.Contains(a)) Add(IssueSeverity.Warning, $"Object #{i} (TriggerCollision) có blockA = {a} không có Collision Block nào", i);
+                    if (b != 0 && !blockIds.Contains(b)) Add(IssueSeverity.Warning, $"Object #{i} (TriggerCollision) có blockB = {b} không có Collision Block nào", i);
+                }
+            }
+
+            int secretCoins = 0;
+            foreach (var o in level.Objects)
+                if (o.Type == ObjectType.Coin) secretCoins++;
+            if (secretCoins > MaxSecretCoins)
+                Add(IssueSeverity.Warning, $"Level có {secretCoins} xu bí mật, game gốc chỉ có tối đa {MaxSecretCoins}");
 
             int cycle = FindSpawnCycle(level);
             if (cycle >= 0)

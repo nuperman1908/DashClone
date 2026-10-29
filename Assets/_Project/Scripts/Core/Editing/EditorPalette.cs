@@ -24,10 +24,14 @@ namespace DashClone.Core
             new Group { Name = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x, ObjectType.PortalReverse } },
             new Group { Name = "Pad và orb", Types = new[] { ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
                 ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
-                ObjectType.OrbDashGreen, ObjectType.OrbDashPink } },
-            new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF } },
+                ObjectType.OrbDashGreen, ObjectType.OrbDashPink, ObjectType.PadSpider, ObjectType.OrbSpider, ObjectType.OrbToggle } },
+            new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF, ObjectType.CollisionBlock } },
+            new Group { Name = "Xu", Types = new[] { ObjectType.Coin, ObjectType.CoinUser, ObjectType.ItemPickup } },
             new Group { Name = "Trigger (ẩn khi chơi)", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
-                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera } },
+                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera,
+                ObjectType.TriggerStop, ObjectType.TriggerTouch, ObjectType.TriggerCollision,
+                ObjectType.TriggerRotate, ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerShake,
+                ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom } },
             new Group { Name = "Trang trí", Types = new[] { ObjectType.DecoSquare, ObjectType.DecoBlock, ObjectType.DecoCircle, ObjectType.DecoRing,
                 ObjectType.DecoTriangle, ObjectType.DecoSlope, ObjectType.DecoGlow, ObjectType.DecoArrow, ObjectType.DecoGear, ObjectType.DecoLine } },
         };
@@ -96,6 +100,9 @@ namespace DashClone.Core
                 case ObjectType.OrbBlack: return "Orb đen";
                 case ObjectType.OrbDashGreen: return "Dash orb xanh";
                 case ObjectType.OrbDashPink: return "Dash orb hồng";
+                case ObjectType.PadSpider: return "Pad nhện";
+                case ObjectType.OrbSpider: return "Orb nhện";
+                case ObjectType.OrbToggle: return "Orb kích hoạt";
                 case ObjectType.BlockD: return "Khối D (chết)";
                 case ObjectType.BlockJ: return "Khối J (nhảy)";
                 case ObjectType.BlockS: return "Khối S";
@@ -108,6 +115,20 @@ namespace DashClone.Core
                 case ObjectType.TriggerAlpha: return "Trigger Alpha";
                 case ObjectType.TriggerPulse: return "Trigger Pulse";
                 case ObjectType.TriggerCamera: return "Trigger Camera";
+                case ObjectType.TriggerStop: return "Trigger Stop";
+                case ObjectType.TriggerTouch: return "Trigger Touch";
+                case ObjectType.TriggerCollision: return "Trigger Collision";
+                case ObjectType.TriggerRotate: return "Trigger Rotate";
+                case ObjectType.TriggerScale: return "Trigger Scale";
+                case ObjectType.TriggerFollow: return "Trigger Follow";
+                case ObjectType.TriggerShake: return "Trigger Shake";
+                case ObjectType.TriggerCount: return "Trigger Count";
+                case ObjectType.TriggerOnDeath: return "Trigger On Death";
+                case ObjectType.TriggerRandom: return "Trigger Random";
+                case ObjectType.ItemPickup: return "Vật phẩm (Item)";
+                case ObjectType.CollisionBlock: return "Khối va chạm";
+                case ObjectType.Coin: return "Xu bí mật";
+                case ObjectType.CoinUser: return "Xu người dùng";
                 case ObjectType.DecoSquare: return "Ô vuông màu";
                 case ObjectType.DecoBlock: return "Khối trang trí";
                 case ObjectType.DecoCircle: return "Hình tròn";

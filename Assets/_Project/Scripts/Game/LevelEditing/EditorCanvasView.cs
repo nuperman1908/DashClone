@@ -372,21 +372,23 @@ namespace DashClone.Game
             }
         }
 
-        /// <summary>Trigger đang chọn: nét đứt tới mọi object trong group đích (FDD 4.3, F10).</summary>
+        static readonly Color CenterLinkColor = new Color(1f, 0.85f, 0.2f, 0.9f);
+        static readonly Color FollowLinkColor = new Color(1f, 0.4f, 0.9f, 0.9f);
+        readonly List<EditorQueries.GroupLink> _links = new List<EditorQueries.GroupLink>();
+
+        /// <summary>
+        /// Nét đứt từ trigger tới mọi object trong group đích (FDD 4.3, F10): cyan = target, vàng = center (Rotate/Scale),
+        /// hồng = follow. Trigger chưa chọn mà trỏ vào object đang chọn vẽ mờ hơn ("ai điều khiển object này").
+        /// </summary>
         void DrawGroupLinks(OverlayMesh o)
         {
-            var sel = _tools.Model.Selection;
-            int drawn = 0;
-            for (int i = 0; i < sel.Count && drawn < 2000; i++)
+            _links.Clear();
+            EditorQueries.CollectLinks(_tools.Model.Level, _tools.Model.Selection, _links);
+            foreach (var l in _links)
             {
-                var t = sel[i];
-                int g = EditorQueries.TargetOf(t);
-                if (g <= 0) continue;
-                foreach (var m in EditorQueries.InGroup(_tools.Model.Level, g))
-                {
-                    if (++drawn > 2000) break;
-                    Dashed(o, new Vector2(t.X, t.Y), new Vector2(m.X, m.Y), LinkColor);
-                }
+                var c = l.Key == "center" ? CenterLinkColor : l.Key == "follow" ? FollowLinkColor : LinkColor;
+                if (l.Incoming) c.a *= 0.45f;
+                Dashed(o, new Vector2(l.Trigger.X, l.Trigger.Y), new Vector2(l.Member.X, l.Member.Y), c);
             }
         }
 

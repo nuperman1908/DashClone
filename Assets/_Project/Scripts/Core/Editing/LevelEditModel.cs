@@ -315,6 +315,47 @@ namespace DashClone.Core
             SelectionChanged();
         }
 
+        /// <summary>
+        /// Chọn theo bộ lọc loại / layer / group (F21). Chỉ đụng tới object sửa được. Trả về số object trong vùng chọn sau đó.
+        /// </summary>
+        public int SelectWhere(SelectFilter filter, SelectMode mode = SelectMode.Replace)
+        {
+            switch (mode)
+            {
+                case SelectMode.Within:
+                    _selection.RemoveAll(o => !filter.Matches(o));
+                    break;
+                case SelectMode.Subtract:
+                    _selection.RemoveAll(o => filter.Matches(o));
+                    break;
+                default:
+                {
+                    if (mode == SelectMode.Replace) _selection.Clear();
+                    var have = new HashSet<LevelObject>(_selection);
+                    foreach (var o in Level.Objects)
+                        if (IsEditable(o) && filter.Matches(o) && have.Add(o)) _selection.Add(o);
+                    break;
+                }
+            }
+            SelectionChanged();
+            return _selection.Count;
+        }
+
+        /// <summary>
+        /// Go to Group (F21): chọn các object sửa được thuộc group <paramref name="group"/>. Trả về mọi thành viên của group
+        /// (kể cả ở layer ẩn/khóa) để view căn camera.
+        /// </summary>
+        public List<LevelObject> SelectGroup(int group, bool additive = false)
+        {
+            var members = EditorQueries.InGroup(Level, group);
+            if (!additive) _selection.Clear();
+            var have = new HashSet<LevelObject>(_selection);
+            foreach (var o in members)
+                if (IsEditable(o) && have.Add(o)) _selection.Add(o);
+            SelectionChanged();
+            return members;
+        }
+
         // ------------------------------------------------------------ Kéo
 
         public void BeginDrag()
@@ -569,6 +610,17 @@ namespace DashClone.Core
 
         /// <summary>Group ID nhỏ nhất chưa có object hay trigger nào dùng.</summary>
         public int NextFreeGroup() => EditorQueries.SmallestFreeGroup(EditorQueries.UsedGroups(Level), 1);
+
+        /// <summary>Next Free Group (F21): thêm group trống nhỏ nhất vào vùng chọn. Trả về group đã gán, hoặc 0 nếu hết ID hay không có vùng chọn.</summary>
+        public int AssignNextFreeGroup()
+        {
+            if (_selection.Count == 0) return 0;
+            int g = NextFreeGroup();
+            if (g <= 0) return 0;
+            AddGroup(g);
+            // Object đã đủ MaxGroupsPerObject group thì không nhận thêm.
+            return _selection.Exists(o => Array.IndexOf(o.GroupIds, g) >= 0) ? g : 0;
+        }
 
         /// <summary>Gán lớp chỉnh sửa cho vùng chọn (F25).</summary>
         public void SetLayer(int layer)

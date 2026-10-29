@@ -73,10 +73,28 @@ namespace DashClone.Core
 
         /// <summary>Trigger có tham số "target" trỏ tới một group.</summary>
         public static bool TargetsGroup(ObjectType t)
-            => t == ObjectType.TriggerMove || t == ObjectType.TriggerToggle || t == ObjectType.TriggerSpawn || t == ObjectType.TriggerAlpha;
+            => t == ObjectType.TriggerMove || t == ObjectType.TriggerToggle || t == ObjectType.TriggerSpawn || t == ObjectType.TriggerAlpha
+                || t == ObjectType.OrbToggle || t == ObjectType.TriggerStop || t == ObjectType.TriggerTouch || t == ObjectType.TriggerCollision
+                || t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale || t == ObjectType.TriggerFollow
+                || t == ObjectType.TriggerCount || t == ObjectType.TriggerOnDeath || t == ObjectType.TriggerRandom;
 
-        /// <summary>Group đích của trigger, hoặc 0.</summary>
-        public static int TargetOf(LevelObject o) => TargetsGroup(o.Type) ? (int)o.GetFloat("target", 0f) : 0;
+        static readonly string[] TargetKeys = { "target" };
+        static readonly string[] TargetRandomKeys = { "target1", "target2" };
+        static readonly string[] TargetCenterKeys = { "target", "center" };
+        static readonly string[] TargetFollowKeys = { "target", "follow" };
+
+        /// <summary>Mọi tham số của trigger trỏ tới group: "target", thêm "center" (Rotate, Scale) hay "follow" (Follow).</summary>
+        public static string[] GroupKeys(ObjectType t)
+        {
+            if (!TargetsGroup(t)) return Array.Empty<string>();
+            if (t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale) return TargetCenterKeys;
+            if (t == ObjectType.TriggerRandom) return TargetRandomKeys;
+            return t == ObjectType.TriggerFollow ? TargetFollowKeys : TargetKeys;
+        }
+
+        /// <summary>Group đích của trigger, hoặc 0. Random có hai đích: lấy đích khi trúng (target1).</summary>
+        public static int TargetOf(LevelObject o)
+            => TargetsGroup(o.Type) ? (int)o.GetFloat(o.Type == ObjectType.TriggerRandom ? "target1" : "target", 0f) : 0;
 
         /// <summary>Mọi group ID đang được object mang hoặc trigger trỏ tới.</summary>
         public static HashSet<int> UsedGroups(LevelData level)
@@ -85,8 +103,11 @@ namespace DashClone.Core
             foreach (var o in level.Objects)
             {
                 if (o.GroupIds != null) foreach (int g in o.GroupIds) used.Add(g);
-                int t = TargetOf(o);
-                if (t > 0) used.Add(t);
+                foreach (string key in GroupKeys(o.Type))
+                {
+                    int t = (int)o.GetFloat(key, 0f);
+                    if (t > 0) used.Add(t);
+                }
             }
             return used;
         }
@@ -106,6 +127,99 @@ namespace DashClone.Core
             foreach (var o in level.Objects)
                 if (o.GroupIds != null && Array.IndexOf(o.GroupIds, group) >= 0) list.Add(o);
             return list;
+        }
+
+        /// <summary>Số đường nối tối đa <see cref="CollectLinks"/> trả về (vẽ quá nhiều làm rối canvas và chậm).</summary>
+        public const int MaxLinks = 2000;
+
+        /// <summary>
+        /// Một đường nối giữa trigger và object trong group mà tham số <see cref="Key"/> ("target", "center", "follow")
+        /// của trigger trỏ tới. <see cref="Incoming"/> = trigger không nằm trong vùng chọn, chỉ trỏ vào object được chọn.
+        /// </summary>
+        public readonly struct GroupLink
+        {
+            public readonly LevelObject Trigger, Member;
+            public readonly string Key;
+            public readonly bool Incoming;
+
+            public GroupLink(LevelObject trigger, LevelObject member, string key, bool incoming)
+            {
+                Trigger = trigger; Member = member; Key = key; Incoming = incoming;
+            }
+        }
+
+        /// <summary>
+        /// Đường nối để gỡ lỗi logic trigger (FDD 4.3, F10): từ mỗi trigger đang chọn tới mọi object trong group của từng tham số
+        /// group (<see cref="GroupKeys"/>: target, center, follow), và ngược lại, từ trigger chưa chọn tới object đang chọn mà nó
+        /// trỏ vào ("ai điều khiển object này"). Tham số 0 (Rotate/Scale center = tâm riêng) không có đường nối.
+        /// Ghi vào <paramref name="into"/> (không xóa trước), tối đa <paramref name="cap"/> đường; trả về số đường đã thêm.
+        /// </summary>
+        public static int CollectLinks(LevelData level, IReadOnlyList<LevelObject> selection, List<GroupLink> into, int cap = MaxLinks)
+        {
+            int start = into.Count;
+            if (selection.Count == 0) return 0;
+
+            var needed = new HashSet<int>();
+            var selByGroup = new Dictionary<int, List<LevelObject>>();
+            var selected = new HashSet<LevelObject>(selection);
+            foreach (var s in selection)
+            {
+                foreach (string key in GroupKeys(s.Type))
+                {
+                    int g = (int)s.GetFloat(key, 0f);
+                    if (g > 0) needed.Add(g);
+                }
+                if (s.GroupIds == null) continue;
+                foreach (int g in s.GroupIds)
+                {
+                    if (!selByGroup.TryGetValue(g, out var list)) selByGroup[g] = list = new List<LevelObject>();
+                    list.Add(s);
+                }
+            }
+
+            // Một lượt qua level để gom thành viên của các group đích (tránh quét lại cho từng trigger).
+            var members = new Dictionary<int, List<LevelObject>>();
+            if (needed.Count > 0)
+                foreach (var o in level.Objects)
+                {
+                    if (o.GroupIds == null) continue;
+                    foreach (int g in o.GroupIds)
+                    {
+                        if (!needed.Contains(g)) continue;
+                        if (!members.TryGetValue(g, out var list)) members[g] = list = new List<LevelObject>();
+                        list.Add(o);
+                    }
+                }
+
+            foreach (var t in selection)
+                foreach (string key in GroupKeys(t.Type))
+                {
+                    int g = (int)t.GetFloat(key, 0f);
+                    if (g <= 0 || !members.TryGetValue(g, out var list)) continue;
+                    foreach (var m in list)
+                    {
+                        if (m == t) continue;
+                        if (into.Count - start >= cap) return into.Count - start;
+                        into.Add(new GroupLink(t, m, key, false));
+                    }
+                }
+
+            if (selByGroup.Count == 0) return into.Count - start;
+            foreach (var t in level.Objects)
+            {
+                if (selected.Contains(t)) continue;
+                foreach (string key in GroupKeys(t.Type))
+                {
+                    int g = (int)t.GetFloat(key, 0f);
+                    if (g <= 0 || !selByGroup.TryGetValue(g, out var list)) continue;
+                    foreach (var m in list)
+                    {
+                        if (into.Count - start >= cap) return into.Count - start;
+                        into.Add(new GroupLink(t, m, key, true));
+                    }
+                }
+            }
+            return into.Count - start;
         }
 
         /// <summary>
@@ -140,11 +254,14 @@ namespace DashClone.Core
                     Array.Sort(g);
                     o.GroupIds = g;
                 }
-                int t = TargetOf(o);
-                if (t > 0 && map.TryGetValue(t, out int nt))
+                foreach (string key in GroupKeys(o.Type))
                 {
-                    o.Params = o.Params == null ? new Dictionary<string, object>() : new Dictionary<string, object>(o.Params);
-                    o.Params["target"] = (double)nt;
+                    int t = (int)o.GetFloat(key, 0f);
+                    if (t > 0 && map.TryGetValue(t, out int nt))
+                    {
+                        o.Params = o.Params == null ? new Dictionary<string, object>() : new Dictionary<string, object>(o.Params);
+                        o.Params[key] = (double)nt;
+                    }
                 }
             }
             return map;

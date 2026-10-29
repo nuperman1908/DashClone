@@ -52,7 +52,18 @@ namespace DashClone.Core
                 case ObjectType.TriggerPulse:
                 case ObjectType.TriggerSpawn:
                 case ObjectType.TriggerCamera:
+                case ObjectType.TriggerStop:
+                case ObjectType.TriggerTouch:
+                case ObjectType.TriggerCollision:
+                case ObjectType.TriggerRotate:
+                case ObjectType.TriggerScale:
+                case ObjectType.TriggerFollow:
+                case ObjectType.TriggerShake:
+                case ObjectType.TriggerCount:
+                case ObjectType.TriggerOnDeath:
+                case ObjectType.TriggerRandom:
                     return ObjectCategory.Script;
+                case ObjectType.CollisionBlock: // chỉ GameSimulation đọc để báo va chạm, không vào lưới
                 case ObjectType.None:
                 case ObjectType.PortalTeleportOut: // chỉ là điểm đến của teleport
                     return ObjectCategory.None;
@@ -75,8 +86,11 @@ namespace DashClone.Core
         }
 
         public static bool IsPortal(ObjectType t) => (int)t >= 10 && (int)t <= 36;
-        public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 43;
-        public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 57;
+        public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 49;
+        public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 59;
+        /// <summary>Trigger chạy theo vị trí x: nhóm 70..76 cũ và dải 200..249 dành cho trigger mới.</summary>
+        public static bool IsScriptTrigger(ObjectType t)
+            => ((int)t >= 70 && (int)t <= 76) || ((int)t >= 200 && (int)t <= 249);
         /// <summary>Object trang trí (90..99): chỉ vẽ, không va chạm.</summary>
         public static bool IsDecoration(ObjectType t) => (int)t >= 90 && (int)t <= 99;
 
@@ -96,6 +110,9 @@ namespace DashClone.Core
                 case ObjectType.SpikeSmall: return LocalHitbox.Box(0f, -0.5f + h.smallSpikeHeight * 0.5f, h.smallSpikeWidth, h.smallSpikeHeight);
                 case ObjectType.Saw: return LocalHitbox.Circle(0.5f * h.sawRadiusRatio);
                 case ObjectType.FinishLine: return LocalHitbox.Box(0f, 0f, 1f, 1000f);
+                case ObjectType.Coin:
+                case ObjectType.CoinUser:
+                case ObjectType.ItemPickup: return LocalHitbox.Circle(0.5f);
             }
             if (IsPortal(t)) return LocalHitbox.Box(0f, 0f, h.portalWidth, h.portalHeight);
             if (IsPad(t)) return LocalHitbox.Box(0f, -0.5f + h.padHeight * 0.5f, h.padWidth, h.padHeight);
@@ -113,7 +130,7 @@ namespace DashClone.Core
 
         static IInteractable[] BuildHandlers()
         {
-            var a = new IInteractable[64 + 1];
+            var a = new IInteractable[256];
             a[(int)ObjectType.PortalCube] = new FormPortal(FormKind.Cube);
             a[(int)ObjectType.PortalShip] = new FormPortal(FormKind.Ship);
             a[(int)ObjectType.PortalBall] = new FormPortal(FormKind.Ball);
@@ -145,6 +162,7 @@ namespace DashClone.Core
             a[(int)ObjectType.PadYellow] = new Pad(Pad.Kind.Yellow);
             a[(int)ObjectType.PadRed] = new Pad(Pad.Kind.Red);
             a[(int)ObjectType.PadBlue] = new Pad(Pad.Kind.Blue);
+            a[(int)ObjectType.PadSpider] = new SpiderTrigger(false);
 
             a[(int)ObjectType.OrbPink] = new Orb(Orb.Kind.Pink);
             a[(int)ObjectType.OrbYellow] = new Orb(Orb.Kind.Yellow);
@@ -154,6 +172,12 @@ namespace DashClone.Core
             a[(int)ObjectType.OrbBlack] = new Orb(Orb.Kind.Black);
             a[(int)ObjectType.OrbDashGreen] = new DashOrb(false);
             a[(int)ObjectType.OrbDashPink] = new DashOrb(true);
+            a[(int)ObjectType.OrbSpider] = new SpiderTrigger(true);
+            a[(int)ObjectType.OrbToggle] = new ToggleOrb();
+
+            a[(int)ObjectType.Coin] = new CoinPickup();
+            a[(int)ObjectType.CoinUser] = new CoinPickup();
+            a[(int)ObjectType.ItemPickup] = new ItemPickup();
             return a;
         }
     }

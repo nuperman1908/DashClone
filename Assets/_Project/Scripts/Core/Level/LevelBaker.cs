@@ -47,6 +47,11 @@ namespace DashClone.Core
             return new BakedLevel(level, baked, finishX, hasFinish, lastX);
         }
 
+        /// <summary>Miền tham số của trigger chuyển động (E16); schema editor dùng cùng các hằng này.</summary>
+        public const float MaxRotateDegrees = 36000f, MinScaleFactor = 0.1f, MaxScaleFactor = 10f, MaxShakeStrength = 50f;
+
+        static float Clamp(float v, float min, float max) => v < min ? min : (v > max ? max : v);
+
         static BakedObject BakeOne(LevelObject src, int sourceIndex, HitboxConfig hb)
         {
             var o = new BakedObject
@@ -63,17 +68,49 @@ namespace DashClone.Core
                 DashAngle = (float)(-src.Rot * Math.PI / 180.0),
                 CorridorBottom = src.HasParam("corridorBottom") ? src.GetFloat("corridorBottom", 0f) : float.NaN,
                 TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
-                TargetGroup = (int)src.GetFloat("target", 0f),
+                TargetGroup = (int)src.GetFloat(src.Type == ObjectType.TriggerRandom ? "target1" : "target", 0f),
+                TargetGroup2 = (int)src.GetFloat("target2", 0f),
                 MoveX = src.GetFloat("dx", 0f),
                 MoveY = src.GetFloat("dy", 0f),
                 Duration = Math.Max(0f, src.GetFloat("duration", 0f)),
                 Delay = Math.Max(0f, src.GetFloat("delay", 0f)),
-                Easing = (byte)(src.GetString("easing", "linear") == "inOut" ? 1 : 0),
-                On = src.GetBool("on", false),
+                Easing = Ease.Mode(src.GetString("easing", "linear")),
+                Rate = Math.Max(0.1f, src.GetFloat("rate", Ease.DefaultRate)),
+                On = src.Type == ObjectType.TriggerCount ? src.GetBool("activate", true)
+                    : src.GetBool("on", src.Type == ObjectType.TriggerOnDeath),
+                SpawnMode = src.Type == ObjectType.TriggerCount
+                    ? src.GetBool("spawn", false)
+                    : (src.Type == ObjectType.OrbToggle || src.Type == ObjectType.TriggerTouch || src.Type == ObjectType.TriggerCollision || src.Type == ObjectType.TriggerOnDeath)
+                        && src.GetString("mode", "toggle") == "spawn",
+                Hold = src.GetBool("holdMode", false),
+                DualOnly = src.GetBool("dualMode", false),
+                OnExit = src.GetBool("onExit", false),
+                BlockId = (int)src.GetFloat("blockId", 0f),
+                BlockA = (int)src.GetFloat("blockA", 0f),
+                BlockB = (int)src.GetFloat("blockB", 0f),
                 SpawnOnly = src.GetBool("spawnOnly", false),
                 StartHidden = src.GetBool("hidden", false),
+                Degrees = Clamp(src.GetFloat("degrees", 90f), -MaxRotateDegrees, MaxRotateDegrees),
+                Factor = Clamp(src.GetFloat("factor", 1f), MinScaleFactor, MaxScaleFactor),
+                CenterGroup = (int)src.GetFloat("center", 0f),
+                FollowGroup = (int)src.GetFloat("follow", 0f),
+                XMod = src.GetFloat("xMod", 1f),
+                YMod = src.GetFloat("yMod", 1f),
+                LockRot = src.GetBool("lockRot", false),
+                Strength = Clamp(src.GetFloat("strength", 1f), 0f, MaxShakeStrength),
+                Interval = Math.Max(0f, src.GetFloat("interval", 0f)),
+                Item = (int)src.GetFloat("item", 0f),
+                Count = Math.Max(1, (int)src.GetFloat(src.Type == ObjectType.TriggerCount ? "count" : "amount", 1f)),
+                Chance = Clamp(src.GetFloat("chance", 50f), 0f, 100f),
             };
             o.Shape = WorldShape(src, LocalHitboxOf(src, hb));
+            // noTouch: chỉ hạ vai trò va chạm; trigger và cột kết thúc không bị ảnh hưởng.
+            if (src.GetBool("noTouch", false) && o.Category != ObjectCategory.Script && o.Category != ObjectCategory.Finish)
+            {
+                o.NoTouch = true;
+                o.Category = ObjectCategory.None;
+                o.Zone = ZoneFlags.None;
+            }
             if (o.Category == ObjectCategory.Slope)
             {
                 o.Slope = SlopeOf(src);

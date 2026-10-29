@@ -17,6 +17,8 @@ namespace DashClone.Game
         public float Easing = 6f;
         /// <summary>Độ lệch dọc thêm vào (trigger Camera).</summary>
         public float ExtraOffsetY;
+        /// <summary>Độ rung thêm vào vị trí camera (trigger Shake), đặt lại mỗi khung từ mô phỏng.</summary>
+        public float ShakeX, ShakeY;
 
         readonly Camera _cam;
         float _y;
@@ -92,7 +94,7 @@ namespace DashClone.Game
             _cam.orthographicSize = ViewWidth / aspect * 0.5f;
             // Người chơi ở 1/3 màn hình phía sau hướng chạy.
             float lead = ViewWidth / 6f * direction;
-            _cam.transform.position = new Vector3(playerX + lead, _y + ExtraOffsetY, -10f);
+            _cam.transform.position = new Vector3(playerX + lead + ShakeX, _y + ExtraOffsetY + ShakeY, -10f);
 
             _cam.ResetProjectionMatrix();
             if (Mathf.Abs(_mirror - 1f) > 0.001f)

@@ -37,14 +37,58 @@ namespace DashClone.Core
         public float Duration;
         /// <summary>Spawn: độ trễ (giây).</summary>
         public float Delay;
-        /// <summary>Move: 0 = tuyến tính, 1 = ease in-out.</summary>
+        /// <summary>Move: mã easing, xem <see cref="Ease"/> (0 tuyến tính, 1 in-out, 2 easeIn, 3 easeOut).</summary>
         public byte Easing;
+        /// <summary>Move: số mũ của easeIn/easeOut.</summary>
+        public float Rate;
+        /// <summary>Tham số "noTouch": vẫn vẽ nhưng không va chạm; <see cref="Category"/> đã bị hạ về None khi bake.</summary>
+        public bool NoTouch;
         /// <summary>Toggle: bật (true) hay tắt group.</summary>
         public bool On;
+        /// <summary>Orb Toggle, Touch, Collision: tham số "mode" = spawn (gọi trigger trong group) thay vì toggle (hiện/ẩn group).</summary>
+        public bool SpawnMode;
+        /// <summary>Touch: tham số "holdMode", thả nút thì làm ngược lại (Toggle đặt group về !On).</summary>
+        public bool Hold;
+        /// <summary>Touch: tham số "dualMode", chỉ hoạt động khi đang dual.</summary>
+        public bool DualOnly;
+        /// <summary>Collision: tham số "onExit", kích hoạt lúc hai khối thôi chạm thay vì lúc bắt đầu chạm.</summary>
+        public bool OnExit;
+        /// <summary>Collision Block: mã khối (tham số "blockId").</summary>
+        public int BlockId;
+        /// <summary>Collision: mã hai khối cần theo dõi (blockA, blockB). 0 = người chơi.</summary>
+        public int BlockA;
+        public int BlockB;
         /// <summary>Chỉ chạy khi được Spawn gọi, không kích hoạt theo x.</summary>
         public bool SpawnOnly;
         /// <summary>Object bắt đầu ở trạng thái ẩn (tham số "hidden"), hiện ra bằng Toggle.</summary>
         public bool StartHidden;
+
+        // ---- Trigger chuyển động (E16) ----
+        /// <summary>Rotate: góc xoay (độ, dương = theo chiều kim đồng hồ như Rot của object).</summary>
+        public float Degrees;
+        /// <summary>Scale: hệ số phóng (tham số "factor").</summary>
+        public float Factor;
+        /// <summary>Rotate, Scale: group làm tâm quay/phóng (tham số "center"), 0 = mỗi object quanh tâm riêng.</summary>
+        public int CenterGroup;
+        /// <summary>Follow: group được theo dõi (tham số "follow").</summary>
+        public int FollowGroup;
+        /// <summary>Follow: hệ số nhân độ dời theo x và y.</summary>
+        public float XMod;
+        public float YMod;
+        /// <summary>Rotate: tham số "lockRot", object quay quanh tâm nhưng không tự xoay.</summary>
+        public bool LockRot;
+        /// <summary>Shake: biên độ (0..50) và chu kỳ lấy mẫu (giây, 0 = mặc định).</summary>
+        public float Strength;
+        public float Interval;
+
+        // ---- Item, Count, Random (E18) ----
+        /// <summary>Item pickup, Count: mã item (tham số "item"), 0 = chưa đặt.</summary>
+        public int Item;
+        /// <summary>Item pickup: số lượng cộng thêm mỗi lần nhặt ("amount"). Count: số item cần đạt ("count"). Luôn ≥ 1.</summary>
+        public int Count;
+        /// <summary>Random: xác suất trúng (0..100, tham số "chance"); trúng thì spawn <see cref="TargetGroup"/> (target1), trượt thì <see cref="TargetGroup2"/> (target2).</summary>
+        public float Chance;
+        public int TargetGroup2;
     }
 
     /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>
@@ -65,6 +109,20 @@ namespace DashClone.Core
         public readonly Dictionary<int, int[]> Groups;
         /// <summary>Trigger kích hoạt theo x, sắp theo x.</summary>
         public readonly int[] XTriggers;
+        /// <summary>Trigger Touch: luôn theo dõi nút bấm, không chạy theo x.</summary>
+        public readonly int[] TouchTriggers;
+        /// <summary>Trigger Collision: luôn theo dõi va chạm, không chạy theo x.</summary>
+        public readonly int[] CollisionTriggers;
+        /// <summary>Các Collision Block.</summary>
+        public readonly int[] CollisionBlocks;
+        /// <summary>Xu bí mật và xu người dùng.</summary>
+        public readonly int[] Coins;
+        /// <summary>Vật phẩm đếm (<see cref="ObjectType.ItemPickup"/>).</summary>
+        public readonly int[] Items;
+        /// <summary>Trigger Count: luôn theo dõi bộ đếm item, không chạy theo x.</summary>
+        public readonly int[] CountTriggers;
+        /// <summary>Trigger On Death: chạy lúc người chơi chết, không chạy theo x.</summary>
+        public readonly int[] DeathTriggers;
         public readonly float FinishX;
         public readonly bool HasFinish;
         public readonly float LastObjectX;
@@ -79,10 +137,10 @@ namespace DashClone.Core
 
             Groups = BuildGroups(source, objects);
 
-            // Group bị Move thì mọi object trong group là động.
+            // Group bị Move, Rotate, Scale hay Follow thì mọi object trong group là động.
             IsDynamic = new bool[objects.Length];
             for (int i = 0; i < objects.Length; i++)
-                if (objects[i].Type == ObjectType.TriggerMove && Groups.TryGetValue(objects[i].TargetGroup, out var moved))
+                if (IsMotionTrigger(objects[i].Type) && Groups.TryGetValue(objects[i].TargetGroup, out var moved))
                     foreach (int m in moved) IsDynamic[m] = true;
             var dyn = new List<int>[8];
             for (int c = 0; c < dyn.Length; c++) dyn[c] = new List<int>();
@@ -92,9 +150,36 @@ namespace DashClone.Core
             for (int c = 0; c < dyn.Length; c++) DynamicByCategory[c] = dyn[c].ToArray();
 
             var xt = new List<int>();
+            var touch = new List<int>();
+            var collision = new List<int>();
+            var blocks = new List<int>();
+            var coins = new List<int>();
+            var items = new List<int>();
+            var counts = new List<int>();
+            var deaths = new List<int>();
             for (int i = 0; i < objects.Length; i++)
+            {
+                switch (objects[i].Type)
+                {
+                    case ObjectType.ItemPickup: items.Add(i); continue;
+                    case ObjectType.TriggerCount: counts.Add(i); continue;
+                    case ObjectType.TriggerOnDeath: deaths.Add(i); continue;
+                    case ObjectType.TriggerTouch: touch.Add(i); continue;
+                    case ObjectType.TriggerCollision: collision.Add(i); continue;
+                    case ObjectType.CollisionBlock: blocks.Add(i); continue;
+                    case ObjectType.Coin:
+                    case ObjectType.CoinUser: coins.Add(i); continue;
+                }
                 if (objects[i].Category == ObjectCategory.Script && !objects[i].SpawnOnly) xt.Add(i);
+            }
             XTriggers = xt.ToArray();
+            TouchTriggers = touch.ToArray();
+            CollisionTriggers = collision.ToArray();
+            CollisionBlocks = blocks.ToArray();
+            Coins = coins.ToArray();
+            Items = items.ToArray();
+            CountTriggers = counts.ToArray();
+            DeathTriggers = deaths.ToArray();
 
             var bounds = new Aabb[objects.Length];
             for (int i = 0; i < objects.Length; i++)
@@ -108,6 +193,10 @@ namespace DashClone.Core
         }
 
         public int Count => Objects.Length;
+
+        /// <summary>Trigger làm object của group đích đổi vị trí, góc hay cỡ khi chạy.</summary>
+        public static bool IsMotionTrigger(ObjectType t)
+            => t == ObjectType.TriggerMove || t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale || t == ObjectType.TriggerFollow;
 
         static Dictionary<int, int[]> BuildGroups(LevelData source, BakedObject[] objects)
         {
