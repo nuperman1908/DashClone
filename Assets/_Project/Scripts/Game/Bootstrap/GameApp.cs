@@ -79,7 +79,13 @@ namespace DashClone.Game
         StartState _startState;
         int _attempt;
         bool _practice;
-        readonly List<SimSnapshot> _checkpoints = new List<SimSnapshot>();
+        /// <summary>Checkpoint practice: trạng thái mô phỏng kèm trạng thái camera của trigger lúc đặt.</summary>
+        struct Checkpoint
+        {
+            public SimSnapshot Sim;
+            public TriggerEffects.CameraState Camera;
+        }
+        readonly List<Checkpoint> _checkpoints = new List<Checkpoint>();
         float _deathTimer;
         float _completeTimer;
         bool _paused;
@@ -556,8 +562,9 @@ namespace DashClone.Game
             bool fromCheckpoint = _practice && _checkpoints.Count > 0;
             if (fromCheckpoint)
             {
-                _sim.Restore(_checkpoints[_checkpoints.Count - 1]);
-                _fx.CatchUp(_sim);
+                var cp = _checkpoints[_checkpoints.Count - 1];
+                _sim.Restore(cp.Sim);
+                _fx.CatchUp(_sim, cp.Camera);
             }
             else
             {
@@ -638,7 +645,7 @@ namespace DashClone.Game
         public void PlaceCheckpoint()
         {
             if (!_practice || _sim == null || _sim.Status != SimStatus.Running) return;
-            _checkpoints.Add(_sim.Capture());
+            _checkpoints.Add(new Checkpoint { Sim = _sim.Capture(), Camera = _fx.CaptureCamera() });
             _audio.Checkpoint();
             _world.Pulse(new Vector2(_sim.Players[0].X, _sim.Players[0].Y), UIFactory.Accent, 2f);
         }
