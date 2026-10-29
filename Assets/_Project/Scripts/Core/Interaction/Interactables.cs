@@ -41,7 +41,10 @@ namespace DashClone.Core
                 p.Dashing = false;
                 sim.Emit(SimEventType.FormChanged, ref p, obj.SourceIndex);
             }
-            sim.ApplyCorridor(ref p, obj.Y, obj.CorridorBottom);
+            if (obj.FreeMode)
+                p.HasCorridor = false; // GD Free Mode: không đáy/trần, camera theo người chơi
+            else
+                sim.ApplyCorridor(ref p, obj.Y, obj.CorridorBottom);
         }
 
         static bool HalvesVelocity(FormKind f)

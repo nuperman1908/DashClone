@@ -67,6 +67,7 @@ namespace DashClone.Core
                 // Góc xoay trong level theo chiều kim đồng hồ (như editor gốc); dash bay theo mũi tên.
                 DashAngle = (float)(-src.Rot * Math.PI / 180.0),
                 CorridorBottom = src.HasParam("corridorBottom") ? src.GetFloat("corridorBottom", 0f) : float.NaN,
+                FreeMode = src.GetBool("freeMode", false),
                 TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
                 TargetGroup = (int)src.GetFloat(src.Type == ObjectType.TriggerRandom ? "target1" : "target", 0f),
                 TargetGroup2 = (int)src.GetFloat("target2", 0f),

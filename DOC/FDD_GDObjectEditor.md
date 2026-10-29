@@ -81,7 +81,7 @@ Ba tab Build/Edit/Delete; 8 form portal; Gravity Down/Up; Normal/Mini; Mirror; D
 |---|---|
 | Mọi object | `hidden` (bool), `opacity` (float) |
 | Orb, Pad | `reverse` (bool); Orb thêm `multi` (bool) |
-| Portal | `corridorBottom` (Dual) |
+| Portal | `corridorBottom` (Dual); `freeMode` (bool, portal form 10–17 và Dual bật 27): Free Mode của GD 2.2, bỏ đáy/trần |
 | Teleport vào | `dy` (float); nếu thiếu, `PairTeleports` tính từ cổng ra |
 | Trang trí | `color`, `z` (B4…T3), `spin` |
 | Trigger | xem §3.8 |
@@ -132,11 +132,11 @@ Cơ chế chung [V]: portal kích hoạt khi hitbox người chơi chạm `porta
 
 | Portal | ID | Trạng thái | Hành vi chính xác |
 |---|---|---|---|
-| Form: Cube, Ship, Ball, UFO, Wave, Robot, Spider, Swing | 10–17 | Có | Đổi form; `VelY × 0.5` khi đổi |
+| Form: Cube, Ship, Ball, UFO, Wave, Robot, Spider, Swing | 10–17 | Có | Đổi form; `VelY × 0.5` khi đổi. `freeMode`: không dựng đáy/trần (camera theo người chơi); "Thử từ đây" sau portal Free Mode cũng không có biên |
 | Gravity thường / đảo / đổi | 20–22 | Có | Đặt hoặc đảo gravity; kèm `VelY × 0.5` |
 | Size Mini / Normal | 23, 24 | Có | Hệ số mini 0.5; mini nhân thêm 0.8 vào lực nhảy cube |
 | Mirror bật/tắt | 25, 26 | Có | Chỉ đảo hướng hiển thị/camera, không đổi vật lý |
-| Dual bật/tắt | 27, 28 | Có | Tách/gộp hai người chơi; `corridorBottom` đặt đáy hành lang (9/10) |
+| Dual bật/tắt | 27, 28 | Có | Tách/gộp hai người chơi; `corridorBottom` đặt đáy hành lang (9/10). `freeMode` trên Dual bật = Free Fly Mode: hai icon vẫn đối xứng qua lưới nhưng không có đáy/trần; portal form trong dual cần `freeMode` riêng, nếu không biên sẽ dựng lại |
 | Teleport vào / ra | 29, 30 | Có | Vào: `Y += dy`. `dy` lấy từ tham số hoặc `PairTeleports` tính từ cổng ra gần nhất. Cổng ra không có handler (category None) |
 | Tốc độ 0.5×, 1×, 2×, 3×, 4× | 31–35 | Có | Đặt bậc tốc độ theo bảng §2.3 |
 | Đảo hướng chạy | 36 | Có (riêng DashClone) | `Direction = −Direction`, vận tốc dọc giữ |

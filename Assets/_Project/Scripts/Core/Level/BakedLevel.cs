@@ -24,6 +24,8 @@ namespace DashClone.Core
         public float TeleportDy;
         /// <summary>Portal form: đáy vùng chơi đặt tay (NaN = tự tính).</summary>
         public float CorridorBottom;
+        /// <summary>Portal form / Dual bật: Free Mode của GD 2.2 (bỏ đáy và trần vùng chơi).</summary>
+        public bool FreeMode;
         /// <summary>Dữ liệu dốc (chỉ dùng khi Category = Slope).</summary>
         public SlopeTriangle Slope;
 

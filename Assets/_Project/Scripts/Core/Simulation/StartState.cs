@@ -12,9 +12,12 @@ namespace DashClone.Core
         public readonly int Speed;
         public readonly bool GravityFlipped;
         public readonly bool Mini;
+        /// <summary>Portal form cuối cùng trước điểm xuất phát có Free Mode: không dựng đáy/trần.</summary>
+        public readonly bool FreeMode;
 
-        public StartState(FormKind form, int speed, bool gravityFlipped, bool mini)
+        public StartState(FormKind form, int speed, bool gravityFlipped, bool mini, bool freeMode = false)
         {
+            FreeMode = freeMode;
             Form = form;
             Speed = speed < 0 ? 0 : speed > 4 ? 4 : speed;
             GravityFlipped = gravityFlipped;
@@ -32,7 +35,7 @@ namespace DashClone.Core
         {
             var form = level.StartForm;
             int speed = level.StartSpeed;
-            bool flipped = level.StartGravityFlipped, mini = level.StartMini;
+            bool flipped = level.StartGravityFlipped, mini = level.StartMini, free = false;
 
             var before = new List<(float x, int i)>();
             for (int i = 0; i < level.Objects.Count; i++)
@@ -41,7 +44,10 @@ namespace DashClone.Core
 
             foreach (var (_, i) in before)
             {
-                switch (level.Objects[i].Type)
+                var o = level.Objects[i];
+                if (ObjectRegistry.IsFormPortal(o.Type))
+                    free = o.GetBool("freeMode", false);
+                switch (o.Type)
                 {
                     case ObjectType.PortalCube: form = FormKind.Cube; break;
                     case ObjectType.PortalShip: form = FormKind.Ship; break;
@@ -63,7 +69,7 @@ namespace DashClone.Core
                     case ObjectType.PortalSizeNormal: mini = false; break;
                 }
             }
-            return new StartState(form, speed, flipped, mini);
+            return new StartState(form, speed, flipped, mini, free);
         }
     }
 }

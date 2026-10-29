@@ -94,6 +94,10 @@ namespace DashClone.Core
         }
 
         public static bool IsPortal(ObjectType t) => (int)t >= 10 && (int)t <= 36;
+        /// <summary>Portal đổi form (cube … swing).</summary>
+        public static bool IsFormPortal(ObjectType t) => (int)t >= 10 && (int)t <= 17;
+        /// <summary>Object có tùy chọn Free Mode: portal form và Dual bật (GD: Free Fly Mode).</summary>
+        public static bool HasFreeMode(ObjectType t) => IsFormPortal(t) || t == ObjectType.PortalDualOn;
         public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 49;
         public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 59;
         /// <summary>Object có thể đảo trọng lực khi chạm (dùng cho <see cref="PlayerState.GravityLock"/>).</summary>

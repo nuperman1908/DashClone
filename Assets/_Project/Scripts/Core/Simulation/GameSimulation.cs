@@ -239,7 +239,8 @@ namespace DashClone.Core
                 Alive = true,
             };
             float h = HalfSize(p);
-            ApplyCorridor(ref p, h, float.NaN);
+            if (!start.FreeMode)
+                ApplyCorridor(ref p, h, float.NaN);
             p.Y = p.Gravity > 0
                 ? (p.HasCorridor ? p.CorridorBottom : 0f) + h
                 : (p.HasCorridor ? p.CorridorTop - h : h);
@@ -272,7 +273,8 @@ namespace DashClone.Core
             if (!float.IsNaN(startY))
             {
                 float h = HalfSize(p);
-                ApplyCorridor(ref p, startY, float.NaN);
+                if (!start.FreeMode)
+                    ApplyCorridor(ref p, startY, float.NaN);
                 float y = Math.Max(startY, h);
                 if (p.HasCorridor) y = Math.Min(Math.Max(y, p.CorridorBottom + h), p.CorridorTop - h);
                 p.Y = y;
@@ -1383,6 +1385,12 @@ namespace DashClone.Core
                 q.OnGround = false;
                 q.OnCeiling = false;
                 q.PressBuffered = false;
+                if (portal.FreeMode)
+                {
+                    // GD Free Fly Mode: hai icon vẫn đối xứng qua lưới vừa tính, nhưng không có đáy/trần.
+                    p.HasCorridor = false;
+                    q.HasCorridor = false;
+                }
                 Players[1] = q;
                 PlayerCount = 2;
                 Array.Copy(_activated[0], _activated[1], _activated[0].Length);

@@ -61,6 +61,68 @@ namespace DashClone.Tests
             Assert.That(low.Players[0].CorridorBottom, Is.EqualTo(0f));
         }
 
+        static LevelData AddFree(LevelData l, ObjectType t, float x, float y)
+        {
+            l.Objects.Add(new LevelObject(t, x, y)
+            {
+                Params = new System.Collections.Generic.Dictionary<string, object> { ["freeMode"] = true },
+            });
+            return l;
+        }
+
+        [Test]
+        public void Form_Portal_FreeMode_Removes_Corridor()
+        {
+            // Ship Free Mode: không đáy/trần; portal ship thường phía sau dựng lại vùng 10 block.
+            var level = AddFree(TestUtil.Flat(), ObjectType.PortalShip, 2f, 1.5f)
+                .Add(ObjectType.PortalShip, 20f, 1.5f);
+            var sim = TestUtil.Sim(level);
+            TestUtil.Run(sim, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(sim.Players[0].Form, Is.EqualTo(FormKind.Ship));
+            Assert.That(sim.Players[0].HasCorridor, Is.False);
+
+            TestUtil.Run(sim, TestUtil.Seconds(2f), TickInput.None);
+            Assert.That(sim.Players[0].HasCorridor, Is.True);
+            Assert.That(sim.Players[0].CorridorTop - sim.Players[0].CorridorBottom, Is.EqualTo(10f));
+        }
+
+        [Test]
+        public void Ship_FreeMode_Flies_Above_Usual_Ceiling()
+        {
+            var free = TestUtil.Sim(AddFree(TestUtil.Flat(), ObjectType.PortalShip, 2f, 1.5f));
+            var boxed = TestUtil.Sim(TestUtil.Flat().Add(ObjectType.PortalShip, 2f, 1.5f));
+            TestUtil.Run(free, TestUtil.Seconds(2.5f), TickInput.Hold);
+            TestUtil.Run(boxed, TestUtil.Seconds(2.5f), TickInput.Hold);
+            Assert.That(boxed.Players[0].Y, Is.LessThanOrEqualTo(9.5f + 1e-3f));
+            Assert.That(free.Players[0].Y, Is.GreaterThan(10f));
+            Assert.That(free.Status, Is.EqualTo(SimStatus.Running));
+        }
+
+        [Test]
+        public void Dual_Portal_FreeMode_Has_No_Corridor()
+        {
+            var sim = TestUtil.Sim(AddFree(TestUtil.Flat(), ObjectType.PortalDualOn, 2f, 1.5f));
+            TestUtil.Run(sim, TestUtil.Seconds(0.3f), TickInput.None);
+            Assert.That(sim.Dual, Is.True);
+            Assert.That(sim.PlayerCount, Is.EqualTo(2));
+            Assert.That(sim.Players[0].HasCorridor, Is.False);
+            Assert.That(sim.Players[1].HasCorridor, Is.False);
+            Assert.That(sim.Players[1].Gravity, Is.EqualTo(-sim.Players[0].Gravity));
+        }
+
+        [Test]
+        public void Start_After_FreeMode_Portal_Has_No_Corridor()
+        {
+            var level = AddFree(TestUtil.Flat(), ObjectType.PortalShip, 2f, 1.5f);
+            var start = StartState.At(level, 10f);
+            Assert.That(start.Form, Is.EqualTo(FormKind.Ship));
+            Assert.That(start.FreeMode, Is.True);
+            var sim = TestUtil.Sim(level);
+            sim.ResetAt(10f, start, 6f);
+            Assert.That(sim.Players[0].HasCorridor, Is.False);
+            Assert.That(sim.Players[0].Y, Is.EqualTo(6f));
+        }
+
         [Test]
         public void Mirror_Portal_Is_Visual_Only()
         {

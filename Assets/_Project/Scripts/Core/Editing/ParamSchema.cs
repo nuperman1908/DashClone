@@ -220,6 +220,7 @@ namespace DashClone.Core
             }
             if (ObjectRegistry.IsOrb(t)) list.Add(B("multi", "Dùng lặp", false, false));
             if (ObjectRegistry.IsOrb(t) || ObjectRegistry.IsPad(t)) list.Add(B("reverse", "Đảo chiều", false, false));
+            if (ObjectRegistry.HasFreeMode(t)) list.Add(B("freeMode", "Free Mode (không đáy/trần)", false, false));
             if (ObjectRegistry.IsPortal(t)) list.Add(new ParamDef { Key = "corridorBottom", Label = "Đáy hành lang", Kind = ParamKind.Float, Default = 0d, Required = false });
             return list;
         }
@@ -294,7 +295,7 @@ namespace DashClone.Core
                 case ObjectType.OrbToggle: return "target (group), mode=toggle|spawn, on=true|false (mode toggle: hiện/ẩn group), delay (s, mode spawn), multi, reverse. Bấm khi đang chạm; không đổi trạng thái người chơi.";
                 case ObjectType.PadSpider:
                 case ObjectType.OrbSpider: return "Dịch tới bề mặt đặc gần nhất phía trên (theo trọng lực) trong tầm padOrb.spiderRange rồi đảo trọng lực; không có bề mặt thì không làm gì và không bị tiêu thụ. multi (orb), reverse.";
-                default: return "Tham số chung: multi=true (orb dùng lặp), reverse=true, hidden=true, opacity, noTouch=true (vẫn vẽ nhưng không va chạm), skin=solid|outline|pixel|3d (khối, dốc, gai), corridorBottom (portal form).";
+                default: return "Tham số chung: multi=true (orb dùng lặp), reverse=true, hidden=true, opacity, noTouch=true (vẫn vẽ nhưng không va chạm), skin=solid|outline|pixel|3d (khối, dốc, gai), corridorBottom (portal form), freeMode=true (portal form, Dual bật: bỏ đáy và trần).";
             }
         }
 
