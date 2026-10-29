@@ -31,6 +31,20 @@ namespace DashClone.Game
             public float Time, FadeIn, Hold, FadeOut;
         }
 
+        /// <summary>
+        /// Trạng thái camera do trigger đặt (zoom, lệch, Static/Follow, kể cả tween đang dở), lưu kèm checkpoint practice.
+        /// Không suy lại bằng cách chạy lại trigger: trigger có thể nổ theo x, khi chạm hoặc qua Spawn, thứ tự không dựng lại được.
+        /// </summary>
+        public struct CameraState
+        {
+            internal float ZoomFrom, ZoomTo, ZoomTime, ZoomDuration;
+            internal float OffXFrom, OffXTo, OffYFrom, OffYTo, OffTime, OffDuration;
+            internal float BlendXFrom, BlendXTo, BlendYFrom, BlendYTo, BlendTime, BlendDuration;
+            internal float StaticX, StaticY;
+            internal int StaticGroup;
+            internal bool StaticFollow;
+        }
+
         readonly LevelView _levelView;
         readonly CameraRig _camera;
         readonly float _baseViewWidth;
@@ -101,7 +115,7 @@ namespace DashClone.Game
         /// Sau khi hồi sinh tại checkpoint: áp ngay trạng thái cuối của mọi trigger x đã đi qua,
         /// để màu và camera khớp với chỗ đang đứng.
         /// </summary>
-        public void CatchUp(GameSimulation sim)
+        public void CatchUp(GameSimulation sim, CameraState? camera = null)
         {
             Reset(sim.Level, sim);
             var xt = sim.Level.XTriggers;
@@ -111,6 +125,35 @@ namespace DashClone.Game
             var ta = sim.Level.TouchActivated;
             for (int k = 0; k < ta.Length; k++)
                 if (sim.IsActivated(0, ta[k])) OnTrigger(ta[k], instant: true);
+            // Camera lấy đúng trạng thái lúc đặt checkpoint, đè lên kết quả chạy lại ở trên.
+            if (camera.HasValue) RestoreCamera(camera.Value);
+            else ApplyCamera();
+        }
+
+        /// <summary>Chụp trạng thái camera hiện tại (gọi lúc đặt checkpoint).</summary>
+        public CameraState CaptureCamera() => new CameraState
+        {
+            ZoomFrom = _zoomFrom, ZoomTo = _zoomTo, ZoomTime = _zoomTime, ZoomDuration = _zoomDuration,
+            OffXFrom = _offXFrom, OffXTo = _offXTo, OffYFrom = _offYFrom, OffYTo = _offYTo, OffTime = _offTime, OffDuration = _offDuration,
+            BlendXFrom = _blendXFrom, BlendXTo = _blendXTo, BlendYFrom = _blendYFrom, BlendYTo = _blendYTo,
+            BlendTime = _blendTime, BlendDuration = _blendDuration,
+            StaticX = _camera.StaticX, StaticY = _camera.StaticY,
+            StaticGroup = _staticGroup, StaticFollow = _staticFollow,
+        };
+
+        /// <summary>Khôi phục trạng thái camera đã chụp và áp ngay lên camera.</summary>
+        public void RestoreCamera(in CameraState s)
+        {
+            _zoomFrom = s.ZoomFrom; _zoomTo = s.ZoomTo; _zoomTime = s.ZoomTime; _zoomDuration = s.ZoomDuration;
+            _offXFrom = s.OffXFrom; _offXTo = s.OffXTo; _offYFrom = s.OffYFrom; _offYTo = s.OffYTo;
+            _offTime = s.OffTime; _offDuration = s.OffDuration;
+            _blendXFrom = s.BlendXFrom; _blendXTo = s.BlendXTo; _blendYFrom = s.BlendYFrom; _blendYTo = s.BlendYTo;
+            _blendTime = s.BlendTime; _blendDuration = s.BlendDuration;
+            _camera.StaticX = s.StaticX;
+            _camera.StaticY = s.StaticY;
+            _staticGroup = s.StaticGroup;
+            _staticFollow = s.StaticFollow;
+            ApplyCamera();
         }
 
         public void OnTrigger(int index, bool instant = false)
@@ -277,13 +320,19 @@ namespace DashClone.Game
             _zoomTime += dt;
             _offTime += dt;
             _blendTime += dt;
+            ApplyCamera();
+            return changed;
+        }
+
+        /// <summary>Đẩy zoom, lệch và trọng số Static hiện tại lên camera.</summary>
+        void ApplyCamera()
+        {
             _camera.ViewWidth = _baseViewWidth * CurrentZoom;
             _camera.ExtraOffsetX = CurrentOffsetX;
             _camera.ExtraOffsetY = CurrentOffsetY;
-            if (_staticFollow && _sim != null) SetStaticPoint(_staticGroup);
+            if (_staticFollow && _sim != null && _staticGroup > 0) SetStaticPoint(_staticGroup);
             _camera.StaticBlendX = CurrentBlendX;
             _camera.StaticBlendY = CurrentBlendY;
-            return changed;
         }
     }
 }
