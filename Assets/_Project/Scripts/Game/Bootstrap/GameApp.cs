@@ -568,7 +568,7 @@ namespace DashClone.Game
             }
             else
             {
-                if (_startX > 0f) _sim.ResetAt(_startX, _startState);
+                if (_startX > 0f) _sim.ResetAt(_startX, _startState, _playtest != null ? _playtest.StartY : float.NaN);
                 else _sim.Reset();
                 _fx.Reset(_sim.Level, _sim);
             }

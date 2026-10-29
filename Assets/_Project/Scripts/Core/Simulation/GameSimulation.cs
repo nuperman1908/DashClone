@@ -251,12 +251,27 @@ namespace DashClone.Core
         /// Bắt đầu tại x với form, tốc độ, trọng lực, cỡ cho trước (điểm xuất phát của editor, FDD 14.4;
         /// tính bằng <see cref="StartState.At"/>). Object phía trước x không được kích hoạt.
         /// </summary>
-        public void ResetAt(float startX, in StartState start)
+        /// <param name="startY">Độ cao tâm icon lúc xuất hiện ("Thử từ đây": giữa màn hình editor). NaN thì đứng trên sàn
+        /// (hoặc đáy/đỉnh vùng chơi) như đầu level; ngược lại vùng chơi của form có biên được dựng quanh độ cao này.</param>
+        public void ResetAt(float startX, in StartState start, float startY = float.NaN)
         {
             Reset(start);
             ResetTriggers(startX);
-            Players[0].X = startX;
-            PreviousPlayers[0] = Players[0];
+            ref var p = ref Players[0];
+            p.X = startX;
+            if (!float.IsNaN(startY))
+            {
+                float h = HalfSize(p);
+                ApplyCorridor(ref p, startY, float.NaN);
+                float y = Math.Max(startY, h);
+                if (p.HasCorridor) y = Math.Min(Math.Max(y, p.CorridorBottom + h), p.CorridorTop - h);
+                p.Y = y;
+                // Chỉ đứng yên khi chạm đúng sàn/biên theo hướng trọng lực; cao hơn thì rơi xuống.
+                p.OnGround = p.Gravity > 0
+                    ? y <= (p.HasCorridor ? p.CorridorBottom : 0f) + h
+                    : p.HasCorridor && y >= p.CorridorTop - h;
+            }
+            PreviousPlayers[0] = p;
         }
 
         // ------------------------------------------------------------------ Step

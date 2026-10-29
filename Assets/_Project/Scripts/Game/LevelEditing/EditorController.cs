@@ -15,6 +15,8 @@ namespace DashClone.Game
         /// <summary>Bản chụp level đã qua JSON (giống hệt bản sẽ lưu, kể cả làm tròn số).</summary>
         public LevelData Level;
         public float StartX;
+        /// <summary>Độ cao xuất hiện ("Thử từ đây": giữa màn hình editor); NaN thì đứng trên sàn như thường.</summary>
+        public float StartY = float.NaN;
         public StartState Start;
         public bool Invincible;
         public bool Music;
@@ -481,10 +483,14 @@ namespace DashClone.Game
             LevelData snapshot;
             try { snapshot = LevelSerializer.FromJson(LevelSerializer.ToJson(Model.Level)); }
             catch (FormatException e) { _toast("Level lỗi, không chơi thử được: " + e.Message); return; }
-            float startX = 0f;
+            float startX = 0f, startY = float.NaN;
             if (autoplay == null)
             {
-                if (fromCamera) startX = Mathf.Max(0f, Mathf.Round((Camera.View.CenterX - Camera.View.Width * 0.25f) * 2f) / 2f);
+                if (fromCamera)
+                {
+                    startX = Mathf.Max(0f, Mathf.Round((Camera.View.CenterX - Camera.View.Width * 0.25f) * 2f) / 2f);
+                    startY = Mathf.Round(Camera.View.CenterY * 2f) / 2f;
+                }
                 else if (snapshot.Editor.HasStartPos) startX = snapshot.Editor.StartPosX;
             }
             bool invincible = EditorSettings.PlaytestInvincible && autoplay == null;
@@ -492,7 +498,8 @@ namespace DashClone.Game
             {
                 Level = snapshot,
                 StartX = startX,
-                Start = startX > 0f ? StartState.At(snapshot, startX) : new StartState(snapshot),
+                StartY = startX > 0f ? startY : float.NaN,
+                Start =startX > 0f ? StartState.At(snapshot, startX) : new StartState(snapshot),
                 Invincible = invincible,
                 Music = EditorSettings.PlaytestMusic,
                 ShowClicks = EditorSettings.PlaytestShowClicks,
