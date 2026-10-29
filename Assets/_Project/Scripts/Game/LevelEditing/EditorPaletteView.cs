@@ -12,7 +12,9 @@ namespace DashClone.Game
     /// </summary>
     public sealed class EditorPaletteView
     {
-        static readonly string[] TabNames = { "Tất cả", "Khối", "Form", "Trạng thái", "Tốc độ", "Pad/Orb", "Đặc biệt", "Trigger" };
+        const int TabColumns = 4;
+        const float TabHeight = 44f;
+        const float TabSpacing = 4f;
         static readonly Color Selected = new Color(0.2f, 0.45f, 0.15f, 0.95f);
         static readonly Color TabOn = new Color(0.16f, 0.3f, 0.55f, 0.95f);
 
@@ -45,15 +47,19 @@ namespace DashClone.Game
 
             var tabs = UIFactory.Rect("Tabs", col);
             var tg = tabs.gameObject.AddComponent<GridLayoutGroup>();
-            tg.cellSize = new Vector2(84f, 44f);
-            tg.spacing = new Vector2(4f, 4f);
+            tg.cellSize = new Vector2(84f, TabHeight);
+            tg.spacing = new Vector2(TabSpacing, TabSpacing);
             tg.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            tg.constraintCount = 4;
-            tabs.gameObject.AddComponent<LayoutElement>().preferredHeight = 92f;
-            for (int i = 0; i < TabNames.Length; i++)
+            tg.constraintCount = TabColumns;
+            // Tab "Tất cả" + một tab mỗi nhóm của EditorPalette.Groups (nhãn lấy từ Group.Tab nên không lệch với dữ liệu).
+            int tabCount = EditorPalette.Groups.Length + 1;
+            int rows = (tabCount + TabColumns - 1) / TabColumns;
+            tabs.gameObject.AddComponent<LayoutElement>().preferredHeight = rows * TabHeight + (rows - 1) * TabSpacing;
+            for (int i = 0; i < tabCount; i++)
             {
                 int tab = i;
-                var b = f.Button(tabs, TabNames[i], () => { _tab = tab; Rebuild(); }, 17, 44f);
+                string name = i == 0 ? "Tất cả" : EditorPalette.Groups[i - 1].Tab;
+                var b = f.Button(tabs, name, () => { _tab = tab; Rebuild(); }, 17, TabHeight);
                 _tabs.Add((Image)b.targetGraphic);
             }
 

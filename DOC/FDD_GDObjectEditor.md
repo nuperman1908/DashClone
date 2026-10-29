@@ -454,6 +454,15 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - Chưa làm: nhập GD cho các id này; HUD hiển thị bộ đếm item; item chỉ có một lớp ID số (chưa có tên).
 - Test: `Assets/Tests/EditMode/CountRandomTests.cs` (kiểm tra đăng ký/schema, cộng item, Count đủ/chưa đủ/activate false/spawn/checkpoint, On Death toggle/spawn/checkpoint, Random chance 0/50/100, target2, tất định từng tick, đổi seed, replay sau checkpoint, validator, serializer); `EditorPanelTests` cập nhật số trigger trong palette 14 → 17. Phần Game/Editor (`GameApp`, `ObjectVisuals`, `LevelEditorWindow`) chưa được Unity biên dịch để xác minh.
 
+### Chia lại tab palette
+
+- **Lỗi có sẵn:** `EditorPaletteView` khai báo cứng 8 tên tab trong khi `EditorPalette.Groups` có 9 nhóm. Tab "Trigger" thực ra hiện nhóm "Xu", còn nhóm Trigger và Trang trí không có tab nào.
+- **Sửa:** `EditorPalette.Group` thêm trường `Tab` (nhãn ngắn, vừa nút 84 px). `EditorPaletteView` dựng tab từ "Tất cả" + `Groups[i].Tab`, số hàng tính theo số tab (4 cột), nên tab không thể lệch với nhóm nữa.
+- **Tách nhóm Trigger** (17 loại, quá dài cho một tab) thành ba nhóm: "Vận động" (Move, Rotate, Scale, Follow, Stop), "Hiệu ứng" (Color, Alpha, Pulse, Camera, Shake), "Logic" (Toggle, Spawn, Touch, Collision, Count, On Death, Random). Tên nhóm vẫn chứa "Trigger" nên `Search("trigger")` vẫn trả đủ 17.
+- **Bố cục 12 tab, 3 hàng:** Tất cả · Khối · Form · Trạng thái / Tốc độ · Pad/Orb · Đặc biệt · Xu/Item / Vận động · Hiệu ứng · Logic · Trang trí.
+- `SelectFilter.OfPaletteGroup(i)` và các nút lọc trong inspector đi theo chỉ số nhóm mới, nên có thêm ba nút lọc Trigger thay cho một.
+- Test: `Assets/Tests/EditMode/PaletteTabsTests.cs` (nhãn tab ngắn và không trùng, mỗi loại đúng một nhóm, ba nhóm trigger phủ đủ 17, tìm "trigger" vẫn đủ). `dotnet test`: 449 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip`. `EditorPaletteView` chưa được Unity biên dịch để xác minh.
+
 ---
 
 ## 13. So sánh với GD: bảng quyết định

@@ -9,30 +9,33 @@ namespace DashClone.Core
         public sealed class Group
         {
             public string Name;
+            /// <summary>Nhãn ngắn cho tab của palette (vừa một nút ~84 px).</summary>
+            public string Tab;
             public ObjectType[] Types;
         }
 
         public static readonly Group[] Groups =
         {
-            new Group { Name = "Khối và hazard", Types = new[] { ObjectType.Block, ObjectType.Slab, ObjectType.Slope, ObjectType.SlopeWide,
+            new Group { Name = "Khối và hazard", Tab = "Khối", Types = new[] { ObjectType.Block, ObjectType.Slab, ObjectType.Slope, ObjectType.SlopeWide,
                 ObjectType.Spike, ObjectType.SpikeSmall, ObjectType.Saw, ObjectType.FinishLine } },
-            new Group { Name = "Portal form", Types = new[] { ObjectType.PortalCube, ObjectType.PortalShip, ObjectType.PortalBall, ObjectType.PortalUfo,
+            new Group { Name = "Portal form", Tab = "Form", Types = new[] { ObjectType.PortalCube, ObjectType.PortalShip, ObjectType.PortalBall, ObjectType.PortalUfo,
                 ObjectType.PortalWave, ObjectType.PortalRobot, ObjectType.PortalSpider, ObjectType.PortalSwing } },
-            new Group { Name = "Portal trạng thái", Types = new[] { ObjectType.PortalGravityNormal, ObjectType.PortalGravityFlip, ObjectType.PortalGravityToggle,
+            new Group { Name = "Portal trạng thái", Tab = "Trạng thái", Types = new[] { ObjectType.PortalGravityNormal, ObjectType.PortalGravityFlip, ObjectType.PortalGravityToggle,
                 ObjectType.PortalSizeMini, ObjectType.PortalSizeNormal, ObjectType.PortalMirrorOn, ObjectType.PortalMirrorOff,
                 ObjectType.PortalDualOn, ObjectType.PortalDualOff, ObjectType.PortalTeleportIn, ObjectType.PortalTeleportOut } },
-            new Group { Name = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x, ObjectType.PortalReverse } },
-            new Group { Name = "Pad và orb", Types = new[] { ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
+            new Group { Name = "Tốc độ", Tab = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x, ObjectType.PortalReverse } },
+            new Group { Name = "Pad và orb", Tab = "Pad/Orb", Types = new[] { ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
                 ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
                 ObjectType.OrbDashGreen, ObjectType.OrbDashPink, ObjectType.PadSpider, ObjectType.OrbSpider, ObjectType.OrbToggle } },
-            new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF, ObjectType.CollisionBlock } },
-            new Group { Name = "Xu", Types = new[] { ObjectType.Coin, ObjectType.CoinUser, ObjectType.ItemPickup } },
-            new Group { Name = "Trigger (ẩn khi chơi)", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
-                ObjectType.TriggerColor, ObjectType.TriggerAlpha, ObjectType.TriggerPulse, ObjectType.TriggerCamera,
-                ObjectType.TriggerStop, ObjectType.TriggerTouch, ObjectType.TriggerCollision,
-                ObjectType.TriggerRotate, ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerShake,
-                ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom } },
-            new Group { Name = "Trang trí", Types = new[] { ObjectType.DecoSquare, ObjectType.DecoBlock, ObjectType.DecoCircle, ObjectType.DecoRing,
+            new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Tab = "Đặc biệt", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF, ObjectType.CollisionBlock } },
+            new Group { Name = "Xu", Tab = "Xu/Item", Types = new[] { ObjectType.Coin, ObjectType.CoinUser, ObjectType.ItemPickup } },
+            new Group { Name = "Trigger chuyển động (ẩn khi chơi)", Tab = "Vận động", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerRotate,
+                ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerStop } },
+            new Group { Name = "Trigger hiệu ứng (ẩn khi chơi)", Tab = "Hiệu ứng", Types = new[] { ObjectType.TriggerColor, ObjectType.TriggerAlpha,
+                ObjectType.TriggerPulse, ObjectType.TriggerCamera, ObjectType.TriggerShake } },
+            new Group { Name = "Trigger logic (ẩn khi chơi)", Tab = "Logic", Types = new[] { ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
+                ObjectType.TriggerTouch, ObjectType.TriggerCollision, ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom } },
+            new Group { Name = "Trang trí", Tab = "Trang trí", Types = new[] { ObjectType.DecoSquare, ObjectType.DecoBlock, ObjectType.DecoCircle, ObjectType.DecoRing,
                 ObjectType.DecoTriangle, ObjectType.DecoSlope, ObjectType.DecoGlow, ObjectType.DecoArrow, ObjectType.DecoGear, ObjectType.DecoLine } },
         };
 
