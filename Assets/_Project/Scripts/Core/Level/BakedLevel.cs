@@ -117,6 +117,38 @@ namespace DashClone.Core
         public int ItemB;
         /// <summary>Item Persistent: bật (true) hay tắt giữ giá trị qua lần chết (tham số "persistent").</summary>
         public bool Persistent;
+
+        // ---- Logic thời gian và ngẫu nhiên (giai đoạn 6) ----
+        /// <summary>Time, Time Event, Time Control: mã bộ đếm giờ (tham số "timer").</summary>
+        public int TimerId;
+        /// <summary>Chỉ số dày đặc của bộ đếm giờ trong <see cref="BakedLevel.TimerCount"/>; BakedLevel gán khi dựng.</summary>
+        public int TimerSlot;
+        /// <summary>Time: giờ bắt đầu ("start"). Time Event: giờ kích hoạt ("time"), tính bằng giây mô phỏng.</summary>
+        public float TimeValue;
+        /// <summary>Time: tốc độ chạy của bộ đếm ("mult").</summary>
+        public float TimeMult;
+        /// <summary>Time: giờ dừng hẳn ("stop"), 0 = không dừng.</summary>
+        public float TimeStop;
+        /// <summary>Time Control: true tạm dừng, false chạy tiếp (tham số "pause").</summary>
+        public bool Halt;
+        /// <summary>Sequence, Advanced Random: các group trong g1..g6 (đã bỏ ô trống).</summary>
+        public int[] Targets;
+        /// <summary>Advanced Random: trọng số tương ứng từng phần tử của <see cref="Targets"/>.</summary>
+        public float[] Weights;
+        /// <summary>Sequence: 0 dừng khi hết dãy, 1 quay lại đầu, 2 lặp group cuối (tham số "mode").</summary>
+        public byte SeqMode;
+
+        // ---- Chuyển động nâng cao (giai đoạn 7) ----
+        /// <summary>Area Move, Area Rotate, Advanced Follow: tầm ảnh hưởng/khoảng dừng tính bằng block ("range"). 0 = không giới hạn (Advanced Follow: bám sát).</summary>
+        public float Range;
+        /// <summary>Area Rotate: tốc độ quay độ/s ("speed"). Advanced Follow: tốc độ tối đa block/s ("speed").</summary>
+        public float Speed;
+        /// <summary>Advanced Follow: gia tốc block/s² ("accel"); 0 = đạt tốc độ tối đa ngay.</summary>
+        public float Accel;
+        /// <summary>Keyframe: true thì sau điểm cuối quay về điểm xuất phát rồi lặp lại đến khi bị Stop ("loop").</summary>
+        public bool Loop;
+        /// <summary>Keyframe: các điểm đi qua, xen kẽ x,y (block, độ dời từ vị trí lúc kích hoạt); x1,y1..x6,y6.</summary>
+        public float[] Path;
     }
 
     /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>
@@ -153,6 +185,11 @@ namespace DashClone.Core
         public readonly int[] CountTriggers;
         /// <summary>Trigger On Death: chạy lúc người chơi chết, không chạy theo x.</summary>
         public readonly int[] DeathTriggers;
+        /// <summary>Trigger Time Event: luôn theo dõi bộ đếm giờ, không chạy theo x.</summary>
+        public readonly int[] TimeEvents;
+        /// <summary>Số bộ đếm giờ khác nhau trong level (Time, Time Event, Time Control dùng chung mã).</summary>
+        public readonly int TimerCount;
+        readonly Dictionary<int, int> _timerSlots = new Dictionary<int, int>();
         public readonly float FinishX;
         public readonly bool HasFinish;
         public readonly float LastObjectX;
@@ -188,10 +225,14 @@ namespace DashClone.Core
             var items = new List<int>();
             var counts = new List<int>();
             var deaths = new List<int>();
+            var timeEvents = new List<int>();
             for (int i = 0; i < objects.Length; i++)
             {
                 switch (objects[i].Type)
                 {
+                    case ObjectType.TriggerTimeEvent: timeEvents.Add(i); AssignTimerSlot(ref objects[i]); continue;
+                    case ObjectType.TriggerTime:
+                    case ObjectType.TriggerTimeControl: AssignTimerSlot(ref objects[i]); break;
                     case ObjectType.ItemPickup: items.Add(i); continue;
                     case ObjectType.TriggerCount:
                         if (objects[i].Instant) break; // Instant Count chạy theo x như trigger vị trí
@@ -218,6 +259,8 @@ namespace DashClone.Core
             Items = items.ToArray();
             CountTriggers = counts.ToArray();
             DeathTriggers = deaths.ToArray();
+            TimeEvents = timeEvents.ToArray();
+            TimerCount = _timerSlots.Count;
 
             var bounds = new Aabb[objects.Length];
             for (int i = 0; i < objects.Length; i++)
@@ -232,10 +275,24 @@ namespace DashClone.Core
 
         public int Count => Objects.Length;
 
+        void AssignTimerSlot(ref BakedObject o)
+        {
+            if (!_timerSlots.TryGetValue(o.TimerId, out int slot))
+            {
+                slot = _timerSlots.Count;
+                _timerSlots.Add(o.TimerId, slot);
+            }
+            o.TimerSlot = slot;
+        }
+
+        /// <summary>Chỉ số dày đặc của bộ đếm giờ theo mã; -1 nếu level không có trigger nào dùng mã đó.</summary>
+        public int TimerSlotOf(int timerId) => _timerSlots.TryGetValue(timerId, out int slot) ? slot : -1;
+
         /// <summary>Trigger làm object của group đích đổi vị trí, góc hay cỡ khi chạy.</summary>
         public static bool IsMotionTrigger(ObjectType t)
             => t == ObjectType.TriggerMove || t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale || t == ObjectType.TriggerFollow
-               || t == ObjectType.TriggerFollowPlayerY;
+               || t == ObjectType.TriggerFollowPlayerY || t == ObjectType.TriggerAreaMove || t == ObjectType.TriggerAreaRotate
+               || t == ObjectType.TriggerAdvancedFollow || t == ObjectType.TriggerKeyframe;
 
         static Dictionary<int, int[]> BuildGroups(LevelData source, BakedObject[] objects)
         {

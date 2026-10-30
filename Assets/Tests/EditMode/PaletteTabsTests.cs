@@ -33,7 +33,7 @@ namespace DashClone.Tests
         {
             int Tab(ObjectType t) => EditorPalette.GroupOf(t);
             var triggers = EditorPalette.All.Where(t => ObjectRegistry.CategoryOf(t) == ObjectCategory.Script).ToArray();
-            Assert.That(triggers.Length, Is.EqualTo(33));
+            Assert.That(triggers.Length, Is.EqualTo(42));
             Assert.That(triggers.Select(Tab).Distinct().Count(), Is.EqualTo(3));
             Assert.That(Tab(ObjectType.TriggerMove), Is.EqualTo(Tab(ObjectType.TriggerRotate)));
             Assert.That(Tab(ObjectType.TriggerColor), Is.EqualTo(Tab(ObjectType.TriggerShake)));
@@ -45,7 +45,7 @@ namespace DashClone.Tests
         [Test]
         public void Search_Trigger_Still_Finds_All_Triggers_Across_Tabs()
         {
-            Assert.That(EditorPalette.Search("trigger").Count, Is.EqualTo(33));
+            Assert.That(EditorPalette.Search("trigger").Count, Is.EqualTo(42));
         }
     }
 }

@@ -32,12 +32,14 @@ namespace DashClone.Core
                 ObjectType.ForceBlock, ObjectType.ForceCircle, ObjectType.ToggleBlock } },
             new Group { Name = "Xu", Tab = "Xu/Item", Types = new[] { ObjectType.Coin, ObjectType.CoinUser, ObjectType.ItemPickup } },
             new Group { Name = "Trigger chuyển động (ẩn khi chơi)", Tab = "Vận động", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerRotate,
-                ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerFollowPlayerY, ObjectType.TriggerStop } },
+                ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerFollowPlayerY, ObjectType.TriggerStop,
+                ObjectType.TriggerAreaMove, ObjectType.TriggerAreaRotate, ObjectType.TriggerAdvancedFollow, ObjectType.TriggerKeyframe } },
             new Group { Name = "Trigger hiệu ứng (ẩn khi chơi)", Tab = "Hiệu ứng", Types = new[] { ObjectType.TriggerColor, ObjectType.TriggerAlpha,
                 ObjectType.TriggerPulse, ObjectType.TriggerCamera, ObjectType.TriggerShake,
                 ObjectType.TriggerCameraOffset, ObjectType.TriggerCameraStatic, ObjectType.TriggerCameraFollow } },
             new Group { Name = "Trigger logic (ẩn khi chơi)", Tab = "Logic", Types = new[] { ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
                 ObjectType.TriggerTouch, ObjectType.TriggerCollision, ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom,
+                ObjectType.TriggerTime, ObjectType.TriggerTimeEvent, ObjectType.TriggerTimeControl, ObjectType.TriggerSequence, ObjectType.TriggerAdvancedRandom,
                 ObjectType.TriggerEnd, ObjectType.TriggerReverse, ObjectType.TriggerTeleport,
                 ObjectType.TriggerPlayerVisible, ObjectType.TriggerPlayerTrail,
                 ObjectType.TriggerPlayerControl, ObjectType.TriggerGravity, ObjectType.TriggerTimeWarp,
@@ -158,6 +160,15 @@ namespace DashClone.Core
                 case ObjectType.TriggerCount: return "Trigger Count";
                 case ObjectType.TriggerOnDeath: return "Trigger On Death";
                 case ObjectType.TriggerRandom: return "Trigger Random";
+                case ObjectType.TriggerTime: return "Trigger Time";
+                case ObjectType.TriggerTimeEvent: return "Trigger Time Event";
+                case ObjectType.TriggerTimeControl: return "Trigger Time Control";
+                case ObjectType.TriggerSequence: return "Trigger Sequence";
+                case ObjectType.TriggerAdvancedRandom: return "Trigger Advanced Random";
+                case ObjectType.TriggerAreaMove: return "Trigger Area Move";
+                case ObjectType.TriggerAreaRotate: return "Trigger Area Rotate";
+                case ObjectType.TriggerAdvancedFollow: return "Trigger Advanced Follow";
+                case ObjectType.TriggerKeyframe: return "Trigger Keyframe";
                 case ObjectType.ItemPickup: return "Vật phẩm (Item)";
                 case ObjectType.CollisionBlock: return "Khối va chạm";
                 case ObjectType.BreakableBlock: return "Khối vỡ";

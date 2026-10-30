@@ -332,6 +332,63 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Time_Triggers_Map_Timer_Start_Mult_Stop_Event_And_Control()
+        {
+            var l = Import("1,3614,2,15,3,15,80,2,467,1.5,469,2,473,6,474,1;1,3615,2,45,3,15,80,2,473,3,51,5,56,1;" +
+                            "1,3617,2,75,3,15,80,2,472,1;1,3617,2,105,3,15,80,2;1,1,2,45,3,45,57,5;", out var r);
+            var time = One(l, ObjectType.TriggerTime);
+            Assert.That(time.GetFloat("timer", 0f), Is.EqualTo(2f));
+            Assert.That(time.GetFloat("start", 0f), Is.EqualTo(1.5f).Within(1e-4));
+            Assert.That(time.GetFloat("mult", 0f), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(time.GetFloat("stop", 0f), Is.EqualTo(6f).Within(1e-4));
+            var ev = One(l, ObjectType.TriggerTimeEvent);
+            Assert.That(ev.GetFloat("timer", 0f), Is.EqualTo(2f));
+            Assert.That(ev.GetFloat("time", 0f), Is.EqualTo(3f).Within(1e-4));
+            Assert.That(ev.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(ev.GetBool("activate", false), Is.True);
+            var controls = l.Objects.FindAll(o => o.Type == ObjectType.TriggerTimeControl);
+            Assert.That(controls.Count, Is.EqualTo(2));
+            Assert.That(controls[0].GetBool("pause", false), Is.True);
+            Assert.That(controls[1].GetBool("pause", true), Is.False);
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Time"));
+        }
+
+        [Test]
+        public void Sequence_And_Advanced_Random_Map_Group_Lists()
+        {
+            var l = Import("1,3607,2,15,3,15,436,5.1.6.1.7.1,437,1;1,2068,2,45,3,15,152,5.3.6.1;1,1,2,45,3,45,57,5;", out var r);
+            var seq = One(l, ObjectType.TriggerSequence);
+            Assert.That(seq.GetFloat("g1", 0f), Is.EqualTo(5f));
+            Assert.That(seq.GetFloat("g2", 0f), Is.EqualTo(6f));
+            Assert.That(seq.GetFloat("g3", 0f), Is.EqualTo(7f));
+            Assert.That(seq.GetString("mode", ""), Is.EqualTo("loop"));
+            var rnd = One(l, ObjectType.TriggerAdvancedRandom);
+            Assert.That(rnd.GetFloat("g1", 0f), Is.EqualTo(5f));
+            Assert.That(rnd.GetFloat("w1", 0f), Is.EqualTo(3f).Within(1e-4));
+            Assert.That(rnd.GetFloat("g2", 0f), Is.EqualTo(6f));
+            Assert.That(rnd.GetFloat("w2", 0f), Is.EqualTo(1f).Within(1e-4));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Advanced Random"));
+        }
+
+        [Test]
+        public void Area_Motion_And_Advanced_Follow_Map_And_Keyframe_Is_Skipped()
+        {
+            var l = Import("1,3006,2,15,3,15,51,5,28,60,29,-30;1,3007,2,45,3,15,51,5,68,90,71,6;1,3016,2,75,3,15,51,5,71,7,72,4;1,3033,2,105,3,15,51,5;1,1,2,45,3,45,57,5;", out var r);
+            var move = One(l, ObjectType.TriggerAreaMove);
+            Assert.That(move.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(move.GetFloat("dx", 0f), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(move.GetFloat("dy", 0f), Is.EqualTo(-1f).Within(1e-4));
+            var rot = One(l, ObjectType.TriggerAreaRotate);
+            Assert.That(rot.GetFloat("speed", 0f), Is.EqualTo(90f).Within(1e-4));
+            Assert.That(rot.GetFloat("center", 0f), Is.EqualTo(6f));
+            var fol = One(l, ObjectType.TriggerAdvancedFollow);
+            Assert.That(fol.GetFloat("follow", 0f), Is.EqualTo(7f));
+            Assert.That(fol.GetFloat("speed", 0f), Is.EqualTo(4f).Within(1e-4));
+            Assert.That(l.Objects.Any(o => o.Type == ObjectType.TriggerKeyframe), Is.False);
+            Assert.That(r.Skipped.Keys, Has.Some.Contains("Keyframe"));
+        }
+
+        [Test]
         public void Teleport_Orb_Maps_With_Target_And_Multi()
         {
             var l = Import("1,3027,2,15,3,45,51,5,99,1;1,1,2,45,3,45,57,5;", out var r);

@@ -538,6 +538,28 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 - Import: 1817 và 3619 → Item Edit (chỉ phép cộng), 3620 → Item Compare (so sánh `ge` mặc định), 3641 → Item Persistent, 3618 → Reset Group. Các khóa của GD (80 item, 77 giá trị, 95 itemB, 51 và 71 đích) lấy theo bộ nhớ, **chưa đối chiếu**; các phép toán/so sánh khác của GD chưa đọc, importer báo gần đúng.
 - Test: `ItemTriggerTests` (10 test), `GdImporterTests.Item_Triggers_Map_To_Item_Edit_Compare_Persistent_And_Reset`; số trigger trong palette 29 → 33. EditMode: 524 qua, 2 lỗi như trước.
 
+### Bổ sung object gameplay, giai đoạn 6 (thời gian và ngẫu nhiên)
+
+- Trigger mới (dải 226–230): `TriggerTime` 226 (`timer`, `start`, `mult`, `stop`), `TriggerTimeEvent` 227 (`timer`, `time`, `target`, `activate`, `spawn`, `delay`), `TriggerTimeControl` 228 (`timer`, `pause`), `TriggerSequence` 229 (`g1..g6`, `mode` = stop | loop | last, `delay`), `TriggerAdvancedRandom` 230 (`g1..g6`, `w1..w6`, `delay`).
+- Bộ đếm giờ chạy theo tick của mô phỏng (`+= TickDt * mult` mỗi tick), không dùng deltaTime thật và không bị Time Warp ảnh hưởng. `Time` bắt đầu hoặc chạy lại bộ đếm; `stop` > 0 thì kẹp đúng tại giờ đó và dừng. `Time Control` chỉ tạm dừng/chạy tiếp bộ đếm đã khởi động, chạy tiếp không làm sống lại bộ đếm đã chạm `stop`.
+- Time Event không nằm trong `XTriggers` mà bake vào `Level.TimeEvents`, theo dõi suốt level và chạy đúng một lần khi bộ đếm đạt `time`; `Time` chạy lại bộ đếm sẽ xóa cờ đã chạy của các Time Event cùng `timer` (kích hoạt lần nữa). Cờ này không dùng `return` ở Fire nên không phát Script event.
+- Sequence: con trỏ `_seq[idx]` spawn nhóm kế tiếp mỗi lần chạy; hết dãy thì dừng (`stop`), quay về đầu (`loop`) hoặc lặp nhóm cuối (`last`). Advanced Random chọn theo trọng số (`PickWeighted`, trọng số 0 không bao giờ được chọn), kết quả phụ thuộc `RandomSeed`, tick và chỉ số trigger nên tất định. Trạng thái `Timers` và `Seq` nằm trong `SimSnapshot` nên hồi checkpoint phát lại đúng.
+- API sim: `TimerValue(id)`, `IsTimerRunning(id)`. Validator cảnh báo Time Event không có Trigger Time cùng `timer`, Sequence/Advanced Random không có group nào hoặc group không tồn tại.
+- Import: 3614 → Time, 3615 → Time Event, 3617 → Time Control, 3607 → Sequence, 2068 → Advanced Random (đã bỏ khỏi `Unsupported`). **Các khóa GD (467/469/473/474, 436/437, 152...) lấy theo bộ nhớ, chưa đối chiếu với tệp GD thật.**
+- Test: `TimerSequenceTests` (bộ đếm, Time Event, Time Control, Sequence 3 chế độ, Advanced Random, validator, serializer), `DeterminismTests.Timers_And_Advanced_Random_Snapshot_Restore_Continues_Identically`, 2 test trong `GdImporterTests`; số trigger trong palette 33 → 38.
+
+### Bổ sung object gameplay, giai đoạn 7 (chuyển động nâng cao)
+
+- Trigger mới (dải 231–234), cùng tab "Vận động" với Move/Rotate: `TriggerAreaMove` 231 (`target`, `dx`, `dy`, `range`, `duration`), `TriggerAreaRotate` 232 (`target`, `speed`, `range`, `duration`, `center`, `lockRot`), `TriggerAdvancedFollow` 233 (`target`, `follow`, `speed`, `accel`, `range`, `duration`), `TriggerKeyframe` 234 (`target`, `duration`, `easing`, `rate`, `loop`, `x1..y6`; `x1`/`y1` bắt buộc).
+- Cả bốn dùng chung hàng đợi `MotionTask` với Move/Rotate/Follow nên Stop/Pause/Resume, Reset Group và `Capture`/`Restore` hoạt động sẵn; group đích được đánh dấu động (`IsMotionTrigger`).
+- Area Move: vận tốc (`dx`, `dy`) block/giây, mỗi tick cộng `dx·TickDt·w` với `w = 1 − khoảng cách(icon, object)/range`. `range` 0 = tác dụng đều mọi nơi; ngoài tầm thì đứng yên. `duration` 0 = chạy tới khi gặp Stop. Area Rotate: `speed` độ/giây (dương = chiều kim đồng hồ), cùng trọng số theo khoảng cách; có `center` thì object quay quanh tâm đó, `lockRot` giữ nguyên góc tự xoay.
+- Advanced Follow: cả group tịnh tiến về object đầu tiên của group `follow`. `speed` là tốc độ tối đa; `accel` 0 = chạy hết tốc độ ngay, > 0 = tăng dần `accel·dt`. Dừng cách mục tiêu `range` block, không bao giờ vọt qua mục tiêu; khi đang dừng mà `accel` > 0 thì tốc độ về 0.
+- Keyframe: `x1..y6` (tối đa 6 điểm) là độ dời **so với vị trí lúc kích hoạt**, đi qua lần lượt từ (0, 0). Easing áp cho cả hành trình (tuyến tính từng đoạn). `loop` đóng đường đi (điểm cuối quay về gốc), lặp mỗi `duration` giây tới khi Stop; không `loop` thì dừng ở điểm cuối. Đường đi là mảng `float[]` bất biến dùng chung nên snapshot chỉ giữ tham chiếu.
+- Giới hạn baker: `range` ≤ 500, `speed` ≤ 2000, `accel` ≤ 5000, tọa độ keyframe ≤ ±10000.
+- Validator cảnh báo Keyframe thiếu `x1`/`y1`, và các trigger này trỏ tới group không tồn tại như các trigger khác.
+- Import: 3006 → Area Move, 3007 → Area Rotate, 3016 → Advanced Follow (đều báo gần đúng); 3033 (Keyframe) **bị bỏ qua** vì đường đi của GD nằm ở các object keyframe riêng, người dùng tạo lại bằng trigger Keyframe của game. **Các khóa GD của Area Move/Rotate/Follow nâng cao lấy theo bộ nhớ (dùng lại khóa của Move/Rotate/Follow), chưa đối chiếu với tệp GD thật.**
+- Test: `MotionAdvancedTests` (24 test: id/palette/schema, từng loại, Stop/Pause/Resume, validator, baker), `DeterminismTests.Advanced_Motions_Snapshot_Restore_Continues_Identically`, `GdImporterTests.Area_Motion_And_Advanced_Follow_Map_And_Keyframe_Is_Skipped`; số trigger trong palette 38 → 42. EditMode: 580 qua, 2 lỗi như trước.
+
 - Test: `GdImporterTests` thêm 3 test (khối chức năng, portal dịch chuyển, vật nhặt) và sửa test xu. EditMode: 490 qua, 2 lỗi (`PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip` đã ghi nhận từ trước, `SlopeTests.Slope_Validator_Rejects_Odd_Rotation` chưa xác minh có sẵn hay không).
 
 ---

@@ -89,6 +89,12 @@ namespace DashClone.Core
         readonly bool[] _collInside;
         bool _wasHeld;
 
+        // ---- Logic thời gian và ngẫu nhiên (giai đoạn 6) ----
+        /// <summary>Bộ đếm giờ theo chỉ số dày đặc <see cref="BakedObject.TimerSlot"/>. Đếm theo tick mô phỏng, không phụ thuộc Time Warp.</summary>
+        readonly TimerState[] _timers;
+        /// <summary>Con trỏ của từng trigger Sequence: số group đã spawn (theo chỉ số object).</summary>
+        readonly int[] _seq;
+
         public GameSimulation(BakedLevel level, PhysicsConfig config)
         {
             Level = level ?? throw new ArgumentNullException(nameof(level));
@@ -102,6 +108,8 @@ namespace DashClone.Core
             _rot = new float[level.Count];
             _scale = new float[level.Count];
             _collInside = new bool[level.Count];
+            _timers = new TimerState[level.TimerCount];
+            _seq = new int[level.Count];
             Reset();
         }
 
@@ -331,6 +339,7 @@ namespace DashClone.Core
             // Trigger: object di chuyển trước khi người chơi va chạm trong tick này.
             UpdateMoves();
             UpdateMotions();
+            UpdateTimers();
             ProcessSpawns();
             ProcessTouch(in input);
 
@@ -350,6 +359,7 @@ namespace DashClone.Core
             {
                 ProcessCollisions();
                 ProcessCounts();
+                ProcessTimeEvents();
                 ProcessTouchActivated();
                 FireXTriggers();
                 ProcessSpawns();
@@ -483,14 +493,105 @@ namespace DashClone.Core
             }
         }
 
-        /// <summary>Tung xu cho trigger Random: true = trúng (spawn target1), false = trượt (spawn target2). Chance 0 không bao giờ trúng, 100 luôn trúng.</summary>
-        bool RollRandom(int idx, float chance)
+        /// <summary>Mã băm tất định từ tick, chỉ số trigger và hạt giống: nguồn ngẫu nhiên của Random và Advanced Random.</summary>
+        uint RollHash(int idx)
         {
             uint h = unchecked((uint)Tick * 0x9E3779B1u ^ (uint)idx * 0x85EBCA6Bu ^ RandomSeed * 0xC2B2AE35u);
             h = unchecked((h ^ (h >> 15)) * 0x2C1B3C6Du);
             h = unchecked((h ^ (h >> 12)) * 0x297A2D39u);
             h ^= h >> 15;
-            return (h % 10000u) / 100f < chance;
+            return h;
+        }
+
+        /// <summary>Tung xu cho trigger Random: true = trúng (spawn target1), false = trượt (spawn target2). Chance 0 không bao giờ trúng, 100 luôn trúng.</summary>
+        bool RollRandom(int idx, float chance) => (RollHash(idx) % 10000u) / 100f < chance;
+
+        /// <summary>Chọn một group của Advanced Random theo trọng số; -1 nếu mọi trọng số bằng 0.</summary>
+        int PickWeighted(int idx, in BakedObject o)
+        {
+            float total = 0f;
+            int last = -1;
+            for (int k = 0; k < o.Weights.Length; k++)
+            {
+                total += o.Weights[k];
+                if (o.Weights[k] > 0f) last = k;
+            }
+            if (last < 0) return -1;
+            float r = (RollHash(idx) % 10000u) / 10000f * total;
+            float acc = 0f;
+            for (int k = 0; k < o.Weights.Length; k++)
+            {
+                acc += o.Weights[k];
+                if (r < acc && o.Weights[k] > 0f) return k;
+            }
+            return last; // chỉ xảy ra khi làm tròn số thực đẩy r lên bằng tổng
+        }
+
+        // ------------------------------------------------------------------ Bộ đếm giờ (Time, Time Event, Time Control)
+
+        /// <summary>Mỗi tick cộng <c>TickDt × mult</c> vào các bộ đếm đang chạy; chạm giờ dừng thì kẹp lại và dừng hẳn.</summary>
+        void UpdateTimers()
+        {
+            for (int k = 0; k < _timers.Length; k++)
+            {
+                ref var t = ref _timers[k];
+                if (!t.Running) continue;
+                t.Time += PhysicsConfig.TickDt * t.Mult;
+                if (t.Stop > 0f && t.Time >= t.Stop)
+                {
+                    t.Time = t.Stop;
+                    t.Running = false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Trigger Time Event: khi bộ đếm đã khởi động và đạt giờ của trigger thì chạy đúng một lần (cờ xong nằm ở
+        /// <c>_activated[0]</c> của chính trigger, đi theo snapshot). Trigger Time chạy lại thì cờ được xóa.
+        /// </summary>
+        void ProcessTimeEvents()
+        {
+            var events = Level.TimeEvents;
+            for (int k = 0; k < events.Length; k++)
+            {
+                int idx = events[k];
+                if (_activated[0][idx]) continue;
+                ref readonly var o = ref Level.Objects[idx];
+                ref readonly var t = ref _timers[o.TimerSlot];
+                if (!t.Started || t.Time < o.TimeValue) continue;
+                _activated[0][idx] = true;
+                ApplyGroupEffect(in o, o.On);
+                Events.Add(SimEventType.Script, 0, idx, Tick);
+            }
+        }
+
+        /// <summary>Trigger Time: đặt lại bộ đếm và cho các Time Event dùng chung mã kích hoạt lại được.</summary>
+        void StartTimer(in BakedObject o)
+        {
+            ref var t = ref _timers[o.TimerSlot];
+            t.Time = o.TimeValue;
+            t.Mult = o.TimeMult;
+            t.Stop = o.TimeStop;
+            t.Running = true;
+            t.Started = true;
+            var events = Level.TimeEvents;
+            for (int k = 0; k < events.Length; k++)
+                if (Level.Objects[events[k]].TimerSlot == o.TimerSlot)
+                    _activated[0][events[k]] = false;
+        }
+
+        /// <summary>Giờ hiện tại (s) của bộ đếm theo mã; 0 nếu level không có bộ đếm đó hoặc chưa khởi động.</summary>
+        public float TimerValue(int timerId)
+        {
+            int slot = Level.TimerSlotOf(timerId);
+            return slot < 0 ? 0f : _timers[slot].Time;
+        }
+
+        /// <summary>Bộ đếm này đang chạy không (đã khởi động, chưa tạm dừng hay chạm giờ dừng).</summary>
+        public bool IsTimerRunning(int timerId)
+        {
+            int slot = Level.TimerSlotOf(timerId);
+            return slot >= 0 && _timers[slot].Running;
         }
 
         /// <summary>
@@ -546,6 +647,38 @@ namespace DashClone.Core
                 case ObjectType.TriggerRandom:
                     QueueSpawn(RollRandom(idx, o.Chance) ? o.TargetGroup : o.TargetGroup2, o.Delay);
                     break;
+                case ObjectType.TriggerTimeEvent:
+                    return; // luôn theo dõi bằng ProcessTimeEvents
+                case ObjectType.TriggerTime:
+                    StartTimer(in o);
+                    break;
+                case ObjectType.TriggerTimeControl:
+                {
+                    // Chỉ tác dụng khi bộ đếm đã khởi động; chạy tiếp không làm sống lại bộ đếm đã chạm giờ dừng.
+                    ref var tc = ref _timers[o.TimerSlot];
+                    if (tc.Started && (o.Halt || tc.Stop <= 0f || tc.Time < tc.Stop)) tc.Running = !o.Halt;
+                    break;
+                }
+                case ObjectType.TriggerSequence:
+                {
+                    int n = o.Targets.Length;
+                    int i = _seq[idx];
+                    if (i >= n)
+                    {
+                        if (o.SeqMode == 0) break;
+                        i = o.SeqMode == 1 ? 0 : n - 1;
+                    }
+                    if (n == 0) break;
+                    QueueSpawn(o.Targets[i], o.Delay);
+                    _seq[idx] = i + 1;
+                    break;
+                }
+                case ObjectType.TriggerAdvancedRandom:
+                {
+                    int pick = PickWeighted(idx, in o);
+                    if (pick >= 0) QueueSpawn(o.Targets[pick], o.Delay);
+                    break;
+                }
                 case ObjectType.TriggerStop:
                     if (o.StopMode == 0) StopMoves(o.TargetGroup);
                     else PauseMoves(o.TargetGroup, o.StopMode == 1);
@@ -609,6 +742,10 @@ namespace DashClone.Core
                 case ObjectType.TriggerRotate:
                 case ObjectType.TriggerScale:
                 case ObjectType.TriggerFollow:
+                case ObjectType.TriggerAreaMove:
+                case ObjectType.TriggerAreaRotate:
+                case ObjectType.TriggerAdvancedFollow:
+                case ObjectType.TriggerKeyframe:
                     AddMotion(in o);
                     break;
                 case ObjectType.TriggerShake:
@@ -758,17 +895,21 @@ namespace DashClone.Core
             _motionCount = w;
         }
 
-        /// <summary>Tạo tác vụ Rotate/Scale/Follow từ trigger <paramref name="o"/>. Tâm quay/phóng cố định tại thời điểm kích hoạt.</summary>
+        /// <summary>Số tick của thời lượng <paramref name="seconds"/>; 0 giây = 0 tick = chạy tới khi bị Stop (Follow, Area Move, Area Rotate, Advanced Follow).</summary>
+        static int ForeverTicks(float seconds) => seconds <= 0f ? 0 : Math.Max(1, (int)Math.Round(seconds * PhysicsConfig.TickRate));
+
+        /// <summary>Tạo tác vụ chuyển động (Rotate, Scale, Follow, Area *, Advanced Follow, Keyframe) từ trigger <paramref name="o"/>. Tâm quay/phóng cố định tại thời điểm kích hoạt.</summary>
         void AddMotion(in BakedObject o)
         {
             if (_motionCount == _motions.Length) Array.Resize(ref _motions, _motions.Length * 2);
             bool followY = o.Type == ObjectType.TriggerFollowPlayerY;
+            bool advFollow = o.Type == ObjectType.TriggerAdvancedFollow;
             bool follow = o.Type == ObjectType.TriggerFollow || followY;
             var t = new MotionTask
             {
                 Type = o.Type,
                 Group = o.TargetGroup,
-                Ref = followY ? 0 : follow ? o.FollowGroup : o.CenterGroup,
+                Ref = followY ? 0 : follow || advFollow ? o.FollowGroup : o.CenterGroup,
                 StartTick = Tick,
                 Easing = o.Easing,
                 Rate = o.Rate,
@@ -776,10 +917,18 @@ namespace DashClone.Core
                 XMod = o.XMod,
                 YMod = o.YMod,
             };
-            if (follow)
+            if (advFollow)
+            {
+                t.Ticks = ForeverTicks(o.Duration);
+                t.Speed = o.Speed;
+                t.Accel = o.Accel;
+                t.Range = o.Range;
+                t.Vel = o.Accel <= 0f ? o.Speed : 0f; // accel = 0: đạt tốc độ tối đa ngay
+            }
+            else if (follow)
             {
                 // Duration = 0: theo tới khi bị Stop.
-                t.Ticks = o.Duration <= 0f ? 0 : Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
+                t.Ticks = ForeverTicks(o.Duration);
                 var refs = Level.GroupMembers(t.Ref);
                 if (followY)
                 {
@@ -791,11 +940,27 @@ namespace DashClone.Core
                     t.LastRefY = _offY[refs[0]];
                 }
             }
-            else
+            else if (o.Type == ObjectType.TriggerAreaMove)
+            {
+                t.Ticks = ForeverTicks(o.Duration);
+                t.Dx = o.MoveX;
+                t.Dy = o.MoveY;
+                t.Range = o.Range;
+            }
+            else if (o.Type == ObjectType.TriggerKeyframe)
             {
                 t.Ticks = Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
-                // Degrees theo chiều kim đồng hồ như Rot của object; _rot đếm ngược chiều kim đồng hồ.
-                t.Amount = o.Type == ObjectType.TriggerRotate ? (float)(-o.Degrees * Math.PI / 180.0) : (float)Math.Log(o.Factor);
+                t.Path = o.Path;
+                t.Loop = o.Loop;
+            }
+            else
+            {
+                bool area = o.Type == ObjectType.TriggerAreaRotate;
+                t.Ticks = area ? ForeverTicks(o.Duration) : Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
+                t.Range = o.Range;
+                // Degrees theo chiều kim đồng hồ như Rot của object; _rot đếm ngược chiều kim đồng hồ. Area Rotate: rad/s.
+                t.Amount = area ? (float)(-o.Speed * Math.PI / 180.0)
+                    : o.Type == ObjectType.TriggerRotate ? (float)(-o.Degrees * Math.PI / 180.0) : (float)Math.Log(o.Factor);
                 var centers = Level.GroupMembers(t.Ref);
                 if (t.Ref != 0 && centers.Length > 0)
                 {
@@ -813,9 +978,13 @@ namespace DashClone.Core
             _motions[_motionCount++] = t;
         }
 
+        /// <summary>Loại tác vụ đuổi theo: chạy ở lượt sau để thấy độ dời mới nhất của group được theo.</summary>
+        static bool IsFollowType(ObjectType type) =>
+            type == ObjectType.TriggerFollow || type == ObjectType.TriggerFollowPlayerY || type == ObjectType.TriggerAdvancedFollow;
+
         /// <summary>
-        /// Chạy Rotate/Scale rồi Follow (để Follow thấy độ dời mới nhất của group được theo). Như Move, áp phần chênh mỗi tick
-        /// nên nhiều tác vụ cộng dồn được.
+        /// Chạy Rotate/Scale/Keyframe/Area Move/Area Rotate rồi các loại Follow (để Follow thấy độ dời mới nhất của group được theo).
+        /// Như Move, áp phần chênh mỗi tick nên nhiều tác vụ cộng dồn được.
         /// </summary>
         void UpdateMotions()
         {
@@ -824,18 +993,32 @@ namespace DashClone.Core
             for (int i = 0; i < _motionCount; i++)
             {
                 var t = _motions[i];
-                if (t.Type == ObjectType.TriggerFollow || t.Type == ObjectType.TriggerFollowPlayerY || t.Paused)
+                if (IsFollowType(t.Type) || t.Paused)
                 {
                     _motions[w++] = t;
                     continue;
                 }
-                float k = Math.Min(1f, (Tick - t.StartTick) / (float)t.Ticks);
-                float target = t.Amount * Ease.Apply(t.Easing, k, t.Rate);
-                float d = target - t.Done;
-                t.Done = target;
-                if (t.Type == ObjectType.TriggerRotate) ApplyRotate(in t, d);
-                else ApplyScale(in t, d);
-                if (k < 1f) _motions[w++] = t;
+                if (t.Type == ObjectType.TriggerAreaMove || t.Type == ObjectType.TriggerAreaRotate)
+                {
+                    if (t.Type == ObjectType.TriggerAreaMove) ApplyAreaMove(in t);
+                    else ApplyAreaRotate(in t);
+                    if (t.Ticks != 0 && Tick - t.StartTick >= t.Ticks) continue;
+                }
+                else if (t.Type == ObjectType.TriggerKeyframe)
+                {
+                    if (!ApplyKeyframe(ref t)) continue;
+                }
+                else
+                {
+                    float k = Math.Min(1f, (Tick - t.StartTick) / (float)t.Ticks);
+                    float target = t.Amount * Ease.Apply(t.Easing, k, t.Rate);
+                    float d = target - t.Done;
+                    t.Done = target;
+                    if (t.Type == ObjectType.TriggerRotate) ApplyRotate(in t, d);
+                    else ApplyScale(in t, d);
+                    if (k >= 1f) continue;
+                }
+                _motions[w++] = t;
             }
             _motionCount = w;
 
@@ -843,15 +1026,122 @@ namespace DashClone.Core
             for (int i = 0; i < _motionCount; i++)
             {
                 var t = _motions[i];
-                if ((t.Type == ObjectType.TriggerFollow || t.Type == ObjectType.TriggerFollowPlayerY) && !t.Paused)
+                if (IsFollowType(t.Type) && !t.Paused)
                 {
                     if (t.Type == ObjectType.TriggerFollow) ApplyFollow(ref t);
+                    else if (t.Type == ObjectType.TriggerAdvancedFollow) ApplyAdvancedFollow(ref t);
                     else ApplyFollowPlayerY(ref t);
                     if (t.Ticks != 0 && Tick - t.StartTick >= t.Ticks) continue;
                 }
                 _motions[w++] = t;
             }
             _motionCount = w;
+        }
+
+        /// <summary>
+        /// Hệ số ảnh hưởng của Area * lên object <paramref name="m"/>: 1 khi sát icon chính, giảm tuyến tính về 0 ở mép tầm
+        /// <see cref="MotionTask.Range"/>; Range = 0 nghĩa là mọi nơi (luôn 1).
+        /// </summary>
+        float AreaWeight(in MotionTask t, int m)
+        {
+            if (t.Range <= 0f) return 1f;
+            float dx = Level.Objects[m].X + _offX[m] - Players[0].X;
+            float dy = Level.Objects[m].Y + _offY[m] - Players[0].Y;
+            float w = 1f - (float)Math.Sqrt(dx * dx + dy * dy) / t.Range;
+            return w > 0f ? w : 0f;
+        }
+
+        /// <summary>Area Move: mỗi object trong tầm trôi (Dx, Dy) block/s nhân hệ số theo khoảng cách tới icon.</summary>
+        void ApplyAreaMove(in MotionTask t)
+        {
+            foreach (int m in Level.GroupMembers(t.Group))
+            {
+                float w = AreaWeight(in t, m) * PhysicsConfig.TickDt;
+                if (w <= 0f) continue;
+                _offX[m] += t.Dx * w;
+                _offY[m] += t.Dy * w;
+            }
+        }
+
+        /// <summary>Area Rotate: mỗi object trong tầm quay Amount rad/s nhân hệ số; có tâm thì còn quay vị trí quanh tâm đó.</summary>
+        void ApplyAreaRotate(in MotionTask t)
+        {
+            foreach (int m in Level.GroupMembers(t.Group))
+            {
+                float da = t.Amount * AreaWeight(in t, m) * PhysicsConfig.TickDt;
+                if (da == 0f) continue;
+                if (!t.LockRot && Level.Objects[m].Category != ObjectCategory.Slope)
+                    _rot[m] += da;
+                if (!t.HasPivot) continue;
+                float c = (float)Math.Cos(da), s = (float)Math.Sin(da);
+                float px = Level.Objects[m].X + _offX[m] - t.PivotX;
+                float py = Level.Objects[m].Y + _offY[m] - t.PivotY;
+                _offX[m] += px * (c - 1f) - py * s;
+                _offY[m] += px * s + py * (c - 1f);
+            }
+        }
+
+        /// <summary>
+        /// Keyframe: group đi qua dãy điểm (độ dời so với lúc kích hoạt) theo easing của cả hành trình. Loop khép kín đường đi
+        /// (điểm cuối nối về gốc) và lặp mỗi <see cref="MotionTask.Ticks"/>. Trả false khi đã đi hết (không loop).
+        /// </summary>
+        bool ApplyKeyframe(ref MotionTask t)
+        {
+            var path = t.Path;
+            int n = path == null ? 0 : path.Length / 2;
+            int elapsed = Tick - t.StartTick;
+            bool done = !t.Loop && elapsed >= t.Ticks;
+            if (n == 0) return !done;
+            float k = t.Loop ? (elapsed % t.Ticks) / (float)t.Ticks : Math.Min(1f, elapsed / (float)t.Ticks);
+            int segs = t.Loop ? n + 1 : n;
+            float s = Ease.Apply(t.Easing, k, t.Rate) * segs;
+            int seg = Math.Min((int)s, segs - 1);
+            if (seg < 0) seg = 0;
+            float f = s - seg;
+            float ax = seg == 0 ? 0f : path[2 * (seg - 1)], ay = seg == 0 ? 0f : path[2 * (seg - 1) + 1];
+            float bx = seg + 1 > n ? 0f : path[2 * seg], by = seg + 1 > n ? 0f : path[2 * seg + 1];
+            float px = ax + (bx - ax) * f, py = ay + (by - ay) * f;
+            float dx = px - t.DoneX, dy = py - t.DoneY;
+            t.DoneX = px;
+            t.DoneY = py;
+            if (dx != 0f || dy != 0f)
+            {
+                foreach (int m in Level.GroupMembers(t.Group))
+                {
+                    _offX[m] += dx;
+                    _offY[m] += dy;
+                }
+            }
+            return !done;
+        }
+
+        /// <summary>
+        /// Advanced Follow: cả group đích tịnh tiến về object đầu của group được theo với tốc độ tăng dần theo gia tốc tới tối
+        /// đa <see cref="MotionTask.Speed"/>, dừng khi object đầu của group đích còn cách đúng <see cref="MotionTask.Range"/>.
+        /// </summary>
+        void ApplyAdvancedFollow(ref MotionTask t)
+        {
+            var refs = Level.GroupMembers(t.Ref);
+            var members = Level.GroupMembers(t.Group);
+            if (refs.Length == 0 || members.Length == 0) return;
+            int f = members[0];
+            float dx = Level.Objects[refs[0]].X + _offX[refs[0]] - (Level.Objects[f].X + _offX[f]);
+            float dy = Level.Objects[refs[0]].Y + _offY[refs[0]] - (Level.Objects[f].Y + _offY[f]);
+            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (dist <= t.Range)
+            {
+                if (t.Accel > 0f) t.Vel = 0f;
+                return;
+            }
+            if (t.Accel > 0f) t.Vel = Math.Min(t.Speed, t.Vel + t.Accel * PhysicsConfig.TickDt);
+            float step = Math.Min(t.Vel * PhysicsConfig.TickDt, dist - t.Range);
+            if (step <= 0f) return;
+            float mx = dx / dist * step, my = dy / dist * step;
+            foreach (int m in members)
+            {
+                _offX[m] += mx;
+                _offY[m] += my;
+            }
         }
 
         void ApplyRotate(in MotionTask t, float da)
@@ -1120,6 +1410,8 @@ namespace DashClone.Core
             TrailMode = 0;
             _wasHeld = false;
             Array.Clear(_collInside, 0, _collInside.Length);
+            Array.Clear(_timers, 0, _timers.Length);
+            Array.Clear(_seq, 0, _seq.Length);
             var xt = Level.XTriggers;
             while (_nextXTrigger < xt.Length && Level.Objects[xt[_nextXTrigger]].X < startX)
                 _nextXTrigger++;
@@ -1692,7 +1984,7 @@ namespace DashClone.Core
 
         public void CaptureInto(SimSnapshot snap)
         {
-            snap.Ensure(Level.Count);
+            snap.Ensure(Level.Count, _timers.Length);
             snap.Tick = Tick;
             snap.Status = Status;
             snap.SpeedIndex = SpeedIndex;
@@ -1736,6 +2028,8 @@ namespace DashClone.Core
             snap.JumpDisabled = JumpDisabled;
             snap.MoveDisabled = MoveDisabled;
             Array.Copy(_itemBonus, snap.ItemBonus, _itemBonus.Length);
+            Array.Copy(_timers, snap.Timers, _timers.Length);
+            Array.Copy(_seq, snap.Seq, _seq.Length);
         }
 
         public SimSnapshot Capture()
@@ -1790,6 +2084,8 @@ namespace DashClone.Core
             JumpDisabled = snap.JumpDisabled;
             MoveDisabled = snap.MoveDisabled;
             Array.Copy(snap.ItemBonus, _itemBonus, _itemBonus.Length);
+            Array.Copy(snap.Timers, _timers, _timers.Length);
+            Array.Copy(snap.Seq, _seq, _seq.Length);
             Events.Clear();
         }
 
@@ -1871,9 +2167,13 @@ namespace DashClone.Core
         internal bool JumpDisabled;
         internal bool MoveDisabled;
         internal int[] ItemBonus = new int[10000];
+        internal TimerState[] Timers = Array.Empty<TimerState>();
+        internal int[] Seq = Array.Empty<int>();
 
-        internal void Ensure(int count)
+        internal void Ensure(int count, int timers)
         {
+            if (Timers.Length != timers) Timers = new TimerState[timers];
+            if (Seq.Length != count) Seq = new int[count];
             if (CollInside.Length != count) CollInside = new bool[count];
             if (Rot.Length != count)
             {
@@ -1890,6 +2190,16 @@ namespace DashClone.Core
                 Hidden = new bool[count];
             }
         }
+    }
+
+    /// <summary>Trạng thái một bộ đếm giờ (theo mã timer) của trigger Time.</summary>
+    internal struct TimerState
+    {
+        public float Time;
+        public float Mult;
+        public float Stop;
+        public bool Running;
+        public bool Started;
     }
 
     /// <summary>Một trigger Move đang chạy.</summary>
@@ -1936,6 +2246,20 @@ namespace DashClone.Core
         public float YMod;
         public float LastRefX;
         public float LastRefY;
+        /// <summary>Area Move: vận tốc (block/s).</summary>
+        public float Dx;
+        public float Dy;
+        /// <summary>Area *: tầm ảnh hưởng quanh icon (block, 0 = mọi nơi); Advanced Follow: khoảng cách giữ lại.</summary>
+        public float Range;
+        /// <summary>Advanced Follow: tốc độ tối đa, gia tốc, tốc độ hiện tại.</summary>
+        public float Speed;
+        public float Accel;
+        public float Vel;
+        /// <summary>Keyframe: vị trí đã áp (độ dời so với lúc kích hoạt), đường đi phẳng x1,y1,x2,y2... (dùng chung, bất biến) và cờ lặp.</summary>
+        public float DoneX;
+        public float DoneY;
+        public float[] Path;
+        public bool Loop;
         public bool Paused;
         public int PauseTick;
     }

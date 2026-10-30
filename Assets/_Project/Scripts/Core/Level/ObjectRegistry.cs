@@ -81,6 +81,15 @@ namespace DashClone.Core
                 case ObjectType.TriggerCount:
                 case ObjectType.TriggerOnDeath:
                 case ObjectType.TriggerRandom:
+                case ObjectType.TriggerTime:
+                case ObjectType.TriggerTimeEvent:
+                case ObjectType.TriggerTimeControl:
+                case ObjectType.TriggerSequence:
+                case ObjectType.TriggerAdvancedRandom:
+                case ObjectType.TriggerAreaMove:
+                case ObjectType.TriggerAreaRotate:
+                case ObjectType.TriggerAdvancedFollow:
+                case ObjectType.TriggerKeyframe:
                     return ObjectCategory.Script;
                 case ObjectType.CollisionBlock: // chỉ GameSimulation đọc để báo va chạm, không vào lưới
                 case ObjectType.None:

@@ -136,6 +136,31 @@ namespace DashClone.Core
                         Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu cả target1 lẫn target2", i);
                     continue;
                 }
+                // Sequence và Advanced Random mang danh sách g1..g6 (0 = bỏ trống): cần ít nhất một group, group đã đặt phải có thật.
+                if (EditorQueries.TargetsGroupList(o.Type))
+                {
+                    bool any = false;
+                    foreach (string key in EditorQueries.GroupKeys(o.Type))
+                    {
+                        int g = (int)o.GetFloat(key, 0f);
+                        if (g <= 0) continue;
+                        any = true;
+                        if (!groups.Contains(g))
+                            Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có {key} trỏ tới group {g} không có object nào", i);
+                    }
+                    if (!any) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) chưa đặt group nào (g1..g6)", i);
+                    continue;
+                }
+                // Time Event cần một trigger Time cùng mã timer để khởi động bộ đếm, không thì không bao giờ chạy.
+                if (o.Type == ObjectType.TriggerTimeEvent)
+                {
+                    int timer = (int)o.GetFloat("timer", 1f);
+                    bool started = false;
+                    foreach (var other in level.Objects)
+                        if (other.Type == ObjectType.TriggerTime && (int)other.GetFloat("timer", 1f) == timer) { started = true; break; }
+                    if (!started)
+                        Add(IssueSeverity.Warning, $"Object #{i} (TriggerTimeEvent) dùng timer {timer} nhưng không có Trigger Time nào khởi động: không bao giờ kích hoạt", i);
+                }
                 int target = (int)o.GetFloat("target", 0f);
                 if (target <= 0) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu tham số target (group đích)", i);
                 else if (!groups.Contains(target)) Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) trỏ tới group {target} không có object nào", i);
@@ -153,14 +178,19 @@ namespace DashClone.Core
                 }
 
                 // Rotate/Scale: center (0 = tâm riêng) và Follow: follow là group tham chiếu, phải có thật.
-                string refKey = o.Type == ObjectType.TriggerFollow ? "follow" : o.Type == ObjectType.TriggerRotate || o.Type == ObjectType.TriggerScale ? "center" : null;
+                // Keyframe không có điểm nào thì đứng yên. Area Rotate dùng center như Rotate; Advanced Follow dùng follow như Follow.
+                if (o.Type == ObjectType.TriggerKeyframe && !o.HasParam("x1") && !o.HasParam("y1"))
+                    Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) chưa đặt điểm nào (x1, y1): không có chuyển động", i);
+                bool followLike = o.Type == ObjectType.TriggerFollow || o.Type == ObjectType.TriggerAdvancedFollow;
+                string refKey = followLike ? "follow"
+                    : o.Type == ObjectType.TriggerRotate || o.Type == ObjectType.TriggerScale || o.Type == ObjectType.TriggerAreaRotate ? "center" : null;
                 if (refKey == null) continue;
                 int refGroup = (int)o.GetFloat(refKey, 0f);
                 if (refGroup > 0 && !groups.Contains(refGroup))
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có {refKey} trỏ tới group {refGroup} không có object nào", i);
-                else if (o.Type == ObjectType.TriggerFollow && refGroup <= 0)
+                else if (followLike && refGroup <= 0)
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) thiếu tham số follow (group tham chiếu)", i);
-                else if (o.Type == ObjectType.TriggerFollow && refGroup == target)
+                else if (followLike && refGroup == target)
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) có follow trùng target: không có chuyển động", i);
             }
 

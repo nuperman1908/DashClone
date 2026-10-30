@@ -315,6 +315,25 @@ namespace DashClone.Core
 
         static bool B(Dictionary<int, string> o, int key) => o.TryGetValue(key, out var v) && v == "1";
 
+        /// <summary>
+        /// Đọc danh sách cặp "group.giá trị.group.giá trị..." (khóa chuỗi của Sequence, Advanced Random) thành tối đa
+        /// <see cref="LevelBaker.MaxListGroups"/> cặp; cặp có group không hợp lệ bị bỏ, giá trị thiếu lấy <paramref name="fallback"/>.
+        /// </summary>
+        static List<KeyValuePair<int, float>> Pairs(Dictionary<int, string> o, int key, float fallback)
+        {
+            var list = new List<KeyValuePair<int, float>>();
+            if (!o.TryGetValue(key, out var s) || string.IsNullOrEmpty(s)) return list;
+            var parts = s.Split('.');
+            for (int i = 0; i < parts.Length && list.Count < LevelBaker.MaxListGroups; i += 2)
+            {
+                if (!int.TryParse(parts[i], NumberStyles.Integer, Inv, out int g) || g <= 0 || g > ParamSchema.MaxGroupId) continue;
+                float w = fallback;
+                if (i + 1 < parts.Length && float.TryParse(parts[i + 1], NumberStyles.Float, Inv, out float f) && !float.IsNaN(f) && !float.IsInfinity(f)) w = f;
+                list.Add(new KeyValuePair<int, float>(g, w));
+            }
+            return list;
+        }
+
         // ------------------------------------------------------------------ Header
 
         static void ReadHeader(string header, Context ctx)
@@ -486,7 +505,7 @@ namespace DashClone.Core
             { 1818, "trigger BG Effect On" }, { 1819, "trigger BG Effect Off" },
             { 1915, "trigger Don't Fade" }, { 1934, "trigger Song" },
             { 2015, "trigger Camera Rotate" }, { 2016, "trigger Camera Guide" },
-            { 2062, "trigger Camera Edge" }, { 2068, "trigger Advanced Random" },
+            { 2062, "trigger Camera Edge" },
             { 2899, "trigger Options (2.2)" },
             { 22, "trigger Transition" }, { 23, "trigger Transition" }, { 24, "trigger Transition" }, { 25, "trigger Transition" },
             { 26, "trigger Transition" }, { 27, "trigger Transition" }, { 28, "trigger Transition" }, { 55, "trigger Transition" },
@@ -938,6 +957,48 @@ namespace DashClone.Core
                         { "duration", (double)F(o, 10, 0f) },
                     };
                     break;
+                // Khóa của Area Move / Area Rotate / Advanced Follow dưới đây lấy theo bộ nhớ, CHƯA đối chiếu với file thật:
+                // dùng lại khóa của Move / Rotate / Follow, bỏ tầm ảnh hưởng và các tùy chọn riêng (nhập vào là "mọi nơi").
+                case 3006: // Area Move: vận tốc = khóa 28/29 (px/s)
+                    report.Approx("trigger Area Move (vận tốc theo khóa của Move, bỏ tầm ảnh hưởng và hiệu ứng theo khoảng cách)");
+                    t = make(ObjectType.TriggerAreaMove);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) },
+                        { "dx", (double)Clamp(F(o, 28, 0f) / Unit, -LevelBaker.MaxMotionSpeed, LevelBaker.MaxMotionSpeed) },
+                        { "dy", (double)Clamp(F(o, 29, 0f) / Unit, -LevelBaker.MaxMotionSpeed, LevelBaker.MaxMotionSpeed) },
+                        { "duration", (double)F(o, 10, 0f) },
+                    };
+                    break;
+                case 3007: // Area Rotate: tốc độ = khóa 68 (độ/s), tâm = khóa 71
+                {
+                    report.Approx("trigger Area Rotate (tốc độ theo khóa của Rotate, bỏ tầm ảnh hưởng và hiệu ứng theo khoảng cách)");
+                    t = make(ObjectType.TriggerAreaRotate);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) },
+                        { "speed", (double)Clamp(F(o, 68, 0f), -LevelBaker.MaxMotionSpeed, LevelBaker.MaxMotionSpeed) },
+                        { "duration", (double)F(o, 10, 0f) },
+                    };
+                    int center = (int)F(o, 71, 0f);
+                    if (center > 0) t.Params["center"] = (double)center;
+                    if (B(o, 70)) t.Params["lockRot"] = true;
+                    break;
+                }
+                case 3016: // Advanced Follow: group được đuổi = khóa 71, tốc độ = khóa 72 (block/s)
+                    report.Approx("trigger Advanced Follow (chỉ đuổi theo tốc độ tối đa, bỏ gia tốc, độ trễ và các chế độ riêng)");
+                    t = make(ObjectType.TriggerAdvancedFollow);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) },
+                        { "follow", (double)(int)F(o, 71, 0f) },
+                        { "speed", (double)Clamp(F(o, 72, 8f), 0f, LevelBaker.MaxMotionSpeed) },
+                        { "duration", (double)F(o, 10, 0f) },
+                    };
+                    break;
+                case 3033: // Keyframe: GD lấy đường đi từ các object keyframe (3032) trong group; game nhập điểm bằng tay
+                    report.Skip("trigger Keyframe (đường đi nằm ở các object keyframe, hãy tạo lại bằng trigger Keyframe của game)");
+                    return true;
                 case 1520: // Shake: biên độ = khóa 75, chu kỳ = khóa 84
                     t = make(ObjectType.TriggerShake);
                     t.Params = new Dictionary<string, object>
@@ -992,6 +1053,59 @@ namespace DashClone.Core
                         { "target1", Target(o) },
                         { "target2", (double)(int)F(o, 71, 0f) },
                     };
+                    break;
+                }
+                case 3614: // Time: mã timer = khóa 80, giờ bắt đầu = 467, hệ số tốc độ = 469, giờ dừng = 473 (bật bằng khóa 474)
+                    report.Approx("trigger Time (bỏ cờ bỏ qua Time Warp)");
+                    t = make(ObjectType.TriggerTime);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "timer", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "start", (double)Clamp(F(o, 467, 0f), 0f, LevelBaker.MaxTimerSeconds) },
+                        { "mult", (double)Clamp(F(o, 469, 1f), 0.1f, 10f) },
+                        { "stop", B(o, 474) ? (double)Clamp(F(o, 473, 0f), 0f, LevelBaker.MaxTimerSeconds) : 0.0 },
+                    };
+                    break;
+                case 3615: // Time Event: mã timer = khóa 80, giờ chạy = 473, group đích = 51
+                    positional = false;
+                    t = make(ObjectType.TriggerTimeEvent);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "timer", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "time", (double)Clamp(F(o, 473, 0f), 0f, LevelBaker.MaxTimerSeconds) },
+                        { "target", Target(o) }, { "activate", B(o, 56) },
+                    };
+                    break;
+                case 3617: // Time Control: mã timer = khóa 80, khóa 472 = dừng (bật) hay chạy tiếp (tắt)
+                    t = make(ObjectType.TriggerTimeControl);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "timer", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "pause", B(o, 472) },
+                    };
+                    break;
+                case 3607: // Sequence: danh sách "group.số lần" ở khóa 436, kiểu hết dãy ở khóa 437 (0 dừng, 1 lặp, 2 giữ cuối)
+                {
+                    report.Approx("trigger Sequence (bỏ số lần lặp của từng bước)");
+                    var steps = Pairs(o, 436, 1f);
+                    t = make(ObjectType.TriggerSequence);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "mode", LevelBaker.SequenceModes[Math.Max(0, Math.Min(LevelBaker.SequenceModes.Length - 1, (int)F(o, 437, 0f)))] },
+                    };
+                    for (int k = 0; k < steps.Count; k++) t.Params["g" + (k + 1)] = (double)steps[k].Key;
+                    break;
+                }
+                case 2068: // Advanced Random: danh sách "group.trọng số" ở khóa 152
+                {
+                    var picks = Pairs(o, 152, 1f);
+                    t = make(ObjectType.TriggerAdvancedRandom);
+                    t.Params = new Dictionary<string, object>();
+                    for (int k = 0; k < picks.Count; k++)
+                    {
+                        t.Params["g" + (k + 1)] = (double)picks[k].Key;
+                        t.Params["w" + (k + 1)] = (double)Clamp(picks[k].Value, 0f, LevelBaker.MaxRandomWeight);
+                    }
                     break;
                 }
                 case 1007: // Alpha

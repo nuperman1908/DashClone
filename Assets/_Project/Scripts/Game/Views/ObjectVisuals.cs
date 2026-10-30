@@ -150,6 +150,15 @@ namespace DashClone.Game
             Zone(ObjectType.TriggerCount, s, Palette.Yellow);
             Zone(ObjectType.TriggerOnDeath, s, Palette.Red);
             Zone(ObjectType.TriggerRandom, s, Palette.Purple);
+            Zone(ObjectType.TriggerTime, s, Palette.Amber);
+            Zone(ObjectType.TriggerTimeEvent, s, Palette.Amber);
+            Zone(ObjectType.TriggerTimeControl, s, Palette.Amber);
+            Zone(ObjectType.TriggerSequence, s, Palette.Purple);
+            Zone(ObjectType.TriggerAdvancedRandom, s, Palette.Purple);
+            Zone(ObjectType.TriggerAreaMove, s, Palette.Cyan);
+            Zone(ObjectType.TriggerAreaRotate, s, Palette.Blue);
+            Zone(ObjectType.TriggerAdvancedFollow, s, Palette.Cyan);
+            Zone(ObjectType.TriggerKeyframe, s, Palette.Pink);
             Zone(ObjectType.CollisionBlock, s, Palette.Blue);
             Zone(ObjectType.ForceBlock, s, Palette.Cyan);
             Zone(ObjectType.ForceCircle, s, Palette.Cyan);

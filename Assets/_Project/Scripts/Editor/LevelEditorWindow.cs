@@ -163,6 +163,8 @@ namespace DashClone.EditorTools
                 ObjectType.TriggerRotate, ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerShake,
                 ObjectType.TriggerCameraOffset, ObjectType.TriggerCameraStatic, ObjectType.TriggerCameraFollow,
                 ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom,
+                ObjectType.TriggerTime, ObjectType.TriggerTimeEvent, ObjectType.TriggerTimeControl, ObjectType.TriggerSequence, ObjectType.TriggerAdvancedRandom,
+                ObjectType.TriggerAreaMove, ObjectType.TriggerAreaRotate, ObjectType.TriggerAdvancedFollow, ObjectType.TriggerKeyframe,
                 ObjectType.TriggerEnd, ObjectType.TriggerReverse, ObjectType.TriggerTeleport,
                 ObjectType.TriggerPlayerVisible, ObjectType.TriggerPlayerTrail);
 

@@ -46,6 +46,19 @@ namespace DashClone.Core
         static ParamDef Delay()
             => new ParamDef { Key = "delay", Label = "Trễ (mode spawn, s)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = 60, Required = false };
 
+        /// <summary>Group tùy chọn trong danh sách g1..g6 của Sequence / Advanced Random (0 = không dùng).</summary>
+        static ParamDef ListGroup(string key, string label)
+            => new ParamDef { Key = key, Label = label + " (0 = bỏ trống)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false };
+
+        /// <summary>Trọng số của một group trong Advanced Random: 0 = không bao giờ được chọn.</summary>
+        static ParamDef Weight(string key, string label, bool required)
+            => new ParamDef { Key = key, Label = label, Kind = ParamKind.Float, Default = 1d, Min = 0, Max = LevelBaker.MaxRandomWeight, Required = required };
+
+        /// <summary>Tọa độ một điểm của Keyframe (block, độ dời từ vị trí lúc kích hoạt); chỉ điểm 1 là bắt buộc.</summary>
+        static ParamDef PathPoint(string key, string label, bool required)
+            => new ParamDef { Key = key, Label = label + " (block)", Kind = ParamKind.Float, Default = key[0] == 'x' ? 4d : 0d,
+                Min = -LevelBaker.MaxKeyframeOffset, Max = LevelBaker.MaxKeyframeOffset, Required = required };
+
         static ParamDef RateDef()
             => new ParamDef { Key = "rate", Label = "Rate (easeIn/Out)", Kind = ParamKind.Float, Default = (double)Ease.DefaultRate, Min = 0.1f, Max = 20f, Required = false };
 
@@ -110,7 +123,7 @@ namespace DashClone.Core
         {
             if (!ObjectRegistry.IsScriptTrigger(t)) return false;
             return t != ObjectType.TriggerTouch && t != ObjectType.TriggerCollision
-                && t != ObjectType.TriggerCount && t != ObjectType.TriggerOnDeath;
+                && t != ObjectType.TriggerCount && t != ObjectType.TriggerOnDeath && t != ObjectType.TriggerTimeEvent;
         }
 
         public static IReadOnlyList<ParamDef> For(ObjectType t)
@@ -219,6 +232,46 @@ namespace DashClone.Core
                     return new[] { G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true), Delay() };
                 case ObjectType.TriggerRandom:
                     return new[] { F("chance", "Xác suất trúng (%)", 50, 0, 100), G("target1", "Group khi trúng", 1), G("target2", "Group khi trượt", 2), Delay() };
+                case ObjectType.TriggerTime:
+                    return new[] { I("timer", "Mã bộ đếm giờ", 1, 1, MaxItemId), F("start", "Giờ bắt đầu (s)", 0, 0, LevelBaker.MaxTimerSeconds),
+                        F("mult", "Tốc độ chạy", 1, LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor),
+                        new ParamDef { Key = "stop", Label = "Dừng ở giờ (s, 0 = không dừng)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = LevelBaker.MaxTimerSeconds, Required = false } };
+                case ObjectType.TriggerTimeEvent:
+                    return new[] { I("timer", "Mã bộ đếm giờ", 1, 1, MaxItemId), F("time", "Giờ kích hoạt (s)", 1, 0, LevelBaker.MaxTimerSeconds),
+                        G("target", "Group đích", 1), B("activate", "Bật group (mode toggle)", true), B("spawn", "Spawn group thay vì hiện/ẩn", false), Delay() };
+                case ObjectType.TriggerTimeControl:
+                    return new[] { I("timer", "Mã bộ đếm giờ", 1, 1, MaxItemId), B("pause", "Tạm dừng (tắt = chạy tiếp)", true) };
+                case ObjectType.TriggerSequence:
+                    return new[] { G("g1", "Group 1", 2), G("g2", "Group 2", 3), ListGroup("g3", "Group 3"), ListGroup("g4", "Group 4"), ListGroup("g5", "Group 5"),
+                        ListGroup("g6", "Group 6"), Ch("mode", "Hết dãy thì", LevelBaker.SequenceModes[0], LevelBaker.SequenceModes), Delay() };
+                case ObjectType.TriggerAdvancedRandom:
+                    return new[] { G("g1", "Group 1", 2), Weight("w1", "Trọng số 1", true), G("g2", "Group 2", 3), Weight("w2", "Trọng số 2", true),
+                        ListGroup("g3", "Group 3"), Weight("w3", "Trọng số 3", false), ListGroup("g4", "Group 4"), Weight("w4", "Trọng số 4", false),
+                        ListGroup("g5", "Group 5"), Weight("w5", "Trọng số 5", false), ListGroup("g6", "Group 6"), Weight("w6", "Trọng số 6", false), Delay() };
+                case ObjectType.TriggerAreaMove:
+                    return new[] { G("target", "Group đích", 1), F("dx", "Vận tốc X (block/s)", 2, -LevelBaker.MaxMotionSpeed, LevelBaker.MaxMotionSpeed),
+                        F("dy", "Vận tốc Y (block/s)", 0, -LevelBaker.MaxMotionSpeed, LevelBaker.MaxMotionSpeed),
+                        F("range", "Tầm ảnh hưởng quanh icon (block, 0 = mọi nơi)", 8, 0, LevelBaker.MaxMotionRange),
+                        F("duration", "Thời gian (s, 0 = tới khi Stop)", 0, 0, 600) };
+                case ObjectType.TriggerAreaRotate:
+                    return new[] { G("target", "Group đích", 1), F("speed", "Tốc độ quay (độ/s, + = theo chiều kim đồng hồ)", 90, -LevelBaker.MaxMotionSpeed, LevelBaker.MaxMotionSpeed),
+                        F("range", "Tầm ảnh hưởng quanh icon (block, 0 = mọi nơi)", 8, 0, LevelBaker.MaxMotionRange),
+                        F("duration", "Thời gian (s, 0 = tới khi Stop)", 0, 0, 600),
+                        new ParamDef { Key = "center", Label = "Group tâm (0 = tâm riêng)", Kind = ParamKind.Group, Default = 0d, Min = 0, Max = MaxGroupId, Required = false },
+                        B("lockRot", "Không tự xoay", false, false) };
+                case ObjectType.TriggerAdvancedFollow:
+                    return new[] { G("target", "Group đích", 1), G("follow", "Group được đuổi", 2),
+                        F("speed", "Tốc độ tối đa (block/s)", 8, 0, LevelBaker.MaxMotionSpeed),
+                        new ParamDef { Key = "accel", Label = "Gia tốc (block/s², 0 = đạt tốc độ tối đa ngay)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = LevelBaker.MaxMotionAccel, Required = false },
+                        new ParamDef { Key = "range", Label = "Dừng khi còn cách (block)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = LevelBaker.MaxMotionRange, Required = false },
+                        F("duration", "Thời gian (s, 0 = tới khi Stop)", 0, 0, 600) };
+                case ObjectType.TriggerKeyframe:
+                    return new[] { G("target", "Group đích", 1), F("duration", "Thời gian (s)", 2, 0.01f, 600), Ch("easing", "Easing", "inOut", EasingNames), RateDef(),
+                        B("loop", "Lặp: quay về điểm xuất phát rồi đi lại tới khi Stop", false, false),
+                        PathPoint("x1", "Điểm 1: X", true), PathPoint("y1", "Điểm 1: Y", true),
+                        PathPoint("x2", "Điểm 2: X", false), PathPoint("y2", "Điểm 2: Y", false), PathPoint("x3", "Điểm 3: X", false), PathPoint("y3", "Điểm 3: Y", false),
+                        PathPoint("x4", "Điểm 4: X", false), PathPoint("y4", "Điểm 4: Y", false), PathPoint("x5", "Điểm 5: X", false), PathPoint("y5", "Điểm 5: Y", false),
+                        PathPoint("x6", "Điểm 6: X", false), PathPoint("y6", "Điểm 6: Y", false) };
             }
             if (ObjectRegistry.CategoryOf(t) == ObjectCategory.Finish || t == ObjectType.None) return None;
             var list = new List<ParamDef>(CommonVisual);
@@ -325,6 +378,15 @@ namespace DashClone.Core
                 case ObjectType.TriggerCount: return "item (mã item), count (số cần đạt), target, activate=true|false (hiện/ẩn group), spawn=true (gọi trigger trong group thay vì hiện/ẩn), delay (s, mode spawn). Theo dõi suốt level, chạy đúng một lần khi bộ đếm đạt count.";
                 case ObjectType.TriggerOnDeath: return "target, mode=toggle|spawn, on=true|false. Chạy ngay lúc người chơi chết (mode spawn gọi thẳng trigger trong group, bỏ qua delay). Hiệu ứng được hoàn tác khi hồi checkpoint.";
                 case ObjectType.TriggerRandom: return "chance 0..100 (%), target1 (group spawn khi trúng), target2 (group spawn khi trượt), delay (s). Tất định: kết quả phụ thuộc hạt giống, tick và chỉ số trigger.";
+                case ObjectType.TriggerTime: return "timer (mã bộ đếm 1..9999), start (giờ bắt đầu, s), mult (tốc độ chạy 0.1..10), stop (dừng ở giờ này, 0 = không dừng). Bắt đầu hoặc chạy lại bộ đếm; chạy theo tick của mô phỏng, không phụ thuộc Time Warp. Chạy lại cũng cho các Time Event của bộ đếm kích hoạt lần nữa.";
+                case ObjectType.TriggerTimeEvent: return "timer, time (giờ kích hoạt, s), target, activate=true|false (hiện/ẩn group), spawn=true (gọi trigger trong group), delay (s, mode spawn). Theo dõi suốt level: chạy đúng một lần khi bộ đếm đạt time; chỉ chạy lại sau khi Trigger Time chạy lại bộ đếm.";
+                case ObjectType.TriggerTimeControl: return "timer, pause=true (tạm dừng) | false (chạy tiếp). Chỉ tác dụng khi bộ đếm đã được Trigger Time khởi động.";
+                case ObjectType.TriggerSequence: return "g1..g6 (group, 0 = bỏ trống), mode=stop|loop|last (hết dãy thì dừng, quay lại đầu, hoặc lặp group cuối), delay (s). Mỗi lần chạy spawn group kế tiếp trong dãy; vị trí được hoàn tác khi hồi checkpoint.";
+                case ObjectType.TriggerAdvancedRandom: return "g1..g6 (group, 0 = bỏ trống), w1..w6 (trọng số, mặc định 1), delay (s). Mỗi lần chạy spawn một group chọn theo tỉ lệ trọng số. Tất định: kết quả phụ thuộc hạt giống, tick và chỉ số trigger.";
+                case ObjectType.TriggerAreaMove: return "target (group), dx, dy (vận tốc block/s), range (block, 0 = mọi nơi), duration (s, 0 = tới khi Stop). Mỗi tick object trong tầm trôi theo (dx, dy); càng gần icon càng nhanh, sát mép tầm thì đứng yên. Hợp với Stop / Pause.";
+                case ObjectType.TriggerAreaRotate: return "target (group), speed (độ/s, + = theo chiều kim đồng hồ), range (block, 0 = mọi nơi), duration (s, 0 = tới khi Stop), center (group tâm, tùy chọn), lockRot. Object trong tầm quay quanh tâm; càng gần icon càng nhanh.";
+                case ObjectType.TriggerAdvancedFollow: return "target (group), follow (group được đuổi, lấy object đầu), speed (block/s), accel (block/s², 0 = tức thì), range (dừng khi còn cách, block), duration (s, 0 = tới khi Stop). Cả group đích tịnh tiến về phía object được đuổi, theo object đầu của group đích.";
+                case ObjectType.TriggerKeyframe: return "target (group), duration (s), easing, rate, loop, x1,y1..x6,y6 (block, độ dời so với vị trí lúc kích hoạt; điểm 1 bắt buộc). Group đi qua các điểm theo thứ tự; loop = quay về điểm xuất phát rồi lặp tới khi Stop.";
                 case ObjectType.TriggerColor: return "channel=1..999|bg|ground|line|object|3dl|p1|p2|lbg, color=#RRGGBB, duration (s). Màu gốc của kênh đặt trong thông tin level.";
                 case ObjectType.TriggerAlpha: return "target, opacity 0..1, duration (s). Chỉ ảnh hưởng hình ảnh.";
                 case ObjectType.TriggerPulse: return "channel=1..999|bg|ground|line|object|3dl|p1|p2|lbg, color, fadeIn, hold, fadeOut (s). group (>0): nháy màu lên các object của group thay vì kênh màu (kênh bị bỏ qua).";

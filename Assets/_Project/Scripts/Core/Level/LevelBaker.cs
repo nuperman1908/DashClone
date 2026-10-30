@@ -59,6 +59,53 @@ namespace DashClone.Core
         public static readonly string[] ItemEditOps = { "set", "add", "sub", "mul", "div" };
         public static readonly string[] ItemCompareOps = { "eq", "ne", "gt", "ge", "lt", "le" };
 
+        /// <summary>Giờ lớn nhất (s) của bộ đếm giờ: giờ bắt đầu, giờ dừng và giờ kích hoạt Time Event.</summary>
+        public const float MaxTimerSeconds = 99999f;
+        /// <summary>Trọng số lớn nhất của một group trong Advanced Random.</summary>
+        public const float MaxRandomWeight = 1000f;
+        /// <summary>Số group tối đa trong dãy g1..g6 của Sequence / Advanced Random.</summary>
+        public const int MaxListGroups = 6;
+        /// <summary>Hành vi của Sequence khi hết dãy, theo thứ tự mã <see cref="BakedObject.SeqMode"/>.</summary>
+        public static readonly string[] SequenceModes = { "stop", "loop", "last" };
+
+        /// <summary>Miền tham số của chuyển động nâng cao (giai đoạn 7): tầm (block), tốc độ (block/s hoặc độ/s), gia tốc (block/s²), số điểm Keyframe.</summary>
+        public const float MaxMotionRange = 500f, MaxMotionSpeed = 2000f, MaxMotionAccel = 5000f, MaxKeyframeOffset = 10000f;
+        public const int MaxKeyframePoints = 6;
+
+        static readonly string[] ListGroupKeys = { "g1", "g2", "g3", "g4", "g5", "g6" };
+        static readonly string[] PathXKeys = { "x1", "x2", "x3", "x4", "x5", "x6" };
+        static readonly string[] PathYKeys = { "y1", "y2", "y3", "y4", "y5", "y6" };
+
+        /// <summary>Gom x1,y1..x6,y6 của Keyframe thành mảng xen kẽ x,y; điểm nào thiếu cả x lẫn y thì bỏ (không có khoảng trống giữa dãy).</summary>
+        static float[] KeyframePath(LevelObject src)
+        {
+            var pts = new List<float>(MaxKeyframePoints * 2);
+            for (int k = 0; k < MaxKeyframePoints; k++)
+            {
+                if (!src.HasParam(PathXKeys[k]) && !src.HasParam(PathYKeys[k])) continue;
+                pts.Add(Clamp(src.GetFloat(PathXKeys[k], 0f), -MaxKeyframeOffset, MaxKeyframeOffset));
+                pts.Add(Clamp(src.GetFloat(PathYKeys[k], 0f), -MaxKeyframeOffset, MaxKeyframeOffset));
+            }
+            return pts.ToArray();
+        }
+        static readonly string[] ListWeightKeys = { "w1", "w2", "w3", "w4", "w5", "w6" };
+
+        /// <summary>Gom g1..g6 thành danh sách group, bỏ ô trống (0); <paramref name="weights"/> là trọng số w1..w6 của đúng các group còn lại.</summary>
+        static int[] ListTargets(LevelObject src, out float[] weights)
+        {
+            var groups = new List<int>(MaxListGroups);
+            var w = new List<float>(MaxListGroups);
+            for (int k = 0; k < MaxListGroups; k++)
+            {
+                int g = (int)src.GetFloat(ListGroupKeys[k], 0f);
+                if (g <= 0) continue;
+                groups.Add(g);
+                w.Add(Clamp(src.GetFloat(ListWeightKeys[k], 1f), 0f, MaxRandomWeight));
+            }
+            weights = w.ToArray();
+            return groups.ToArray();
+        }
+
         static byte ItemOpOf(LevelObject src)
         {
             string[] names = src.Type == ObjectType.TriggerItemEdit ? ItemEditOps
@@ -71,6 +118,11 @@ namespace DashClone.Core
 
         static BakedObject BakeOne(LevelObject src, int sourceIndex, HitboxConfig hb)
         {
+            bool listTrigger = src.Type == ObjectType.TriggerSequence || src.Type == ObjectType.TriggerAdvancedRandom;
+            float[] listWeights = null;
+            int[] listTargets = listTrigger ? ListTargets(src, out listWeights) : null;
+            // Count và Time Event cùng kiểu: "activate" là hiện/ẩn, "spawn" là gọi trigger trong group.
+            bool countLike = src.Type == ObjectType.TriggerCount || src.Type == ObjectType.TriggerTimeEvent;
             var o = new BakedObject
             {
                 Type = src.Type,
@@ -98,10 +150,10 @@ namespace DashClone.Core
                 Delay = Math.Max(0f, src.GetFloat("delay", 0f)),
                 Easing = Ease.Mode(src.GetString("easing", "linear")),
                 Rate = Math.Max(0.1f, src.GetFloat("rate", Ease.DefaultRate)),
-                On = src.Type == ObjectType.TriggerCount ? src.GetBool("activate", true)
+                On = countLike ? src.GetBool("activate", true)
                     : src.GetBool("on", src.Type == ObjectType.TriggerOnDeath
                         || src.Type == ObjectType.TriggerPlayerVisible || src.Type == ObjectType.TriggerPlayerTrail),
-                SpawnMode = src.Type == ObjectType.TriggerCount
+                SpawnMode = countLike
                     ? src.GetBool("spawn", false)
                     : (src.Type == ObjectType.OrbToggle || src.Type == ObjectType.ToggleBlock || src.Type == ObjectType.TriggerTouch || src.Type == ObjectType.TriggerCollision || src.Type == ObjectType.TriggerOnDeath)
                         && src.GetString("mode", "toggle") == "spawn",
@@ -136,6 +188,19 @@ namespace DashClone.Core
                 StopMode = src.Type == ObjectType.TriggerStop
                     ? (byte)(src.GetString("mode", "stop") == "pause" ? 1 : src.GetString("mode", "stop") == "resume" ? 2 : 0)
                     : (byte)0,
+                TimerId = (int)Clamp(src.GetFloat("timer", 1f), 1f, ParamSchema.MaxItemId),
+                TimeValue = Clamp(src.GetFloat(src.Type == ObjectType.TriggerTimeEvent ? "time" : "start", 0f), 0f, MaxTimerSeconds),
+                TimeMult = Clamp(src.GetFloat("mult", 1f), MinScaleFactor, MaxScaleFactor),
+                TimeStop = Clamp(src.GetFloat("stop", 0f), 0f, MaxTimerSeconds),
+                Halt = src.GetBool("pause", true),
+                Targets = listTargets,
+                Weights = listWeights,
+                SeqMode = (byte)Math.Max(0, Array.IndexOf(SequenceModes, src.GetString("mode", SequenceModes[0]))),
+                Range = Clamp(src.GetFloat("range", 0f), 0f, MaxMotionRange),
+                Speed = Clamp(src.GetFloat("speed", 0f), src.Type == ObjectType.TriggerAreaRotate ? -MaxMotionSpeed : 0f, MaxMotionSpeed),
+                Accel = Clamp(src.GetFloat("accel", 0f), 0f, MaxMotionAccel),
+                Loop = src.GetBool("loop", false),
+                Path = src.Type == ObjectType.TriggerKeyframe ? KeyframePath(src) : null,
             };
             o.Shape = WorldShape(src, LocalHitboxOf(src, hb));
             // noTouch: chỉ hạ vai trò va chạm; trigger và cột kết thúc không bị ảnh hưởng.

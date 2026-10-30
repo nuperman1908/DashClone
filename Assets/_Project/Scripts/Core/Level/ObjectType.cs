@@ -206,6 +206,24 @@ namespace DashClone.Core
         TriggerItemPersistent = 224,
         /// <summary>Reset Group: đưa object trong group về trạng thái ban đầu (hiện/ẩn, vị trí, góc, cỡ, đã kích hoạt/nhặt).</summary>
         TriggerResetGroup = 225,
+        /// <summary>Time: khởi động (hoặc đặt lại) đồng hồ tất định số tick của simulation, id "timer". Đồng hồ chạy lên theo mult giây mỗi giây, tới stop thì dừng.</summary>
+        TriggerTime = 226,
+        /// <summary>Time Event: theo dõi đồng hồ "timer"; khi đồng hồ chạm hoặc vượt "time" thì Toggle hoặc Spawn group đích, một lần.</summary>
+        TriggerTimeEvent = 227,
+        /// <summary>Time Control: dừng (stop) hoặc chạy tiếp (!stop) đồng hồ "timer".</summary>
+        TriggerTimeControl = 228,
+        /// <summary>Sequence: mỗi lần kích hoạt spawn group kế tiếp trong danh sách g1..g6 (mode: dừng ở cuối, lặp vòng, hoặc giữ nguyên phần tử cuối).</summary>
+        TriggerSequence = 229,
+        /// <summary>Advanced Random: gieo tất định theo trọng số w1..w6, spawn một trong các group g1..g6.</summary>
+        TriggerAdvancedRandom = 230,
+        /// <summary>Area Move: object của group trong tầm "range" quanh icon chính trôi theo vận tốc (dx, dy) block/s; càng gần icon càng nhanh (range 0 = mọi nơi, đủ tốc độ).</summary>
+        TriggerAreaMove = 231,
+        /// <summary>Area Rotate: object của group trong tầm "range" quanh icon chính quay "speed" độ/s (theo chiều kim đồng hồ nếu dương); càng gần icon càng nhanh.</summary>
+        TriggerAreaRotate = 232,
+        /// <summary>Advanced Follow: group đích đuổi theo object đầu của group "follow" với tốc độ tối đa "speed" block/s, tăng tốc "accel" block/s², dừng khi còn cách "range" block.</summary>
+        TriggerAdvancedFollow = 233,
+        /// <summary>Keyframe: group đích đi qua các điểm x1,y1..x6,y6 (độ dời từ vị trí lúc kích hoạt) trong "duration" giây; loop=true thì quay về điểm xuất phát rồi lặp.</summary>
+        TriggerKeyframe = 234,
     }
 
     public enum FormKind : byte

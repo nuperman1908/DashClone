@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using DashClone.Core;
 using NUnit.Framework;
 
@@ -81,6 +82,97 @@ namespace DashClone.Tests
             for (int t = 601; t <= 1500; t++) sim.Step(Pattern(t));
             Assert.That(sim.Players[0], Is.EqualTo(first));
             Assert.That(sim.Status, Is.EqualTo(firstStatus));
+        }
+
+        /// <summary>Course thêm bộ đếm giờ, Time Event và Advanced Random để kiểm tra trạng thái giờ/ngẫu nhiên cũng tất định.</summary>
+        static LevelData LogicCourse()
+        {
+            var l = TestUtil.Flat(); // không có chướng ngại: icon sống đủ lâu để các Time Event chạy hết
+            void Add(ObjectType t, float x, float y, int group, params (string, object)[] kv)
+            {
+                var o = new LevelObject(t, x, y) { GroupIds = group == 0 ? new int[0] : new[] { group } };
+                o.Params = new System.Collections.Generic.Dictionary<string, object>();
+                foreach (var (k, v) in kv) o.Params[k] = v;
+                l.Objects.Add(o);
+            }
+            Add(ObjectType.Block, 300f, 6.5f, 1);
+            Add(ObjectType.Block, 301f, 6.5f, 2);
+            Add(ObjectType.TriggerToggle, 1f, 0f, 11, ("target", 1.0), ("on", false), ("spawnOnly", true));
+            Add(ObjectType.TriggerToggle, 1f, 0f, 12, ("target", 2.0), ("on", false), ("spawnOnly", true));
+            Add(ObjectType.TriggerTime, 2f, 0f, 0, ("timer", 1.0));
+            for (int i = 0; i < 6; i++)
+                Add(ObjectType.TriggerTimeEvent, 0f, 0f, 0, ("timer", 1.0), ("time", 1.0 + i * 2.0), ("target", 50.0), ("spawn", true));
+            Add(ObjectType.TriggerAdvancedRandom, 1f, 0f, 50, ("g1", 11.0), ("w1", 1.0), ("g2", 12.0), ("w2", 1.0), ("spawnOnly", true));
+            return l;
+        }
+
+        [Test]
+        public void Timers_And_Advanced_Random_Snapshot_Restore_Continues_Identically()
+        {
+            var sim = TestUtil.Sim(LogicCourse());
+            for (int t = 1; t <= 100; t++) sim.Step(Pattern(t));
+            var snap = sim.Capture();
+            for (int t = 101; t <= 1200; t++) sim.Step(Pattern(t));
+            var first = sim.Players[0];
+            float timer = sim.TimerValue(1);
+            bool hid1 = sim.IsHidden(sim.Level.GroupMembers(1)[0]);
+            bool hid2 = sim.IsHidden(sim.Level.GroupMembers(2)[0]);
+            Assert.That(timer, Is.GreaterThan(0f));
+
+            sim.Restore(snap);
+            for (int t = 101; t <= 1200; t++) sim.Step(Pattern(t));
+            Assert.That(sim.Players[0], Is.EqualTo(first));
+            Assert.That(sim.TimerValue(1), Is.EqualTo(timer));
+            Assert.That(sim.IsHidden(sim.Level.GroupMembers(1)[0]), Is.EqualTo(hid1));
+            Assert.That(sim.IsHidden(sim.Level.GroupMembers(2)[0]), Is.EqualTo(hid2));
+        }
+
+        /// <summary>Course có đủ 4 loại chuyển động nâng cao chạy cùng lúc, để kiểm tra Capture/Restore giữ nguyên Vel, Path, vòng lặp.</summary>
+        static LevelData MotionCourse()
+        {
+            var l = TestUtil.Flat();
+            void Add(ObjectType t, float x, float y, int group, params (string, object)[] kv)
+            {
+                var o = new LevelObject(t, x, y) { GroupIds = group == 0 ? new int[0] : new[] { group } };
+                o.Params = new System.Collections.Generic.Dictionary<string, object>();
+                foreach (var (k, v) in kv) o.Params[k] = v;
+                l.Objects.Add(o);
+            }
+            Add(ObjectType.Block, 40.5f, 6.5f, 1);
+            Add(ObjectType.Block, 40.5f, 6.5f, 2);
+            Add(ObjectType.Block, 40.5f, 6.5f, 3);
+            Add(ObjectType.Block, 40.5f, 12.5f, 4);
+            Add(ObjectType.Block, 43.5f, 6.5f, 5);
+            Add(ObjectType.TriggerAreaMove, 1f, 0f, 0, ("target", 1.0), ("dx", 1.5), ("dy", 0.5), ("range", 60.0), ("duration", 0.0));
+            Add(ObjectType.TriggerAreaRotate, 1f, 0f, 0, ("target", 5.0), ("speed", 120.0), ("range", 0.0), ("duration", 0.0), ("center", 3.0));
+            Add(ObjectType.TriggerAdvancedFollow, 1f, 0f, 0, ("target", 3.0), ("follow", 4.0), ("speed", 3.0), ("accel", 2.0), ("duration", 0.0));
+            Add(ObjectType.TriggerKeyframe, 1f, 0f, 0, ("target", 2.0), ("duration", 1.5), ("easing", "ease in out"), ("loop", true),
+                ("x1", 2.0), ("y1", 1.0), ("x2", 2.0), ("y2", 4.0), ("x3", -1.0), ("y3", 3.0));
+            return l;
+        }
+
+        [Test]
+        public void Advanced_Motions_Snapshot_Restore_Continues_Identically()
+        {
+            var sim = TestUtil.Sim(MotionCourse());
+            for (int t = 1; t <= 300; t++) sim.Step(Pattern(t));
+            var snap = sim.Capture();
+            for (int t = 301; t <= 1200; t++) sim.Step(Pattern(t));
+            int[] ms = new[] { 1, 2, 3, 5 }.Select(g => sim.Level.GroupMembers(g)[0]).ToArray();
+            var offX = ms.Select(m => sim.OffsetX(m)).ToArray();
+            var offY = ms.Select(m => sim.OffsetY(m)).ToArray();
+            var rot = ms.Select(m => sim.RotationOf(m)).ToArray();
+            Assert.That(offY[1], Is.Not.EqualTo(0f), "Keyframe đã chạy");
+            Assert.That(offY[2], Is.Not.EqualTo(0f), "Advanced Follow đã chạy");
+
+            sim.Restore(snap);
+            for (int t = 301; t <= 1200; t++) sim.Step(Pattern(t));
+            for (int i = 0; i < ms.Length; i++)
+            {
+                Assert.That(sim.OffsetX(ms[i]), Is.EqualTo(offX[i]), $"offX {i}");
+                Assert.That(sim.OffsetY(ms[i]), Is.EqualTo(offY[i]), $"offY {i}");
+                Assert.That(sim.RotationOf(ms[i]), Is.EqualTo(rot[i]), $"rot {i}");
+            }
         }
 
         [Test]
