@@ -99,6 +99,24 @@ namespace DashClone.Core
         /// <summary>Random: xác suất trúng (0..100, tham số "chance"); trúng thì spawn <see cref="TargetGroup"/> (target1), trượt thì <see cref="TargetGroup2"/> (target2).</summary>
         public float Chance;
         public int TargetGroup2;
+
+        // ---- Điều khiển player, Instant, Stop (giai đoạn 4) ----
+        /// <summary>Player Control: dừng nhảy / dừng chạy ngang (tham số "stopJump", "stopMove").</summary>
+        public bool StopJump, StopMove;
+        /// <summary>Count, Collision: tham số "instant", kiểm tra một lần khi icon đi qua x thay vì theo dõi suốt level.</summary>
+        public bool Instant;
+        /// <summary>Stop: 0 dừng hẳn, 1 tạm dừng, 2 tiếp tục (tham số "mode" = stop | pause | resume).</summary>
+        public byte StopMode;
+
+        // ---- Hệ item (giai đoạn 5) ----
+        /// <summary>Item Edit: 0 đặt, 1 cộng, 2 trừ, 3 nhân, 4 chia. Item Compare: 0 ==, 1 !=, 2 &gt;, 3 &gt;=, 4 &lt;, 5 &lt;= (tham số "op").</summary>
+        public byte ItemOp;
+        /// <summary>Item Edit: giá trị ("value"). Item Compare: hằng số vế phải khi <see cref="ItemB"/> = 0.</summary>
+        public int ItemValue;
+        /// <summary>Item Compare: mã item vế phải ("itemB"), 0 = dùng hằng số <see cref="ItemValue"/>.</summary>
+        public int ItemB;
+        /// <summary>Item Persistent: bật (true) hay tắt giữ giá trị qua lần chết (tham số "persistent").</summary>
+        public bool Persistent;
     }
 
     /// <summary>Level ở dạng chạy được: object sắp theo x, lưới không gian theo nhóm.</summary>
@@ -175,10 +193,14 @@ namespace DashClone.Core
                 switch (objects[i].Type)
                 {
                     case ObjectType.ItemPickup: items.Add(i); continue;
-                    case ObjectType.TriggerCount: counts.Add(i); continue;
+                    case ObjectType.TriggerCount:
+                        if (objects[i].Instant) break; // Instant Count chạy theo x như trigger vị trí
+                        counts.Add(i); continue;
                     case ObjectType.TriggerOnDeath: deaths.Add(i); continue;
                     case ObjectType.TriggerTouch: touch.Add(i); continue;
-                    case ObjectType.TriggerCollision: collision.Add(i); continue;
+                    case ObjectType.TriggerCollision:
+                        if (objects[i].Instant) break; // Instant Collision chạy theo x
+                        collision.Add(i); continue;
                     case ObjectType.CollisionBlock: blocks.Add(i); continue;
                     case ObjectType.Coin:
                     case ObjectType.CoinUser: coins.Add(i); continue;
@@ -212,7 +234,8 @@ namespace DashClone.Core
 
         /// <summary>Trigger làm object của group đích đổi vị trí, góc hay cỡ khi chạy.</summary>
         public static bool IsMotionTrigger(ObjectType t)
-            => t == ObjectType.TriggerMove || t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale || t == ObjectType.TriggerFollow;
+            => t == ObjectType.TriggerMove || t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale || t == ObjectType.TriggerFollow
+               || t == ObjectType.TriggerFollowPlayerY;
 
         static Dictionary<int, int[]> BuildGroups(LevelData source, BakedObject[] objects)
         {

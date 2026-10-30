@@ -70,6 +70,16 @@ namespace DashClone.Tests
         }
 
         [Test]
+        public void Form_Portal_Free_Mode_Key_111_Is_Imported()
+        {
+            var l = Import("1,47,2,345,3,45,155,1,36,1,111,1;1,47,2,645,3,45,155,1,36,1;", out _);
+            var portals = l.Objects.Where(o => o.Type == ObjectType.PortalBall).OrderBy(o => o.X).ToList();
+            Assert.That(portals.Count, Is.EqualTo(2));
+            Assert.That(portals[0].GetBool("freeMode", false), Is.True);
+            Assert.That(portals[1].GetBool("freeMode", false), Is.False);
+        }
+
+        [Test]
         public void Thin_Block_Keeps_Gd_Hitbox()
         {
             // 468: thanh viền 30 × 1.5 px.
@@ -104,10 +114,15 @@ namespace DashClone.Tests
             var slopes = l.Objects.Where(o => o.Type == ObjectType.Slope).OrderBy(o => o.X).ToList();
             Assert.That(slopes.Select(s => (s.FlipX, s.FlipY)), Is.EqualTo(new[] { (false, false), (true, false), (true, true), (true, false) }));
             Assert.That(slopes.All(s => s.Rot == 0f));
-            // Dốc 2×1 dựng đứng: thay bằng khối hẹp.
-            var block = One(l, ObjectType.Block);
-            Assert.That(block.GetFloat(LevelBaker.HitboxWidthParam, 0f), Is.EqualTo(0.5f).Within(1e-4));
-            Assert.That(r.Approximated.Keys, Has.Some.Contains("dốc 2×1"));
+            // Dốc 2×1 dựng đứng: SlopeWide xoay 90°, tam giác rộng 1 cao 2, góc vuông dưới-trái (dốc đi xuống sang phải).
+            var tall = One(l, ObjectType.SlopeWide);
+            Assert.That(tall.Rot, Is.EqualTo(90f));
+            var tri = LevelBaker.SlopeOf(tall);
+            Assert.That(tri.Width, Is.EqualTo(1f).Within(1e-4));
+            Assert.That(tri.Height, Is.EqualTo(2f).Within(1e-4));
+            Assert.That(tri.Rising, Is.False);
+            Assert.That(tri.SolidBelow, Is.True);
+            Assert.That(r.Approximated.Keys, Has.None.Contains("dốc 2×1"));
         }
 
         [Test]
@@ -236,7 +251,8 @@ namespace DashClone.Tests
         [Test]
         public void Coins_And_Toggle_Orb_Skip_Gd_Hitbox_Table()
         {
-            var l = Import("1,1329,2,15,3,45;1,142,2,45,3,45;1,1594,2,75,3,45,51,5,56,1;1,1,2,75,3,15,57,5;", out var r);
+            // GD 142 = xu bí mật, GD 1329 = xu người dùng.
+            var l = Import("1,142,2,15,3,45;1,1329,2,45,3,45;1,1594,2,75,3,45,51,5,56,1;1,1,2,75,3,15,57,5;", out var r);
             var coin = One(l, ObjectType.Coin);
             Assert.That(coin.HasParam(LevelBaker.HitboxWidthParam), Is.False, "hộp 40×40 của bảng GD không áp cho xu game");
             One(l, ObjectType.CoinUser);
@@ -244,6 +260,108 @@ namespace DashClone.Tests
             Assert.That(orb.GetFloat("target", 0f), Is.EqualTo(5f));
             Assert.That(orb.GetBool("on", false), Is.True);
             Assert.That(r.Skipped.Keys, Has.None.Contains("xu"));
+        }
+
+        [Test]
+        public void Modifier_Blocks_Map_To_Zone_Blocks()
+        {
+            var l = Import("1,1755,2,15,3,15;1,1813,2,45,3,15;1,1829,2,75,3,15;1,1859,2,105,3,15;1,2866,2,135,3,15;", out var r);
+            One(l, ObjectType.BlockD);
+            One(l, ObjectType.BlockJ);
+            One(l, ObjectType.BlockS);
+            One(l, ObjectType.BlockH);
+            One(l, ObjectType.BlockF);
+            Assert.That(r.UnknownIds.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Functional_Blocks_Map_To_New_Types()
+        {
+            var l = Import("1,143,2,15,3,15;1,2069,2,45,3,15;1,3645,2,75,3,15;1,3610,2,105,3,15;1,3611,2,135,3,15;" +
+                            "1,3643,2,165,3,15,51,5,56,1;1,3640,2,195,3,15,80,4;1,1,2,45,3,45,57,5;", out var r);
+            One(l, ObjectType.BreakableBlock);
+            One(l, ObjectType.ForceBlock);
+            One(l, ObjectType.ForceCircle);
+            One(l, ObjectType.DamageBlock);
+            One(l, ObjectType.DamageCircle);
+            var toggle = One(l, ObjectType.ToggleBlock);
+            Assert.That(toggle.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(toggle.GetBool("on", false), Is.True);
+            Assert.That(One(l, ObjectType.CollisionBlock).GetFloat("blockId", 0f), Is.EqualTo(4f));
+            Assert.That(r.UnknownIds.Count, Is.EqualTo(0));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Damage"));
+        }
+
+        [Test]
+        public void Player_Control_Triggers_And_Instant_Variants_Map()
+        {
+            var l = Import("1,1932,2,15,3,15;1,2066,2,45,3,15,148,0.5;1,1935,2,75,3,15,120,2;1,1814,2,105,3,15,51,5,10,2;" +
+                            "1,1811,2,135,3,15,51,5,80,3,77,2;1,3609,2,165,3,15,51,5,80,1,95,2;" +
+                            "1,1616,2,195,3,15,51,5,580,1;1,1,2,45,3,45,57,5;", out var r);
+            Assert.That(One(l, ObjectType.TriggerPlayerControl).GetBool("stopJump", false), Is.True);
+            Assert.That(One(l, ObjectType.TriggerGravity).GetFloat("factor", 0f), Is.EqualTo(0.5f).Within(1e-4));
+            Assert.That(One(l, ObjectType.TriggerTimeWarp).GetFloat("factor", 0f), Is.EqualTo(2f).Within(1e-4));
+            var follow = One(l, ObjectType.TriggerFollowPlayerY);
+            Assert.That(follow.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(follow.GetFloat("duration", 0f), Is.EqualTo(2f));
+            var count = One(l, ObjectType.TriggerCount);
+            Assert.That(count.GetBool("instant", false), Is.True);
+            Assert.That(count.GetFloat("item", 0f), Is.EqualTo(3f));
+            Assert.That(One(l, ObjectType.TriggerCollision).GetBool("instant", false), Is.True);
+            Assert.That(One(l, ObjectType.TriggerStop).GetString("mode", ""), Is.EqualTo("pause"));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Time Warp"));
+        }
+
+        [Test]
+        public void Item_Triggers_Map_To_Item_Edit_Compare_Persistent_And_Reset()
+        {
+            var l = Import("1,1817,2,15,3,15,80,3,77,4;1,3619,2,45,3,15,80,2,77,6;1,3620,2,75,3,15,80,3,95,4,51,5,71,6;" +
+                            "1,3641,2,105,3,15,80,3;1,3618,2,135,3,15,51,5;1,1,2,45,3,45,57,5;1,1,2,75,3,45,57,6;", out var r);
+            var edits = l.Objects.FindAll(o => o.Type == ObjectType.TriggerItemEdit);
+            Assert.That(edits.Count, Is.EqualTo(2));
+            Assert.That(edits[0].GetFloat("item", 0f), Is.EqualTo(3f));
+            Assert.That(edits[0].GetFloat("value", 0f), Is.EqualTo(4f));
+            Assert.That(edits[0].GetString("op", ""), Is.EqualTo("add"));
+            var cmp = One(l, ObjectType.TriggerItemCompare);
+            Assert.That(cmp.GetFloat("itemB", 0f), Is.EqualTo(4f));
+            Assert.That(cmp.GetFloat("target1", 0f), Is.EqualTo(5f));
+            Assert.That(cmp.GetFloat("target2", 0f), Is.EqualTo(6f));
+            Assert.That(One(l, ObjectType.TriggerItemPersistent).GetFloat("item", 0f), Is.EqualTo(3f));
+            Assert.That(One(l, ObjectType.TriggerResetGroup).GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Pickup"));
+        }
+
+        [Test]
+        public void Teleport_Orb_Maps_With_Target_And_Multi()
+        {
+            var l = Import("1,3027,2,15,3,45,51,5,99,1;1,1,2,45,3,45,57,5;", out var r);
+            var orb = One(l, ObjectType.OrbTeleport);
+            Assert.That(orb.GetFloat("target", 0f), Is.EqualTo(5f));
+            Assert.That(orb.GetBool("multi", false), Is.True);
+            Assert.That(r.Skipped.Keys, Has.None.Contains("Teleport"));
+        }
+
+        [Test]
+        public void Teleport_Portals_Map_In_And_Out()
+        {
+            var l = Import("1,2902,2,15,3,15;1,2064,2,105,3,75;1,747,2,135,3,15,54,60;1,749,2,165,3,45;", out var r);
+            Assert.That(l.Objects.Count(o => o.Type == ObjectType.PortalTeleportIn), Is.EqualTo(2));
+            Assert.That(l.Objects.Count(o => o.Type == ObjectType.PortalTeleportOut), Is.EqualTo(2));
+            var linked = l.Objects.First(o => o.Type == ObjectType.PortalTeleportIn && o.HasParam("dy"));
+            Assert.That(linked.GetFloat("dy", 0f), Is.EqualTo(2f).Within(1e-4), "747 giữ độ lệch Y từ khóa 54");
+            var unlinked = l.Objects.First(o => o.Type == ObjectType.PortalTeleportIn && !o.HasParam("dy"));
+            Assert.That(unlinked.X, Is.EqualTo(0.5f).Within(1e-4), "2902 là portal vào không liên kết");
+        }
+
+        [Test]
+        public void Collectible_Pickups_Map_To_Item_Pickup()
+        {
+            var l = Import("1,1275,2,15,3,15,80,3,77,2;1,1587,2,45,3,15,80,4;1,1589,2,75,3,15;1,1598,2,105,3,15;1,3601,2,135,3,15;", out var r);
+            Assert.That(l.Objects.Count(o => o.Type == ObjectType.ItemPickup), Is.EqualTo(5));
+            var key = l.Objects.First(o => o.Type == ObjectType.ItemPickup);
+            Assert.That(key.GetFloat("item", 0f), Is.EqualTo(3f));
+            Assert.That(key.GetFloat("amount", 0f), Is.EqualTo(2f));
+            Assert.That(r.Skipped.Keys, Has.None.Contains("vật nhặt"));
         }
 
         [Test]

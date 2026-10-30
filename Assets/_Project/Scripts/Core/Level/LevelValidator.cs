@@ -89,8 +89,8 @@ namespace DashClone.Core
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) ở x = {o.X}, ngoài 0..{maxX}", i);
                 if (o.Y < -1f)
                     Add(IssueSeverity.Warning, $"Object #{i} ({o.Type}) nằm dưới sàn (y = {o.Y})", i);
-                if ((o.Type == ObjectType.Slope || o.Type == ObjectType.SlopeWide) && o.Rot % 180f != 0f)
-                    Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) xoay {o.Rot}°: dốc chỉ hỗ trợ 0° hoặc 180° (dùng flipX/flipY)", i);
+                if ((o.Type == ObjectType.Slope || o.Type == ObjectType.SlopeWide) && o.Rot % 90f != 0f)
+                    Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) xoay {o.Rot}°: dốc chỉ hỗ trợ bội số của 90°", i);
                 if (o.Scale <= 0f)
                     Add(IssueSeverity.Error, $"Object #{i} ({o.Type}) có scale {o.Scale}", i);
                 if (o.GroupIds != null)
@@ -124,7 +124,7 @@ namespace DashClone.Core
                 if (o.Type == ObjectType.TriggerCount && (int)o.GetFloat("item", 0f) <= 0)
                     Add(IssueSeverity.Warning, $"Object #{i} (TriggerCount) thiếu tham số item: không bao giờ kích hoạt", i);
                 // Random có hai group đích (target1 khi trúng, target2 khi trượt); chỉ kiểm tra group đã đặt.
-                if (o.Type == ObjectType.TriggerRandom)
+                if (o.Type == ObjectType.TriggerRandom || o.Type == ObjectType.TriggerItemCompare)
                 {
                     foreach (string key in EditorQueries.GroupKeys(o.Type))
                     {

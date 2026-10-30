@@ -106,6 +106,7 @@ namespace DashClone.Game
             Orb(ObjectType.OrbBlack, s.Circle, Palette.Black, orb);
             Orb(ObjectType.OrbSpider, s.Circle, Palette.Purple, orb);
             Orb(ObjectType.OrbToggle, s.Circle, Palette.White, orb);
+            Orb(ObjectType.OrbTeleport, s.Circle, Palette.Orange, orb);
             Orb(ObjectType.OrbDashGreen, s.Arrow, Palette.Green, Vector2.one);
             Orb(ObjectType.OrbDashPink, s.Arrow, Palette.Pink, Vector2.one);
 
@@ -138,10 +139,26 @@ namespace DashClone.Game
             Zone(ObjectType.TriggerPlayerTrail, s, Palette.Cyan);
             Zone(ObjectType.TriggerReverse, s, Palette.Purple);
             Zone(ObjectType.TriggerTeleport, s, Palette.Blue);
+            Zone(ObjectType.TriggerPlayerControl, s, Palette.Red);
+            Zone(ObjectType.TriggerGravity, s, Palette.Blue);
+            Zone(ObjectType.TriggerTimeWarp, s, Palette.Amber);
+            Zone(ObjectType.TriggerFollowPlayerY, s, Palette.Cyan);
+            Zone(ObjectType.TriggerItemEdit, s, Palette.Yellow);
+            Zone(ObjectType.TriggerItemCompare, s, Palette.Yellow);
+            Zone(ObjectType.TriggerItemPersistent, s, Palette.Amber);
+            Zone(ObjectType.TriggerResetGroup, s, Palette.Red);
             Zone(ObjectType.TriggerCount, s, Palette.Yellow);
             Zone(ObjectType.TriggerOnDeath, s, Palette.Red);
             Zone(ObjectType.TriggerRandom, s, Palette.Purple);
             Zone(ObjectType.CollisionBlock, s, Palette.Blue);
+            Zone(ObjectType.ForceBlock, s, Palette.Cyan);
+            Zone(ObjectType.ForceCircle, s, Palette.Cyan);
+            Zone(ObjectType.ToggleBlock, s, Palette.Green);
+
+            // Khối chức năng nhìn thấy khi chơi: khối vỡ (tô cam, mờ), khối sát thương (đỏ).
+            Def(ObjectType.BreakableBlock, s.Block, Palette.Orange.WithAlpha(0.85f), Vector2.one, order: 10);
+            Def(ObjectType.DamageBlock, s.White, Palette.Red, Vector2.one, order: 11);
+            Def(ObjectType.DamageCircle, s.Circle, Palette.Red, Vector2.one, order: 11);
 
             // Xu: bí mật vàng, người dùng bạc. Nhặt rồi thì mờ đi (xem LevelView.AnimateOne).
             var coin = new Vector2(0.8f, 0.8f);

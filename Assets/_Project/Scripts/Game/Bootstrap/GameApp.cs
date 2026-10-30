@@ -939,9 +939,11 @@ namespace DashClone.Game
 
         void RunTicks(float dt)
         {
-            int ticks = _runner.Advance(dt * SimSpeedMultiplier);
+            // Trigger Time Warp (TimeScale của mô phỏng) đổi nhịp thời gian thật cùng với hệ số tốc độ do người dùng chọn.
+            float speed = SimSpeedMultiplier * _sim.TimeScale;
+            int ticks = _runner.Advance(dt * speed);
             // Gán từng lần bấm/thả vào đúng tick theo timestamp (thời gian thật của một tick chia cho hệ số tốc độ).
-            double tickReal = PhysicsConfig.TickDt / Math.Max(0.01f, SimSpeedMultiplier);
+            double tickReal = PhysicsConfig.TickDt / Math.Max(0.01f, speed);
             _input.BeginFrame(ticks, tickReal, _runner.Alpha * tickReal);
             var trace = _playtest != null ? _editor.Trace : null;
             for (int i = 0; i < ticks && _sim.Status == SimStatus.Running; i++)

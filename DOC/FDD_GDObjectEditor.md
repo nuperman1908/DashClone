@@ -496,11 +496,49 @@ Phím tắt: giữ nguyên bộ phím E3 (R/F/G, Q/E, N, 1/2/3...). Không thêm
 
 - **Số khoá GD** (key 51 = group đích, 80/95 = block/item, 68–73 = Rotate/Follow...) được nhớ lại, **chưa đối chiếu** với tệp tham chiếu GD vì repo không có; cần thử với vài level thật trước khi tin.
 - **Trigger mới** (`TryTrigger`): Stop 1616, Rotate 1346 (`degrees` = key68 + 360·key69, `center` key71, `lockRot` key70), Scale 2067 (`factor` = √(X·Y), báo gần đúng khi X ≠ Y), Follow 1347, Shake 1520, Touch 1595, Collision 1815, Count 1611, On Death 1812, Random 1912 (`chance` ≤ 1 hiểu là tỉ lệ, nhân 100). Touch/Collision/Count/On Death là trigger theo sự kiện nên **không** nhận `spawnOnly` và không báo "kích hoạt khi chạm → theo vị trí". Easing dùng chung `Ease` (key 30: 0 linear, 1 inOut, 2 easeIn, 3 easeOut; key 85 = rate).
-- **Vật dụng** (`TryUtility`): xu bí mật 1329 → `Coin`, xu người dùng 142 → `CoinUser`, orb bật/tắt 1594 → `OrbToggle`, Collision Block 1816 → `CollisionBlock` (1..999), Item 1614 → `ItemPickup`. Xu không áp hộp 40×40 của bảng GD. Orb/pad nhện 3004/3005 đã có trong `Direct`.
+- **Vật dụng** (`TryUtility`): xu bí mật 142 → `Coin`, xu người dùng 1329 → `CoinUser` (đã đổi chiều so với bản ghi nhớ ban đầu, đối chiếu với level "Object IDs New" của GD 2.2), orb bật/tắt 1594 → `OrbToggle`, Collision Block 1816 → `CollisionBlock` (1..999), Item 1614 → `ItemPickup`. Xu không áp hộp 40×40 của bảng GD. Orb/pad nhện 3004/3005 đã có trong `Direct`.
 - **Kênh màu:** Color 899/29/30 và Pulse 1006 nhắm kênh người dùng (`ChannelParam`); kênh người chơi/kênh đặc biệt khác và Pulse theo group bị bỏ kèm lý do. Trang trí ghi tham số `channel`. Màu gốc của các kênh **đang được dùng** lấy từ header GD vào `LevelData.ChannelColors` (kênh không dùng thì không ghi, giữ JSON nhỏ).
 - **Dọn trigger chết:** `Cleanup` dùng `HasLiveTarget` nên Random (không có `target`) không bị xoá khi còn một group đích sống.
 - **Vẫn bỏ:** Animate 1585, Reverse 1917, các trigger 2.2 và hiệu ứng chuyển cảnh/vệt (xem bảng `Unsupported`). Chưa ánh xạ id deco GD sang 110–132 (vẫn dùng 10 hình cũ).
 - Test: `GdImporterTests` thêm 5 test (Rotate/Scale/Follow/Shake/Stop, trigger sự kiện + Collision Block + Item, xu + orb bật/tắt, kênh màu + màu gốc, Random qua `Cleanup`) và đổi test "trigger bị bỏ" từ Rotate sang Animate. `dotnet test`: 458 qua, 1 lỗi có sẵn `PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip`. `GdImportWindow` (chỉ đổi chữ hướng dẫn) chưa được Unity biên dịch để xác minh.
+
+### Bổ sung object gameplay, giai đoạn 1 (mapping import)
+
+- `Direct` thêm khối chức năng 1755 → `BlockD`, 1813 → `BlockJ`, 1829 → `BlockS`, 1859 → `BlockH`, 2866 → `BlockF`; portal dịch chuyển 2902 → `PortalTeleportIn` (không liên kết, ghép portal ra gần nhất khi bake), 749 và 2064 → `PortalTeleportOut`. 747 vẫn đọc độ lệch Y từ khóa 54.
+- `TryUtility`: vật nhặt 1275, 1587, 1589, 1598, 3601 cùng công dụng với Item 1614 nên import thành `ItemPickup` (khóa 80 item, 77 amount). Ổ khóa 1276/1588/1590/1599 chưa import.
+- Xu: 142 → `Coin`, 1329 → `CoinUser`. `Unsupported`: gỡ các vật nhặt, đổi nhãn 3610 thành "khối Damage (2.2)" (xử lý ở giai đoạn 2).
+### Bổ sung object gameplay, giai đoạn 2 (khối chức năng)
+
+- Type mới (dải 140–149): `BreakableBlock` 141 (Solid; `CheckSolidDeath` ẩn nó khi va ngang thay vì chết, hoàn tác theo cờ ẩn của checkpoint), `ForceBlock` 142 / `ForceCircle` 143 (handler `ForceField`, luôn Multi; đẩy mỗi tick theo hướng "lên" quay theo góc xoay, cường độ `strength` × trọng lực cube, tối đa 50), `DamageBlock` 144 / `DamageCircle` 145 (Hazard hộp/tròn), `ToggleBlock` 146 (handler `TouchToggle`, như orb Toggle nhưng không cần bấm). 140 để dành cho orb teleport.
+- Thêm `SimEventType.Special` cho khối lực và khối Toggle. Palette: nhóm "Khối chức năng" (tab "Chức năng"). Import: 143 → `BreakableBlock` (bỏ ghi chú "đổi thành khối thường"), 2069/3645 → `ForceBlock`/`ForceCircle` (lực mặc định, báo gần đúng), 3610/3611 → `DamageBlock`/`DamageCircle`, 3643 → `ToggleBlock`, 3640 → `CollisionBlock` (cùng công dụng nên không tạo type riêng).
+- Test: `FunctionalBlockTests` (8 test) và `GdImporterTests.Functional_Blocks_Map_To_New_Types`. EditMode: 499 qua, 2 lỗi như trước.
+
+### Bổ sung object gameplay, giai đoạn 3 (orb teleport)
+
+- `OrbTeleport` 140 (`IsOrb` mở rộng, handler `TeleportOrb`, `IConditionalInteractable`): bấm khi đang chạm thì đặt y của icon bằng y của một object đang hiện trong group `target`, chọn ngẫu nhiên tất định (hash tick, chỉ số orb, hạt giống level, như trigger Random). Group không còn object hiện thì orb không bị tiêu thụ. Chỉ dịch y, x và vận tốc giữ nguyên, giống `TriggerTeleport`. Hỗ trợ `multi`, `reverse`.
+- API mới trong `GameSimulation`: `HasLiveGroupMember`, `TeleportToGroupRandom`. Import: GD 3027 → `OrbTeleport` (khóa 51 group đích, 99 multi, 117 reverse), gỡ khỏi `Unsupported`.
+- Giới hạn: orb GD gốc có thể dịch cả x; bản này chỉ dịch y để không làm lệch trigger theo x.
+- Test: 3 test trong `FunctionalBlockTests` (dịch tới y đích, chọn ngẫu nhiên tất định, group rỗng) và 1 test importer. EditMode: 503 qua, 2 lỗi như trước.
+
+### Bổ sung object gameplay, giai đoạn 4 (trigger điều khiển player)
+
+- Trigger mới (dải 218–221): `TriggerPlayerControl` 218 (`stopJump`: `Step` đưa `TickInput.None` cho form và orb, touch trigger vẫn nhận input thật; `stopMove`: `HorizontalSpeed` = 0), `TriggerGravity` 219 (`factor` 0.1..10 → `GameSimulation.GravityScale`; mọi form dùng `sim.DtG` = `DtY` × hệ số cho phần trọng lực, wave không có trọng lực nên không đổi), `TriggerTimeWarp` 220 (`factor` → `GameSimulation.TimeScale`; chỉ `GameApp.RunTicks` nhân vào thời gian thật, mô phỏng giữ nguyên nên replay/hash không đổi), `TriggerFollowPlayerY` 221 (tác vụ `MotionTask` theo độ dời dọc của icon chính × `yMod`, `duration` 0 = tới khi Stop; nhóm đích thành object động).
+- Tham số thêm vào trigger sẵn có: `TriggerStop.mode` = stop | pause | resume (tạm dừng lưu `PauseTick`, tiếp tục dời `StartTick` đúng bằng thời gian đã dừng; áp cho Move, Rotate, Scale, Follow, Follow Player Y); `TriggerCount.instant` và `TriggerCollision.instant` (kiểm tra một lần khi icon đi qua x, đưa vào `XTriggers` thay vì danh sách theo dõi liên tục).
+- Trạng thái mới `GravityScale`, `TimeScale`, `JumpDisabled`, `MoveDisabled` được reset trong `Reset` và nằm trong `SimSnapshot`.
+- Import: 1932 → Player Control (dừng nhảy mặc định, báo gần đúng), 2066 → Gravity (khóa 148), 1935 → Time Warp (khóa 120), 1814 → Follow Player Y (bỏ tốc độ/độ trễ, báo gần đúng), 1811 → Count instant, 3609 → Collision instant, Stop đọc chế độ ở khóa 580. **Các khóa 148, 120, 580 lấy theo bộ nhớ, chưa đối chiếu với tệp GD thật.**
+- Lưu ý: mô phỏng chạy 240 tick/s (không phải 60), nên test dùng tick cho trigger theo x phải tính theo 0.043 block/tick ở tốc độ 1x.
+- Test: `PlayerControlTriggerTests` (10 test), `GdImporterTests.Player_Control_Triggers_And_Instant_Variants_Map`; cập nhật số trigger ở `PaletteTabsTests`/`EditorPanelTests` (25 → 29) và schema Stop ở `TriggerLogicTests`. EditMode: 513 qua, 2 lỗi như trước.
+
+### Bổ sung object gameplay, giai đoạn 5 (hệ item)
+
+- Trigger mới (dải 222–225): `TriggerItemEdit` 222 (`item`, `op` = set|add|sub|mul|div, `value`; gồm cả trigger Pickup của GD vì cùng công dụng với phép cộng), `TriggerItemCompare` 223 (`item`, `op` = eq|ne|gt|ge|lt|le, vế phải là `itemB` hoặc hằng `value`; đúng thì spawn `target1`, sai thì `target2`, như Random), `TriggerItemPersistent` 224, `TriggerResetGroup` 225.
+- Bộ đếm item = tổng pickup đã nhặt + phần chỉnh tay `_itemBonus` (Item Edit chỉnh phần này sao cho bộ đếm đúng bằng kết quả). `_itemBonus` nằm trong `SimSnapshot`. Count trigger tự dùng được phần chỉnh tay vì chung `ItemCount`.
+- Item Persistent: `_itemPersistent` giữ qua `Reset()` / `ResetAt()` (cả phần chỉnh tay lẫn các pickup đã nhặt của item đó), **không** nằm trong snapshot và **không** được `Restore` khôi phục. `ClearPersistentItems()` xóa dấu hiệu; bộ giải hoặc hash cần trạng thái sạch phải gọi hàm này nếu level có Item Persistent.
+- Reset Group: ẩn/hiện theo `hidden` ban đầu, về vị trí, góc, cỡ gốc, bỏ cờ đã kích hoạt (orb, xu, pickup dùng lại được), dừng chuyển động đang chạy trên group.
+- Import: 1817 và 3619 → Item Edit (chỉ phép cộng), 3620 → Item Compare (so sánh `ge` mặc định), 3641 → Item Persistent, 3618 → Reset Group. Các khóa của GD (80 item, 77 giá trị, 95 itemB, 51 và 71 đích) lấy theo bộ nhớ, **chưa đối chiếu**; các phép toán/so sánh khác của GD chưa đọc, importer báo gần đúng.
+- Test: `ItemTriggerTests` (10 test), `GdImporterTests.Item_Triggers_Map_To_Item_Edit_Compare_Persistent_And_Reset`; số trigger trong palette 29 → 33. EditMode: 524 qua, 2 lỗi như trước.
+
+- Test: `GdImporterTests` thêm 3 test (khối chức năng, portal dịch chuyển, vật nhặt) và sửa test xu. EditMode: 490 qua, 2 lỗi (`PackageTests.Rejects_Bad_Manifest_Level_And_Truncated_Zip` đã ghi nhận từ trước, `SlopeTests.Slope_Validator_Rejects_Odd_Rotation` chưa xác minh có sẵn hay không).
 
 ---
 

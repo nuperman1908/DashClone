@@ -322,6 +322,64 @@ namespace DashClone.Core
     }
 
     /// <summary>
+    /// Orb teleport: bấm khi đang chạm để đặt y của icon bằng y của một object trong group đích (chọn ngẫu nhiên tất định
+    /// nếu có nhiều). Group không còn object hiện thì orb không bị tiêu thụ. x và vận tốc giữ nguyên.
+    /// </summary>
+    public sealed class TeleportOrb : IConditionalInteractable
+    {
+        public bool RequiresPress => true;
+        public SimEventType EventType => SimEventType.Teleport;
+
+        public bool CanActivate(GameSimulation sim, in PlayerState p, in BakedObject obj)
+            => sim.HasLiveGroupMember(obj.TargetGroup);
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+        {
+            if (obj.Reverse)
+                sim.Direction = -sim.Direction;
+            sim.TeleportToGroupRandom(player, ref p, obj.TargetGroup, obj.SourceIndex);
+        }
+    }
+
+    /// <summary>Khối Toggle: người chơi chạm vào thì Toggle hoặc Spawn group đích (một lần, hoặc mỗi lần chạm nếu multi).</summary>
+    public sealed class TouchToggle : IInteractable
+    {
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Special;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+        {
+            if (obj.SpawnMode)
+                sim.QueueSpawn(obj.TargetGroup, obj.Delay);
+            else
+                sim.SetGroupVisible(obj.TargetGroup, obj.On);
+        }
+    }
+
+    /// <summary>
+    /// Vùng lực: mỗi tick người chơi đang chạm, đẩy theo hướng "lên" của object quay theo góc xoay (chiều kim đồng hồ).
+    /// Cường độ = strength × trọng lực cube (strength 1 triệt tiêu trọng lực khi đẩy lên). Thành phần dọc cộng vào vận tốc,
+    /// thành phần ngang dịch vị trí mỗi tick (tốc độ chạy ngang vốn không đổi). Luôn Multi.
+    /// </summary>
+    public sealed class ForceField : IInteractable
+    {
+        public bool RequiresPress => false;
+        public SimEventType EventType => SimEventType.Special;
+
+        public void Activate(GameSimulation sim, int player, ref PlayerState p, in BakedObject obj)
+        {
+            // DashAngle = -Rot (radian, Rot theo chiều kim đồng hồ): vector "lên" quay theo Rot là (sin Rot, cos Rot).
+            float rot = -obj.DashAngle;
+            float ux = (float)Math.Sin(rot), uy = (float)Math.Cos(rot);
+            float accel = obj.Strength * sim.Config.cube.gravity;
+            p.VelY += uy * accel * sim.DtY;
+            p.X += ux * accel * PhysicsConfig.TickDt * PhysicsConfig.TickDt;
+            if (uy * p.Gravity > 0f)
+                p.OnGround = false;
+        }
+    }
+
+    /// <summary>
     /// Xu: chạm là nhặt. Không đổi trạng thái người chơi; "đã nhặt" nằm ở cờ kích hoạt của mô phỏng
     /// (được chụp và hoàn tác cùng checkpoint), đếm bằng <see cref="GameSimulation.CoinsCollected"/>.
     /// </summary>

@@ -29,6 +29,12 @@ namespace DashClone.Core
         public int Direction = 1;
         /// <summary>Mirror portal: chỉ đảo hình ảnh, không đổi vật lý.</summary>
         public bool Mirrored;
+        /// <summary>Trigger Gravity: hệ số nhân trọng lực của mọi form (1 = bình thường).</summary>
+        public float GravityScale = 1f;
+        /// <summary>Trigger Time Warp: hệ số nhịp thời gian thật (Presentation nhân vào thời gian frame; mô phỏng không đổi).</summary>
+        public float TimeScale = 1f;
+        /// <summary>Trigger Player Control: dừng nhảy (input bị bỏ qua) và dừng chạy ngang.</summary>
+        public bool JumpDisabled, MoveDisabled;
         /// <summary>Trigger Hide/Show Player: ẩn icon khi true. Chỉ hình ảnh, Presentation đọc.</summary>
         public bool IconHidden;
         /// <summary>Trigger Trail: 0 tự động theo form, 1 luôn vẽ vệt, 2 tắt vệt. Chỉ hình ảnh.</summary>
@@ -179,9 +185,11 @@ namespace DashClone.Core
             return m;
         }
 
-        public float HorizontalSpeed => Config.Speed(SpeedIndex);
+        public float HorizontalSpeed => MoveDisabled ? 0f : Config.Speed(SpeedIndex);
         /// <summary>Bước thời gian của trục dọc (vận tốc dọc và trọng lực), = tick × <see cref="PhysicsConfig.verticalTimeScale"/>.</summary>
         public float DtY => PhysicsConfig.TickDt * Config.verticalTimeScale;
+        /// <summary>Bước thời gian cho phần trọng lực của form: <see cref="DtY"/> nhân <see cref="GravityScale"/>.</summary>
+        public float DtG => DtY * GravityScale;
         public float ElapsedSeconds => Tick * PhysicsConfig.TickDt;
         public float FinishX => Level.FinishX;
 
@@ -224,10 +232,30 @@ namespace DashClone.Core
             SpeedIndex = start.Speed;
             Direction = 1;
             Mirrored = false;
+            GravityScale = 1f;
+            TimeScale = 1f;
+            JumpDisabled = false;
+            MoveDisabled = false;
             Dual = false;
             PlayerCount = 1;
+            // Item Persistent: nhớ pickup đã nhặt và phần chỉnh tay của item được giữ, rồi trả lại sau khi xóa trạng thái.
+            if (_anyPersistent)
+            {
+                if (_keepPickup == null || _keepPickup.Length != Level.Count) _keepPickup = new bool[Level.Count];
+                var items = Level.Items;
+                for (int k = 0; k < items.Length; k++)
+                    _keepPickup[items[k]] = _itemPersistent[Level.Objects[items[k]].Item] && IsCollected(items[k]);
+            }
             for (int i = 0; i < MaxPlayers; i++)
                 Array.Clear(_activated[i], 0, _activated[i].Length);
+            for (int i = 0; i < ItemSlots; i++)
+                if (!_itemPersistent[i]) _itemBonus[i] = 0;
+            if (_anyPersistent)
+            {
+                var items = Level.Items;
+                for (int k = 0; k < items.Length; k++)
+                    if (_keepPickup[items[k]]) _activated[0][items[k]] = true;
+            }
             ResetTriggers(0f);
 
             var p = new PlayerState
@@ -311,7 +339,8 @@ namespace DashClone.Core
             for (int i = 0; i < count && Status == SimStatus.Running; i++)
             {
                 _currentPlayer = i;
-                StepPlayer(i, input);
+                // Player Control "dừng nhảy": form và orb coi như không có input (touch trigger vẫn nhận input thật).
+                StepPlayer(i, JumpDisabled ? TickInput.None : input);
             }
             // Icon thứ hai vừa sinh ra trong tick này: bắt đầu nội suy từ chính nó.
             if (PlayerCount > count)
@@ -376,7 +405,63 @@ namespace DashClone.Core
                 ref readonly var o = ref Level.Objects[items[k]];
                 if (o.Item == item && IsCollected(items[k])) n += o.Count;
             }
-            return n;
+            return item >= 0 && item < _itemBonus.Length ? n + _itemBonus[item] : n;
+        }
+
+        /// <summary>Số item tối đa (mã 1..9999 như <see cref="ParamSchema.MaxItemId"/>).</summary>
+        const int ItemSlots = 10000;
+
+        /// <summary>
+        /// Phần chỉnh tay của bộ đếm item (Item Edit): bộ đếm = tổng pickup đã nhặt + phần này. Nằm trong snapshot.
+        /// </summary>
+        readonly int[] _itemBonus = new int[ItemSlots];
+        /// <summary>Item Persistent: giữ giá trị qua <see cref="Reset()"/> và <see cref="ResetAt(float)"/> (không nằm trong snapshot; xóa bằng <see cref="ClearPersistentItems"/>).</summary>
+        readonly bool[] _itemPersistent = new bool[ItemSlots];
+        bool _anyPersistent;
+        bool[] _keepPickup;
+
+        /// <summary>Bỏ mọi đánh dấu Item Persistent (level mới, bộ giải, hash cần trạng thái sạch).</summary>
+        public void ClearPersistentItems()
+        {
+            Array.Clear(_itemPersistent, 0, _itemPersistent.Length);
+            _anyPersistent = false;
+        }
+
+        /// <summary>Đặt bộ đếm của <paramref name="item"/> về <paramref name="value"/> (điều chỉnh phần chỉnh tay).</summary>
+        void SetItemCount(int item, int value)
+        {
+            if (item <= 0 || item >= ItemSlots) return;
+            value = Math.Max(-LevelBaker.MaxItemValue, Math.Min(LevelBaker.MaxItemValue, value));
+            _itemBonus[item] += value - ItemCount(item);
+        }
+
+        static bool CompareItems(int op, int a, int b)
+        {
+            switch (op)
+            {
+                case 0: return a == b;
+                case 1: return a != b;
+                case 2: return a > b;
+                case 3: return a >= b;
+                case 4: return a < b;
+                default: return a <= b;
+            }
+        }
+
+        /// <summary>Reset Group: đưa object trong group về trạng thái ban đầu, bỏ các tác vụ chuyển động đang chạy trên group.</summary>
+        void ResetGroup(int group)
+        {
+            StopMoves(group);
+            foreach (int m in Level.GroupMembers(group))
+            {
+                _hidden[m] = Level.Objects[m].StartHidden;
+                _offX[m] = 0f;
+                _offY[m] = 0f;
+                _rot[m] = 0f;
+                _scale[m] = 1f;
+                for (int i = 0; i < MaxPlayers; i++)
+                    _activated[i][m] = false;
+            }
         }
 
         /// <summary>
@@ -445,16 +530,62 @@ namespace DashClone.Core
             ref readonly var o = ref Level.Objects[idx];
             switch (o.Type)
             {
-                case ObjectType.TriggerTouch:
-                case ObjectType.TriggerCollision:
                 case ObjectType.TriggerCount:
+                    if (!o.Instant) return; // theo dõi bằng ProcessCounts
+                    // Instant Count: kiểm tra đúng lúc icon đi qua x.
+                    if (ItemCount(o.Item) >= o.Count) ApplyGroupEffect(in o, o.On);
+                    break;
+                case ObjectType.TriggerCollision:
+                    if (!o.Instant) return; // theo dõi bằng ProcessCollisions
+                    // Instant Collision: kiểm tra đúng lúc icon đi qua x (onExit đảo điều kiện: kích hoạt khi không chạm).
+                    if (BlocksOverlap(o.BlockA, o.BlockB) != o.OnExit) ApplyGroupEffect(in o, o.On);
+                    break;
+                case ObjectType.TriggerTouch:
                 case ObjectType.TriggerOnDeath:
-                    return; // luôn theo dõi bằng ProcessTouch / ProcessCollisions / ProcessCounts / Die, Spawn gọi vào cũng không làm gì
+                    return; // luôn theo dõi bằng ProcessTouch / Die, Spawn gọi vào cũng không làm gì
                 case ObjectType.TriggerRandom:
                     QueueSpawn(RollRandom(idx, o.Chance) ? o.TargetGroup : o.TargetGroup2, o.Delay);
                     break;
                 case ObjectType.TriggerStop:
-                    StopMoves(o.TargetGroup);
+                    if (o.StopMode == 0) StopMoves(o.TargetGroup);
+                    else PauseMoves(o.TargetGroup, o.StopMode == 1);
+                    break;
+                case ObjectType.TriggerPlayerControl:
+                    JumpDisabled = o.StopJump;
+                    MoveDisabled = o.StopMove;
+                    break;
+                case ObjectType.TriggerGravity:
+                    GravityScale = o.Factor;
+                    break;
+                case ObjectType.TriggerTimeWarp:
+                    TimeScale = o.Factor;
+                    break;
+                case ObjectType.TriggerFollowPlayerY:
+                    AddMotion(in o);
+                    break;
+                case ObjectType.TriggerItemEdit:
+                {
+                    int c = ItemCount(o.Item);
+                    int v = o.ItemValue;
+                    int r = o.ItemOp == 0 ? v : o.ItemOp == 1 ? c + v : o.ItemOp == 2 ? c - v : o.ItemOp == 3 ? c * v : (v == 0 ? c : c / v);
+                    SetItemCount(o.Item, r);
+                    break;
+                }
+                case ObjectType.TriggerItemCompare:
+                {
+                    int b = o.ItemB > 0 ? ItemCount(o.ItemB) : o.ItemValue;
+                    QueueSpawn(CompareItems(o.ItemOp, ItemCount(o.Item), b) ? o.TargetGroup : o.TargetGroup2, o.Delay);
+                    break;
+                }
+                case ObjectType.TriggerItemPersistent:
+                    if (o.Item > 0 && o.Item < ItemSlots)
+                    {
+                        _itemPersistent[o.Item] = o.Persistent;
+                        if (o.Persistent) _anyPersistent = true;
+                    }
+                    break;
+                case ObjectType.TriggerResetGroup:
+                    ResetGroup(o.TargetGroup);
                     break;
                 case ObjectType.TriggerMove:
                     if (_moveCount == _moves.Length) Array.Resize(ref _moves, _moves.Length * 2);
@@ -545,6 +676,39 @@ namespace DashClone.Core
         /// Trigger Teleport: đặt y của icon chính bằng y hiện tại (kể cả đã bị Move) của object đầu tiên trong group.
         /// Chỉ đổi y: dịch x sẽ làm sai thứ tự trigger theo x. Group rỗng thì không làm gì.
         /// </summary>
+        /// <summary>Group còn ít nhất một object đang hiện (đích hợp lệ của orb teleport).</summary>
+        public bool HasLiveGroupMember(int group)
+        {
+            foreach (int m in Level.GroupMembers(group))
+                if (!_hidden[m]) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Orb teleport: đặt y của người chơi bằng y (đã cộng độ dời Move) của một object đang hiện trong group.
+        /// Chọn ngẫu nhiên tất định theo tick, <paramref name="salt"/> (chỉ số orb) và hạt giống level, như trigger Random.
+        /// </summary>
+        public void TeleportToGroupRandom(int player, ref PlayerState p, int group, int salt)
+        {
+            int live = 0;
+            foreach (int m in Level.GroupMembers(group))
+                if (!_hidden[m]) live++;
+            if (live == 0) return;
+            uint h = unchecked((uint)Tick * 0x9E3779B1u ^ (uint)salt * 0x85EBCA6Bu ^ RandomSeed * 0xC2B2AE35u);
+            h = unchecked((h ^ (h >> 15)) * 0x2C1B3C6Du);
+            h = unchecked((h ^ (h >> 12)) * 0x297A2D39u);
+            h ^= h >> 15;
+            int pick = (int)(h % (uint)live);
+            foreach (int m in Level.GroupMembers(group))
+            {
+                if (_hidden[m] || pick-- > 0) continue;
+                float y = Level.Objects[m].Y + _offY[m];
+                p.Y = y;
+                PreviousPlayers[player].Y = y;
+                return;
+            }
+        }
+
         void TeleportToGroup(int group)
         {
             foreach (int m in Level.GroupMembers(group))
@@ -560,6 +724,28 @@ namespace DashClone.Core
         /// Trigger Stop: bỏ mọi Move, Rotate, Scale, Follow đang chạy trên group, object giữ nguyên vị trí, góc, cỡ hiện tại.
         /// Giữ thứ tự các tác vụ còn lại.
         /// </summary>
+        /// <summary>
+        /// Tạm dừng (<paramref name="pause"/> = true) hoặc tiếp tục mọi Move, Rotate, Scale, Follow đang chạy trên group.
+        /// Tiếp tục dời tick bắt đầu đúng bằng thời gian đã dừng nên tiến độ không nhảy.
+        /// </summary>
+        void PauseMoves(int group, bool pause)
+        {
+            for (int i = 0; i < _moveCount; i++)
+            {
+                if (_moves[i].Group != group || _moves[i].Paused == pause) continue;
+                if (pause) _moves[i].PauseTick = Tick;
+                else _moves[i].StartTick += Tick - _moves[i].PauseTick;
+                _moves[i].Paused = pause;
+            }
+            for (int i = 0; i < _motionCount; i++)
+            {
+                if (_motions[i].Group != group || _motions[i].Paused == pause) continue;
+                if (pause) _motions[i].PauseTick = Tick;
+                else _motions[i].StartTick += Tick - _motions[i].PauseTick;
+                _motions[i].Paused = pause;
+            }
+        }
+
         void StopMoves(int group)
         {
             int w = 0;
@@ -576,12 +762,13 @@ namespace DashClone.Core
         void AddMotion(in BakedObject o)
         {
             if (_motionCount == _motions.Length) Array.Resize(ref _motions, _motions.Length * 2);
-            bool follow = o.Type == ObjectType.TriggerFollow;
+            bool followY = o.Type == ObjectType.TriggerFollowPlayerY;
+            bool follow = o.Type == ObjectType.TriggerFollow || followY;
             var t = new MotionTask
             {
                 Type = o.Type,
                 Group = o.TargetGroup,
-                Ref = follow ? o.FollowGroup : o.CenterGroup,
+                Ref = followY ? 0 : follow ? o.FollowGroup : o.CenterGroup,
                 StartTick = Tick,
                 Easing = o.Easing,
                 Rate = o.Rate,
@@ -594,7 +781,11 @@ namespace DashClone.Core
                 // Duration = 0: theo tới khi bị Stop.
                 t.Ticks = o.Duration <= 0f ? 0 : Math.Max(1, (int)Math.Round(o.Duration * PhysicsConfig.TickRate));
                 var refs = Level.GroupMembers(t.Ref);
-                if (refs.Length > 0)
+                if (followY)
+                {
+                    t.LastRefY = Players[0].Y; // Follow Player Y: theo độ dời dọc của icon chính kể từ lúc kích hoạt
+                }
+                else if (refs.Length > 0)
                 {
                     t.LastRefX = _offX[refs[0]];
                     t.LastRefY = _offY[refs[0]];
@@ -633,7 +824,7 @@ namespace DashClone.Core
             for (int i = 0; i < _motionCount; i++)
             {
                 var t = _motions[i];
-                if (t.Type == ObjectType.TriggerFollow)
+                if (t.Type == ObjectType.TriggerFollow || t.Type == ObjectType.TriggerFollowPlayerY || t.Paused)
                 {
                     _motions[w++] = t;
                     continue;
@@ -652,9 +843,10 @@ namespace DashClone.Core
             for (int i = 0; i < _motionCount; i++)
             {
                 var t = _motions[i];
-                if (t.Type == ObjectType.TriggerFollow)
+                if ((t.Type == ObjectType.TriggerFollow || t.Type == ObjectType.TriggerFollowPlayerY) && !t.Paused)
                 {
-                    ApplyFollow(ref t);
+                    if (t.Type == ObjectType.TriggerFollow) ApplyFollow(ref t);
+                    else ApplyFollowPlayerY(ref t);
                     if (t.Ticks != 0 && Tick - t.StartTick >= t.Ticks) continue;
                 }
                 _motions[w++] = t;
@@ -695,6 +887,17 @@ namespace DashClone.Core
                 _offX[m] += (Level.Objects[m].X + _offX[m] - t.PivotX) * eff;
                 _offY[m] += (Level.Objects[m].Y + _offY[m] - t.PivotY) * eff;
             }
+        }
+
+        /// <summary>Follow Player Y: group đích nhận độ dời dọc của icon chính kể từ tick trước, nhân yMod.</summary>
+        void ApplyFollowPlayerY(ref MotionTask t)
+        {
+            float py = Players[0].Y;
+            float dy = (py - t.LastRefY) * t.YMod;
+            t.LastRefY = py;
+            if (dy == 0f) return;
+            foreach (int m in Level.GroupMembers(t.Group))
+                _offY[m] += dy;
         }
 
         /// <summary>Follow: group đích nhận độ dời mới của object đầu tiên trong group được theo, nhân xMod, yMod.</summary>
@@ -849,6 +1052,11 @@ namespace DashClone.Core
             for (int i = 0; i < _moveCount; i++)
             {
                 var t = _moves[i];
+                if (t.Paused)
+                {
+                    _moves[w++] = t;
+                    continue;
+                }
                 float k = Math.Min(1f, (Tick - t.StartTick) / (float)t.Ticks);
                 float e = Ease.Apply(t.Easing, k, t.Rate);
                 float tx = t.Dx * e, ty = t.Dy * e;
@@ -1220,6 +1428,11 @@ namespace DashClone.Core
             {
                 if (!BoundsOf(_query[k]).Overlaps(inner, Eps))
                     continue;
+                if (Level.Objects[_query[k]].Type == ObjectType.BreakableBlock)
+                {
+                    _hidden[_query[k]] = true; // khối vỡ: va ngang thì vỡ, không chết
+                    continue;
+                }
                 if (isWave && (ZonesAt(inner) & ZoneFlags.D) != 0)
                     return false; // khối D: wave chạm an toàn (GDD 5.4)
                 return true;
@@ -1518,6 +1731,11 @@ namespace DashClone.Core
             snap.EndTick = _endTick;
             snap.IconHidden = IconHidden;
             snap.TrailMode = TrailMode;
+            snap.GravityScale = GravityScale;
+            snap.TimeScale = TimeScale;
+            snap.JumpDisabled = JumpDisabled;
+            snap.MoveDisabled = MoveDisabled;
+            Array.Copy(_itemBonus, snap.ItemBonus, _itemBonus.Length);
         }
 
         public SimSnapshot Capture()
@@ -1567,6 +1785,11 @@ namespace DashClone.Core
             _endTick = snap.EndTick;
             IconHidden = snap.IconHidden;
             TrailMode = snap.TrailMode;
+            GravityScale = snap.GravityScale;
+            TimeScale = snap.TimeScale;
+            JumpDisabled = snap.JumpDisabled;
+            MoveDisabled = snap.MoveDisabled;
+            Array.Copy(snap.ItemBonus, _itemBonus, _itemBonus.Length);
             Events.Clear();
         }
 
@@ -1643,6 +1866,11 @@ namespace DashClone.Core
         internal int EndTick = -1;
         internal bool IconHidden;
         internal byte TrailMode;
+        internal float GravityScale = 1f;
+        internal float TimeScale = 1f;
+        internal bool JumpDisabled;
+        internal bool MoveDisabled;
+        internal int[] ItemBonus = new int[10000];
 
         internal void Ensure(int count)
         {
@@ -1680,6 +1908,9 @@ namespace DashClone.Core
         public bool LockY;
         public float LastRefX;
         public float LastRefY;
+        /// <summary>Stop mode pause: đang tạm dừng từ <see cref="PauseTick"/>.</summary>
+        public bool Paused;
+        public int PauseTick;
     }
 
     /// <summary>Một trigger Rotate, Scale hay Follow đang chạy.</summary>
@@ -1705,6 +1936,8 @@ namespace DashClone.Core
         public float YMod;
         public float LastRefX;
         public float LastRefY;
+        public bool Paused;
+        public int PauseTick;
     }
 
     /// <summary>Một trigger Spawn đang chờ tới hạn.</summary>

@@ -52,6 +52,23 @@ namespace DashClone.Core
 
         static float Clamp(float v, float min, float max) => v < min ? min : (v > max ? max : v);
 
+        /// <summary>Giá trị tối đa của bộ đếm item và hằng số trong Item Edit / Item Compare.</summary>
+        public const int MaxItemValue = 999999;
+
+        /// <summary>Tên phép toán của Item Edit và phép so sánh của Item Compare, theo thứ tự mã <see cref="BakedObject.ItemOp"/>.</summary>
+        public static readonly string[] ItemEditOps = { "set", "add", "sub", "mul", "div" };
+        public static readonly string[] ItemCompareOps = { "eq", "ne", "gt", "ge", "lt", "le" };
+
+        static byte ItemOpOf(LevelObject src)
+        {
+            string[] names = src.Type == ObjectType.TriggerItemEdit ? ItemEditOps
+                : src.Type == ObjectType.TriggerItemCompare ? ItemCompareOps : null;
+            if (names == null) return 0;
+            string op = src.GetString("op", names[src.Type == ObjectType.TriggerItemEdit ? 1 : 0]);
+            int i = System.Array.IndexOf(names, op);
+            return (byte)(i < 0 ? 0 : i);
+        }
+
         static BakedObject BakeOne(LevelObject src, int sourceIndex, HitboxConfig hb)
         {
             var o = new BakedObject
@@ -62,14 +79,14 @@ namespace DashClone.Core
                 X = src.X,
                 Y = src.Y,
                 SourceIndex = sourceIndex,
-                Multi = src.GetBool("multi", false),
+                Multi = src.GetBool("multi", false) || ObjectRegistry.IsForceField(src.Type),
                 Reverse = src.GetBool("reverse", false),
                 // Góc xoay trong level theo chiều kim đồng hồ (như editor gốc); dash bay theo mũi tên.
                 DashAngle = (float)(-src.Rot * Math.PI / 180.0),
                 CorridorBottom = src.HasParam("corridorBottom") ? src.GetFloat("corridorBottom", 0f) : float.NaN,
                 FreeMode = src.GetBool("freeMode", false),
                 TeleportDy = src.Type == ObjectType.PortalTeleportIn ? src.GetFloat("dy", float.NaN) : float.NaN,
-                TargetGroup = (int)src.GetFloat(src.Type == ObjectType.TriggerRandom ? "target1" : "target", 0f),
+                TargetGroup = (int)src.GetFloat(src.Type == ObjectType.TriggerRandom || src.Type == ObjectType.TriggerItemCompare ? "target1" : "target", 0f),
                 TargetGroup2 = (int)src.GetFloat("target2", 0f),
                 MoveX = src.GetFloat("dx", 0f),
                 MoveY = src.GetFloat("dy", 0f),
@@ -86,7 +103,7 @@ namespace DashClone.Core
                         || src.Type == ObjectType.TriggerPlayerVisible || src.Type == ObjectType.TriggerPlayerTrail),
                 SpawnMode = src.Type == ObjectType.TriggerCount
                     ? src.GetBool("spawn", false)
-                    : (src.Type == ObjectType.OrbToggle || src.Type == ObjectType.TriggerTouch || src.Type == ObjectType.TriggerCollision || src.Type == ObjectType.TriggerOnDeath)
+                    : (src.Type == ObjectType.OrbToggle || src.Type == ObjectType.ToggleBlock || src.Type == ObjectType.TriggerTouch || src.Type == ObjectType.TriggerCollision || src.Type == ObjectType.TriggerOnDeath)
                         && src.GetString("mode", "toggle") == "spawn",
                 Hold = src.GetBool("holdMode", false),
                 DualOnly = src.GetBool("dualMode", false),
@@ -109,6 +126,16 @@ namespace DashClone.Core
                 Item = (int)src.GetFloat("item", 0f),
                 Count = Math.Max(1, (int)src.GetFloat(src.Type == ObjectType.TriggerCount ? "count" : "amount", 1f)),
                 Chance = Clamp(src.GetFloat("chance", 50f), 0f, 100f),
+                StopJump = src.GetBool("stopJump", false),
+                StopMove = src.GetBool("stopMove", false),
+                Instant = src.GetBool("instant", false),
+                ItemOp = ItemOpOf(src),
+                ItemValue = (int)Clamp(src.GetFloat("value", 0f), -MaxItemValue, MaxItemValue),
+                ItemB = (int)src.GetFloat("itemB", 0f),
+                Persistent = src.GetBool("persistent", true),
+                StopMode = src.Type == ObjectType.TriggerStop
+                    ? (byte)(src.GetString("mode", "stop") == "pause" ? 1 : src.GetString("mode", "stop") == "resume" ? 2 : 0)
+                    : (byte)0,
             };
             o.Shape = WorldShape(src, LocalHitboxOf(src, hb));
             // noTouch: chỉ hạ vai trò va chạm; trigger và cột kết thúc không bị ảnh hưởng.
@@ -149,18 +176,23 @@ namespace DashClone.Core
 
         /// <summary>
         /// Tam giác dốc của object. Mặc định mặt dốc đi lên sang phải, khối nằm dưới; flipX đảo chiều dốc,
-        /// flipY lật lên trần; xoay 180° = flipX + flipY. Góc khác bị bỏ qua (validator cảnh báo).
+        /// flipY lật lên trần; xoay theo bội 90° (chiều kim đồng hồ, sau khi lật), 90°/270° đổi chỗ rộng và cao
+        /// (dốc 2×1 thành dốc đứng 1×2). Góc khác bị bỏ qua (validator cảnh báo).
         /// </summary>
         public static SlopeTriangle SlopeOf(LevelObject src)
         {
             float s = src.Scale <= 0f ? 1f : src.Scale;
             float hw = (src.Type == ObjectType.SlopeWide ? 1f : 0.5f) * s;
             float hh = 0.5f * s;
-            bool fx = src.FlipX, fy = src.FlipY;
-            if (Math.Abs(NormalizeDeg(src.Rot) - 180f) < 0.001f) { fx = !fx; fy = !fy; }
-            bool rising = true, below = true;
-            if (fx) rising = !rising;
-            if (fy) { below = false; rising = !rising; }
+            float rot = NormalizeDeg(src.Rot);
+            int k = (int)Math.Round(rot / 90f) & 3;
+            if (Math.Abs(rot - k * 90f) > 0.001f && Math.Abs(rot - 360f) > 0.001f) k = 0;
+            if ((k & 1) == 1) { float t = hw; hw = hh; hh = t; }
+            // Góc vuông cục bộ (mặc định dưới-phải), lật rồi xoay theo chiều kim đồng hồ: (x, y) → (y, -x).
+            int cx = src.FlipX ? -1 : 1, cy = src.FlipY ? 1 : -1;
+            for (int i = 0; i < k; i++) { int t = cx; cx = cy; cy = -t; }
+            bool below = cy < 0;
+            bool rising = (cx > 0) == below;
             return new SlopeTriangle
             {
                 Left = src.X - hw,

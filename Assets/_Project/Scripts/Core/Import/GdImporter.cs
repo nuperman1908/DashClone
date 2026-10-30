@@ -463,7 +463,11 @@ namespace DashClone.Core
             { 99, ObjectType.PortalSizeNormal }, { 101, ObjectType.PortalSizeMini },
             { 45, ObjectType.PortalMirrorOn }, { 46, ObjectType.PortalMirrorOff },
             { 286, ObjectType.PortalDualOn }, { 287, ObjectType.PortalDualOff },
-            { 747, ObjectType.PortalTeleportIn },
+            { 747, ObjectType.PortalTeleportIn }, { 2902, ObjectType.PortalTeleportIn },
+            { 749, ObjectType.PortalTeleportOut }, { 2064, ObjectType.PortalTeleportOut },
+            // Khối chức năng (modifier) của GD 2.2: Allow Wave Drag, Stop Jump Buffer, Stop Dash, Allow Head Collision, Gravity Flip.
+            { 1755, ObjectType.BlockD }, { 1813, ObjectType.BlockJ }, { 1829, ObjectType.BlockS },
+            { 1859, ObjectType.BlockH }, { 2866, ObjectType.BlockF },
             { 200, ObjectType.SpeedHalf }, { 201, ObjectType.Speed1x }, { 202, ObjectType.Speed2x },
             { 203, ObjectType.Speed3x }, { 1334, ObjectType.Speed4x },
             { 35, ObjectType.PadYellow }, { 140, ObjectType.PadPink }, { 1332, ObjectType.PadRed }, { 67, ObjectType.PadBlue },
@@ -479,18 +483,14 @@ namespace DashClone.Core
         static readonly Dictionary<int, string> Unsupported = new Dictionary<int, string>
         {
             { 1585, "trigger Animate" },
-            { 1811, "trigger Instant Count" }, { 1814, "trigger Follow Player Y" },
-            { 1817, "trigger Pickup" }, { 1818, "trigger BG Effect On" }, { 1819, "trigger BG Effect Off" },
-            { 1915, "trigger Don't Fade" }, { 1932, "trigger Stop Jump/Player Control" }, { 1934, "trigger Song" },
-            { 1935, "trigger Time Warp" }, { 2015, "trigger Camera Rotate" }, { 2016, "trigger Camera Guide" },
+            { 1818, "trigger BG Effect On" }, { 1819, "trigger BG Effect Off" },
+            { 1915, "trigger Don't Fade" }, { 1934, "trigger Song" },
+            { 2015, "trigger Camera Rotate" }, { 2016, "trigger Camera Guide" },
             { 2062, "trigger Camera Edge" }, { 2068, "trigger Advanced Random" },
             { 2899, "trigger Options (2.2)" },
-            { 3610, "trigger Edit Area (2.2)" },
             { 22, "trigger Transition" }, { 23, "trigger Transition" }, { 24, "trigger Transition" }, { 25, "trigger Transition" },
             { 26, "trigger Transition" }, { 27, "trigger Transition" }, { 28, "trigger Transition" }, { 55, "trigger Transition" },
             { 56, "trigger Transition" }, { 57, "trigger Transition" }, { 58, "trigger Transition" }, { 59, "trigger Transition" },
-            { 3027, "orb Teleport (2.2)" },
-            { 1275, "chìa khóa / vật nhặt" }, { 1587, "vật nhặt" }, { 1589, "vật nhặt" }, { 1598, "vật nhặt" },
             { 31, "Start Pos" }, { 3812, "object 2.2" }, { 3823, "object 2.2" },
         };
 
@@ -626,8 +626,18 @@ namespace DashClone.Core
                     SetBox(ob, de.W / Unit * sx / k, de.H / Unit * sy / k,
                            (de.X + de.W * 0.5f) / Unit * sx / k, ((de.Y + de.H * 0.5f) / Unit * sy - shift) / k);
                 }
-                if (direct == ObjectType.PortalTeleportIn)
+                // GD 2.2 Reverse (key 117) của pad/orb: bấm/chạm thì đảo hướng chạy ngang.
+                if ((ObjectRegistry.IsOrb(direct) || ObjectRegistry.IsPad(direct)) && B(o, 117))
+                    Param(ob, "reverse", true);
+                // 747 là cặp liên kết (độ lệch Y ở khóa 54); 2902 không liên kết: ghép với portal ra gần nhất phía sau khi bake.
+                if (id == 747)
                     ob.Params = new Dictionary<string, object> { { "dy", (double)(F(o, 54, 100f) / Unit) } };
+                // GD 2.2 Free Mode (key 111) trên portal form / Dual bật: bỏ đáy và trần.
+                if (ObjectRegistry.HasFreeMode(direct) && B(o, 111))
+                {
+                    if (ob.Params == null) ob.Params = new Dictionary<string, object>();
+                    ob.Params["freeMode"] = true;
+                }
                 return;
             }
 
@@ -661,10 +671,9 @@ namespace DashClone.Core
             switch (e.Type)
             {
                 case 0:  // khối
-                case 21: // khối vỡ: giữ như khối thường
+                case 21: // khối vỡ
                 {
-                    if (e.Type == 21) report.Approx("khối vỡ được (đổi thành khối thường)");
-                    var ob = Make(ObjectType.Block);
+                    var ob = Make(e.Type == 21 ? ObjectType.BreakableBlock : ObjectType.Block);
                     float bw = w * sx, bh = h * sy, bx = cx * sx, by = cy * sy;
                     if (Math.Abs(bw - 1f) > 0.001f || Math.Abs(bh - 1f) > 0.001f || Math.Abs(bx) > 0.001f || Math.Abs(by) > 0.001f)
                         SetBox(ob, bw, bh, bx, by);
@@ -718,15 +727,17 @@ namespace DashClone.Core
 
             if (wide && (k & 1) == 1)
             {
-                // Dốc đứng 1×2 game chưa có: thay bằng khối rộng nửa ô nằm về phía cạnh vuông.
-                report.Approx("dốc 2×1 xoay dọc (thay bằng khối hẹp)");
-                var block = new LevelObject(ObjectType.Block, x, y)
+                // Dốc đứng 1×2: giữ nguyên lật và xoay của GD, SlopeOf tự đổi chỗ rộng/cao.
+                var tall = new LevelObject(ObjectType.SlopeWide, x, y, k * 90f)
                 {
+                    FlipX = fx,
+                    FlipY = fy,
                     GroupIds = Groups(o),
                     Layer = Math.Max(0, Math.Min(LevelSerializer.MaxLayer, (int)F(o, 20, 0f))),
                 };
-                SetBox(block, 0.5f * sx, 2f * sy, 0.25f * cx * sx, 0f);
-                output.Add(block);
+                float ts = (float)Math.Sqrt(sx * sy);
+                if (Math.Abs(ts - 1f) > 0.01f) tall.Scale = Clamp(ts, 0.1f, LevelSerializer.MaxScale);
+                output.Add(tall);
                 return;
             }
             var ob = new LevelObject(wide ? ObjectType.SlopeWide : ObjectType.Slope, x, y)
@@ -797,6 +808,92 @@ namespace DashClone.Core
                 case 1616: // Stop
                     t = make(ObjectType.TriggerStop);
                     t.Params = new Dictionary<string, object> { { "target", Target(o) } };
+                    // Chế độ (khóa 580 theo bộ nhớ, chưa đối chiếu): 0 dừng, 1 tạm dừng, 2 tiếp tục.
+                    int stopMode = (int)F(o, 580, 0f);
+                    if (stopMode == 1) t.Params["mode"] = "pause";
+                    else if (stopMode == 2) t.Params["mode"] = "resume";
+                    break;
+                case 1811: // Instant Count: như Count nhưng kiểm tra một lần khi icon đi qua x
+                    t = make(ObjectType.TriggerCount);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "target", Target(o) },
+                        { "count", (double)(int)Clamp(F(o, 77, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "activate", B(o, 56) },
+                        { "instant", true },
+                    };
+                    break;
+                case 3609: // Instant Collision
+                    t = make(ObjectType.TriggerCollision);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "blockA", (double)(int)Clamp(F(o, 80, 0f), 0f, ParamSchema.MaxBlockId) },
+                        { "blockB", (double)(int)Clamp(F(o, 95, 0f), 0f, ParamSchema.MaxBlockId) },
+                        { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) }, { "instant", true },
+                    };
+                    if (B(o, 93)) t.Params["onExit"] = true;
+                    break;
+                case 1932: // Player Control: game chỉ có dừng nhảy và dừng chạy ngang, các cờ khác của GD (xoay, trượt) bị bỏ
+                    report.Approx("trigger Player Control (dừng nhảy mặc định, bỏ cờ xoay và trượt)");
+                    t = make(ObjectType.TriggerPlayerControl);
+                    t.Params = new Dictionary<string, object> { { "stopJump", true }, { "stopMove", false } };
+                    break;
+                case 2066: // Gravity: hệ số = khóa 148 (theo bộ nhớ, chưa đối chiếu)
+                    t = make(ObjectType.TriggerGravity);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "factor", (double)Clamp(F(o, 148, 1f), LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor) },
+                    };
+                    break;
+                case 1935: // Time Warp: hệ số = khóa 120 (theo bộ nhớ, chưa đối chiếu)
+                    t = make(ObjectType.TriggerTimeWarp);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "factor", (double)Clamp(F(o, 120, 1f), LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor) },
+                    };
+                    break;
+                case 1817: // Pickup trigger: cộng giá trị (khóa 77) vào item (khóa 80), như Item Edit phép cộng
+                case 3619: // Item Edit: game chỉ đọc item, giá trị và coi phép toán là cộng (chưa đọc khóa phép toán của GD)
+                    if (id == 3619) report.Approx("trigger Item Edit (chỉ phép cộng)");
+                    t = make(ObjectType.TriggerItemEdit);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "op", "add" },
+                        { "value", (double)(int)Clamp(F(o, 77, 1f), -LevelBaker.MaxItemValue, LevelBaker.MaxItemValue) },
+                    };
+                    break;
+                case 3620: // Item Compare: vế trái = khóa 80, vế phải = khóa 95 (item) hoặc khóa 77 (hằng số), đích đúng = 51, sai = 71
+                    report.Approx("trigger Item Compare (so sánh >= mặc định)");
+                    t = make(ObjectType.TriggerItemCompare);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) },
+                        { "op", "ge" },
+                        { "itemB", (double)(int)Clamp(F(o, 95, 0f), 0f, ParamSchema.MaxItemId) },
+                        { "value", (double)(int)Clamp(F(o, 77, 1f), -LevelBaker.MaxItemValue, LevelBaker.MaxItemValue) },
+                        { "target1", Target(o) }, { "target2", (double)(int)F(o, 71, 0f) },
+                    };
+                    break;
+                case 3641: // Persistent Item: item = khóa 80
+                    t = make(ObjectType.TriggerItemPersistent);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) }, { "persistent", true },
+                    };
+                    break;
+                case 3618: // Reset Group
+                    t = make(ObjectType.TriggerResetGroup);
+                    t.Params = new Dictionary<string, object> { { "target", Target(o) } };
+                    break;
+                case 1814: // Follow Player Y: group đích theo độ dời dọc của icon (hệ số 1), thời gian = khóa 10
+                    report.Approx("trigger Follow Player Y (theo độ dời dọc của icon, bỏ tốc độ và độ trễ)");
+                    t = make(ObjectType.TriggerFollowPlayerY);
+                    t.Params = new Dictionary<string, object>
+                    {
+                        { "target", Target(o) }, { "yMod", 1.0 }, { "duration", (double)F(o, 10, 0f) },
+                    };
                     break;
                 case 1346: // Rotate: góc = khóa 68 + 360 × số vòng (khóa 69), tâm quay = khóa 71, khóa 70 = không tự xoay
                 {
@@ -1018,10 +1115,10 @@ namespace DashClone.Core
             LevelObject ob;
             switch (id)
             {
-                case 1329: // Xu bí mật (bảng GD là hộp 40×40 px, không dùng cho xu của game: xu game tròn bán kính 0.5)
+                case 142: // Xu bí mật (bảng GD là hộp 40×40 px, không dùng cho xu của game: xu game tròn bán kính 0.5)
                     ob = make(ObjectType.Coin);
                     break;
-                case 142: // Xu người dùng
+                case 1329: // Xu người dùng
                     ob = make(ObjectType.CoinUser);
                     break;
                 case 1594: // Toggle orb: group đích = khóa 51, bật = khóa 56, multi = khóa 99
@@ -1029,11 +1126,37 @@ namespace DashClone.Core
                     ob.Params = new Dictionary<string, object> { { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) } };
                     if (B(o, 99)) ob.Params["multi"] = true;
                     break;
+                case 3027: // Orb teleport: group đích = khóa 51, multi = khóa 99, reverse = khóa 117
+                    ob = make(ObjectType.OrbTeleport);
+                    ob.Params = new Dictionary<string, object> { { "target", Target(o) } };
+                    if (B(o, 99)) ob.Params["multi"] = true;
+                    if (B(o, 117)) ob.Params["reverse"] = true;
+                    break;
+                case 2069: // Force block (vuông) và Force circle: chưa đọc tham số lực của GD, dùng lực mặc định
+                case 3645:
+                    report.Approx("khối lực (dùng lực mặc định)");
+                    ob = make(id == 2069 ? ObjectType.ForceBlock : ObjectType.ForceCircle);
+                    break;
+                case 3610: // Damage block (vuông) và Damage circle
+                case 3611:
+                    ob = make(id == 3610 ? ObjectType.DamageBlock : ObjectType.DamageCircle);
+                    break;
+                case 3643: // Khối Toggle khi chạm: group đích = khóa 51, bật = khóa 56, multi = khóa 99
+                    ob = make(ObjectType.ToggleBlock);
+                    ob.Params = new Dictionary<string, object> { { "target", Target(o) }, { "mode", "toggle" }, { "on", B(o, 56) } };
+                    if (B(o, 99)) ob.Params["multi"] = true;
+                    break;
                 case 1816: // Collision block
+                case 3640: // Collision state block: cùng công dụng, đo va chạm theo mã khối
                     ob = make(ObjectType.CollisionBlock);
                     ob.Params = new Dictionary<string, object> { { "blockId", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxBlockId) } };
                     break;
                 case 1614: // Item (Pickup)
+                case 1275: // Chìa khóa, tim, bình thuốc, đầu lâu, đồng hồ: cùng công dụng với Item, cùng khóa 80 (item) và 77 (amount)
+                case 1587:
+                case 1589:
+                case 1598:
+                case 3601:
                     ob = make(ObjectType.ItemPickup);
                     ob.Params = new Dictionary<string, object> { { "item", (double)(int)Clamp(F(o, 80, 1f), 1f, ParamSchema.MaxItemId) } };
                     if (F(o, 77, 1f) != 1f) ob.Params["amount"] = (double)(int)Clamp(F(o, 77, 1f), 1f, ParamSchema.MaxItemId);

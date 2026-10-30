@@ -88,6 +88,8 @@ namespace DashClone.Core
         Coin,
         /// <summary>Nhặt vật phẩm đếm (Object = chỉ số pickup).</summary>
         Item,
+        /// <summary>Khối chức năng vừa tác dụng (khối lực, khối Toggle). Presentation có thể bỏ qua.</summary>
+        Special,
     }
 
     public struct SimEvent

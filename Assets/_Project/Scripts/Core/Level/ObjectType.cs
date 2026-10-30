@@ -137,6 +137,22 @@ namespace DashClone.Core
         /// <summary>Vật phẩm đếm: chạm là nhặt (tham số item, amount), cộng vào bộ đếm item cho <see cref="TriggerCount"/>; hoàn tác khi chết.</summary>
         ItemPickup = 103,
 
+        // Khối chức năng của GD 2.2 (dải 140..149).
+        /// <summary>Orb teleport: bấm khi đang chạm để dịch y của icon tới một object ngẫu nhiên (tất định) trong group đích; x và vận tốc giữ nguyên.</summary>
+        OrbTeleport = 140,
+        /// <summary>Khối vỡ: va ngang thì vỡ (ẩn) và không làm người chơi chết; đáp lên mặt trên vẫn đứng được.</summary>
+        BreakableBlock = 141,
+        /// <summary>Vùng lực hình vuông: khi người chơi chạm, đẩy theo hướng "lên" của object (quay theo góc xoay), cường độ "strength" × trọng lực cube.</summary>
+        ForceBlock = 142,
+        /// <summary>Như <see cref="ForceBlock"/> nhưng hitbox tròn.</summary>
+        ForceCircle = 143,
+        /// <summary>Khối gây chết khi chạm (hitbox vuông).</summary>
+        DamageBlock = 144,
+        /// <summary>Như <see cref="DamageBlock"/> nhưng hitbox tròn.</summary>
+        DamageCircle = 145,
+        /// <summary>Khối bật/tắt group (hoặc spawn) khi người chơi chạm vào, như orb Toggle nhưng không cần bấm.</summary>
+        ToggleBlock = 146,
+
         // Trigger mở rộng (dải 200..249).
         /// <summary>Dừng mọi Move đang chạy trên group đích, giữ nguyên vị trí hiện tại.</summary>
         TriggerStop = 200,
@@ -174,6 +190,22 @@ namespace DashClone.Core
         TriggerReverse = 216,
         /// <summary>Dịch icon chính theo trục Y tới vị trí của group đích (target); X giữ nguyên.</summary>
         TriggerTeleport = 217,
+        /// <summary>Player Control: dừng nhảy (mọi form coi như không bấm) và/hoặc dừng chạy ngang, đặt theo stopJump / stopMove.</summary>
+        TriggerPlayerControl = 218,
+        /// <summary>Gravity: nhân trọng lực của mọi form (factor 0.1..10, 1 = bình thường).</summary>
+        TriggerGravity = 219,
+        /// <summary>Time Warp: nhân tốc độ chạy của game (factor 0.1..10). Chỉ đổi nhịp thời gian thật, mô phỏng giữ nguyên.</summary>
+        TriggerTimeWarp = 220,
+        /// <summary>Follow Player Y: group đích đi theo độ dời dọc của icon chính, nhân yMod, trong duration giây (0 = tới khi Stop).</summary>
+        TriggerFollowPlayerY = 221,
+        /// <summary>Item Edit: sửa bộ đếm của một item (đặt, cộng, trừ, nhân, chia). Gồm cả trigger Pickup của GD (cộng).</summary>
+        TriggerItemEdit = 222,
+        /// <summary>Item Compare: so sánh bộ đếm item với item khác hoặc hằng số, spawn target1 nếu đúng, target2 nếu sai.</summary>
+        TriggerItemCompare = 223,
+        /// <summary>Item Persistent: đánh dấu item giữ giá trị (bộ đếm và các pickup đã nhặt) qua các lần chết và khởi động lại.</summary>
+        TriggerItemPersistent = 224,
+        /// <summary>Reset Group: đưa object trong group về trạng thái ban đầu (hiện/ẩn, vị trí, góc, cỡ, đã kích hoạt/nhặt).</summary>
+        TriggerResetGroup = 225,
     }
 
     public enum FormKind : byte

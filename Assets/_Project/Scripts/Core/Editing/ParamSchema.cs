@@ -63,6 +63,9 @@ namespace DashClone.Core
         /// <summary>Chế độ của orb Toggle: hiện/ẩn group, hoặc gọi các trigger trong group (như Spawn).</summary>
         public static readonly string[] ToggleModes = { "toggle", "spawn" };
 
+        /// <summary>Chế độ của trigger Stop: dừng hẳn, tạm dừng, tiếp tục các tác vụ chuyển động của group.</summary>
+        public static readonly string[] StopModes = { "stop", "pause", "resume" };
+
         /// <summary>Kiểu hình của khối/gai. Chỉ đổi hình vẽ, không đổi va chạm.</summary>
         public static readonly string[] Skins = { "solid", "outline", "pixel", "3d" };
 
@@ -134,6 +137,26 @@ namespace DashClone.Core
                 case ObjectType.TriggerSpawn:
                     return new[] { G("target", "Group đích", 2), F("delay", "Trễ (s)", 0.5, 0, 60) };
                 case ObjectType.TriggerStop:
+                    return new[] { G("target", "Group đích", 1), Ch("mode", "Chế độ", StopModes[0], StopModes) };
+                case ObjectType.TriggerPlayerControl:
+                    return new[] { B("stopJump", "Dừng nhảy (bỏ qua input)", true), B("stopMove", "Dừng chạy ngang", false, false) };
+                case ObjectType.TriggerGravity:
+                    return new[] { F("factor", "Hệ số trọng lực", 1, LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor) };
+                case ObjectType.TriggerTimeWarp:
+                    return new[] { F("factor", "Hệ số thời gian", 1, LevelBaker.MinScaleFactor, LevelBaker.MaxScaleFactor) };
+                case ObjectType.TriggerFollowPlayerY:
+                    return new[] { G("target", "Group đích", 1), F("yMod", "Nhân Y", 1, -10, 10), F("duration", "Thời gian (s, 0 = tới khi Stop)", 0, 0, 60) };
+                case ObjectType.TriggerItemEdit:
+                    return new[] { I("item", "Mã item", 1, 1, MaxItemId), Ch("op", "Phép toán", LevelBaker.ItemEditOps[1], LevelBaker.ItemEditOps),
+                        I("value", "Giá trị", 1, -LevelBaker.MaxItemValue, LevelBaker.MaxItemValue) };
+                case ObjectType.TriggerItemCompare:
+                    return new[] { I("item", "Mã item (vế trái)", 1, 1, MaxItemId), Ch("op", "So sánh", LevelBaker.ItemCompareOps[3], LevelBaker.ItemCompareOps),
+                        I("itemB", "Mã item vế phải (0 = dùng hằng số)", 0, 0, MaxItemId, false),
+                        I("value", "Hằng số vế phải", 1, -LevelBaker.MaxItemValue, LevelBaker.MaxItemValue),
+                        G("target1", "Group khi đúng", 1), G("target2", "Group khi sai", 2), Delay() };
+                case ObjectType.TriggerItemPersistent:
+                    return new[] { I("item", "Mã item", 1, 1, MaxItemId), B("persistent", "Giữ giá trị qua lần chết", true) };
+                case ObjectType.TriggerResetGroup:
                     return new[] { G("target", "Group đích", 1) };
                 case ObjectType.TriggerTouch:
                     return new[] { G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true),
@@ -141,7 +164,8 @@ namespace DashClone.Core
                 case ObjectType.TriggerCollision:
                     return new[] { I("blockA", "Khối A (0 = người chơi)", 1, 0, MaxBlockId), I("blockB", "Khối B (0 = người chơi)", 0, 0, MaxBlockId),
                         G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true),
-                        Delay(), B("onExit", "Kích hoạt khi thôi chạm", false, false) };
+                        Delay(), B("onExit", "Kích hoạt khi thôi chạm", false, false),
+                        B("instant", "Instant: kiểm tra một lần khi icon đi qua", false, false) };
                 case ObjectType.CollisionBlock:
                     return new[] { I("blockId", "Mã khối", 1, 1, MaxBlockId), CommonVisual[0] };
                 case ObjectType.TriggerColor:
@@ -189,7 +213,8 @@ namespace DashClone.Core
                         F("duration", "Thời gian (s)", 0.5, 0, 60) };
                 case ObjectType.TriggerCount:
                     return new[] { I("item", "Mã item", 1, 1, MaxItemId), G("target", "Group đích", 1), I("count", "Số item cần đạt", 1, 1, MaxItemId),
-                        B("activate", "Bật group (mode toggle)", true), B("spawn", "Spawn group thay vì hiện/ẩn", false), Delay() };
+                        B("activate", "Bật group (mode toggle)", true), B("spawn", "Spawn group thay vì hiện/ẩn", false), Delay(),
+                        B("instant", "Instant: kiểm tra một lần khi icon đi qua", false, false) };
                 case ObjectType.TriggerOnDeath:
                     return new[] { G("target", "Group đích", 1), Ch("mode", "Chế độ", ToggleModes[0], ToggleModes), B("on", "Bật (mode toggle)", true), Delay() };
                 case ObjectType.TriggerRandom:
@@ -206,13 +231,17 @@ namespace DashClone.Core
             if (SupportsChannel(t)) list.Add(Cn("channel", "Kênh màu", "1", false));
             if (SupportsNoTouch(t)) list.Add(B("noTouch", "Không va chạm", false, false));
             if (SupportsSkin(t)) list.Add(new ParamDef { Key = "skin", Label = "Kiểu hình", Kind = ParamKind.Choice, Default = Skins[0], Options = Skins, Required = false });
-            if (t == ObjectType.OrbToggle)
+            if (ObjectRegistry.IsForceField(t))
+                list.Insert(0, F("strength", "Lực (× trọng lực cube)", 1, 0, LevelBaker.MaxShakeStrength));
+            if (t == ObjectType.OrbToggle || t == ObjectType.ToggleBlock)
             {
                 list.Insert(0, G("target", "Group đích", 1));
                 list.Insert(1, Ch("mode", "Chế độ", ToggleModes[0], ToggleModes));
                 list.Insert(2, B("on", "Bật (mode toggle)", true));
                 list.Insert(3, new ParamDef { Key = "delay", Label = "Trễ (mode spawn, s)", Kind = ParamKind.Float, Default = 0d, Min = 0, Max = 60, Required = false });
             }
+            if (t == ObjectType.OrbTeleport)
+                list.Insert(0, G("target", "Group đích (dịch Y tới một object trong group)", 1));
             if (t == ObjectType.ItemPickup)
             {
                 list.Insert(0, I("item", "Mã item", 1, 1, MaxItemId));
@@ -266,7 +295,15 @@ namespace DashClone.Core
                 case ObjectType.TriggerMove: return "target, dx, dy (block), duration (s), easing=linear|inOut|easeIn|easeOut, rate (0.1..20, số mũ của easeIn/easeOut), lockX / lockY=true (group đi theo người chơi theo trục đó trong suốt duration, cộng với dx / dy). dest (group đích, GD: Move to target): lúc kích hoạt group target dời tới vị trí object đầu của dest (center = group tâm thay cho object đầu của target, destAxis=both|x|y), thay cho dx / dy; dest di chuyển sau đó thì không bị đuổi theo. Group bị Move trở thành object động.";
                 case ObjectType.TriggerToggle: return "target, on=true|false. Object có hidden=true bắt đầu ẩn.";
                 case ObjectType.TriggerSpawn: return "target (group chứa trigger spawnOnly=true), delay (s).";
-                case ObjectType.TriggerStop: return "target. Dừng mọi Move, Rotate, Scale và Follow đang chạy trên group, object giữ nguyên trạng thái hiện tại.";
+                case ObjectType.TriggerStop: return "target, mode=stop|pause|resume. stop: dừng hẳn mọi Move, Rotate, Scale và Follow đang chạy trên group, object giữ nguyên trạng thái hiện tại. pause / resume: tạm dừng rồi chạy tiếp từ chỗ đã dừng.";
+                case ObjectType.TriggerPlayerControl: return "stopJump=true: icon không nhảy (form và orb coi như không có input). stopMove=true: icon đứng yên theo trục ngang. Mỗi trigger đặt lại cả hai trạng thái.";
+                case ObjectType.TriggerGravity: return "factor 0.1..10: nhân trọng lực của mọi form (1 = bình thường, wave không bị ảnh hưởng). Giữ tới trigger Gravity kế tiếp.";
+                case ObjectType.TriggerTimeWarp: return "factor 0.1..10: nhân tốc độ chạy thật của game (0.5 = chậm một nửa). Chỉ đổi nhịp thời gian, mô phỏng giữ nguyên.";
+                case ObjectType.TriggerItemEdit: return "item (mã), op=set|add|sub|mul|div, value. Sửa bộ đếm của item (cộng thêm vào số pickup đã nhặt); chia cho 0 thì giữ nguyên. Gồm cả trigger Pickup của GD (op=add). Bộ đếm theo checkpoint.";
+                case ObjectType.TriggerItemCompare: return "item (vế trái), op=eq|ne|gt|ge|lt|le, itemB (vế phải là bộ đếm item khác, 0 = dùng hằng số value), target1 (group spawn khi đúng), target2 (khi sai), delay (s).";
+                case ObjectType.TriggerItemPersistent: return "item, persistent=true|false. Item được đánh dấu giữ bộ đếm và các pickup đã nhặt qua lần chết và khởi động lại (không qua level mới). Dấu hiệu không nằm trong checkpoint.";
+                case ObjectType.TriggerResetGroup: return "target. Đưa mọi object trong group về trạng thái ban đầu: hiện/ẩn theo hidden, về vị trí, góc, cỡ gốc, chưa kích hoạt (orb, pad, xu, pickup dùng lại được) và dừng các chuyển động đang chạy trên group.";
+                case ObjectType.TriggerFollowPlayerY: return "target (group), yMod (nhân độ dời dọc của icon chính), duration (s, 0 = tới khi Stop). Group đích đi lên xuống theo icon kể từ lúc kích hoạt.";
                 case ObjectType.TriggerCameraOffset: return "offsetX, offsetY (block), duration (s). Dịch khung nhìn camera so với vị trí bám người chơi. Chỉ hình ảnh.";
                 case ObjectType.TriggerCameraStatic: return "target (group để camera nhìn vào, 0 = đứng yên tại vị trí hiện tại), duration (s), follow=true (theo group khi nó di chuyển), xOnly / yOnly (chỉ khóa một trục). Dùng Camera Follow để thoát. Chỉ hình ảnh.";
                 case ObjectType.TriggerCameraFollow: return "duration (s). Thoát Camera Static: camera bám người chơi lại. Chỉ hình ảnh.";
@@ -292,6 +329,13 @@ namespace DashClone.Core
                 case ObjectType.TriggerAlpha: return "target, opacity 0..1, duration (s). Chỉ ảnh hưởng hình ảnh.";
                 case ObjectType.TriggerPulse: return "channel=1..999|bg|ground|line|object|3dl|p1|p2|lbg, color, fadeIn, hold, fadeOut (s). group (>0): nháy màu lên các object của group thay vì kênh màu (kênh bị bỏ qua).";
                 case ObjectType.TriggerCamera: return "zoom (nhân độ rộng khung nhìn), offsetY (block), duration (s).";
+                case ObjectType.OrbTeleport: return "target (group đích), multi, reverse. Bấm khi đang chạm: đặt y của icon bằng y của một object đang hiện trong group (nhiều object thì chọn ngẫu nhiên tất định); x và vận tốc giữ nguyên. Group không còn object hiện thì orb không bị tiêu thụ.";
+                case ObjectType.BreakableBlock: return "Khối vỡ: va ngang thì vỡ (ẩn) và không làm người chơi chết, đáp lên mặt trên vẫn đứng được. Hoàn tác khi hồi checkpoint.";
+                case ObjectType.DamageBlock:
+                case ObjectType.DamageCircle: return "Gây chết khi chạm (hitbox vuông hoặc tròn).";
+                case ObjectType.ForceBlock:
+                case ObjectType.ForceCircle: return "strength 0..50 (× trọng lực cube, 1 = triệt tiêu trọng lực khi đẩy lên). Đẩy người chơi mỗi tick khi đang chạm, theo hướng 'lên' của object quay theo góc xoay (chiều kim đồng hồ). Vận tốc dọc được cộng thêm; thành phần ngang dịch vị trí. Không vẽ khi chơi.";
+                case ObjectType.ToggleBlock: return "target (group), mode=toggle|spawn, on=true|false, delay (s, mode spawn), multi. Chạm vào là kích hoạt, không cần bấm. Không vẽ khi chơi.";
                 case ObjectType.OrbToggle: return "target (group), mode=toggle|spawn, on=true|false (mode toggle: hiện/ẩn group), delay (s, mode spawn), multi, reverse. Bấm khi đang chạm; không đổi trạng thái người chơi.";
                 case ObjectType.PadSpider:
                 case ObjectType.OrbSpider: return "Dịch tới bề mặt đặc gần nhất phía trên (theo trọng lực) trong tầm padOrb.spiderRange rồi đảo trọng lực; không có bề mặt thì không làm gì và không bị tiêu thụ. multi (orb), reverse.";

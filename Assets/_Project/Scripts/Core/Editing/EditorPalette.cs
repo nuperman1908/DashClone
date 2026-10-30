@@ -26,18 +26,22 @@ namespace DashClone.Core
             new Group { Name = "Tốc độ", Tab = "Tốc độ", Types = new[] { ObjectType.SpeedHalf, ObjectType.Speed1x, ObjectType.Speed2x, ObjectType.Speed3x, ObjectType.Speed4x, ObjectType.PortalReverse } },
             new Group { Name = "Pad và orb", Tab = "Pad/Orb", Types = new[] { ObjectType.PadPink, ObjectType.PadYellow, ObjectType.PadRed, ObjectType.PadBlue,
                 ObjectType.OrbPink, ObjectType.OrbYellow, ObjectType.OrbRed, ObjectType.OrbBlue, ObjectType.OrbGreen, ObjectType.OrbBlack,
-                ObjectType.OrbDashGreen, ObjectType.OrbDashPink, ObjectType.PadSpider, ObjectType.OrbSpider, ObjectType.OrbToggle } },
+                ObjectType.OrbDashGreen, ObjectType.OrbDashPink, ObjectType.PadSpider, ObjectType.OrbSpider, ObjectType.OrbToggle, ObjectType.OrbTeleport } },
             new Group { Name = "Khối đặc biệt (ẩn khi chơi)", Tab = "Đặc biệt", Types = new[] { ObjectType.BlockD, ObjectType.BlockJ, ObjectType.BlockS, ObjectType.BlockH, ObjectType.BlockF, ObjectType.CollisionBlock } },
+            new Group { Name = "Khối chức năng", Tab = "Chức năng", Types = new[] { ObjectType.BreakableBlock, ObjectType.DamageBlock, ObjectType.DamageCircle,
+                ObjectType.ForceBlock, ObjectType.ForceCircle, ObjectType.ToggleBlock } },
             new Group { Name = "Xu", Tab = "Xu/Item", Types = new[] { ObjectType.Coin, ObjectType.CoinUser, ObjectType.ItemPickup } },
             new Group { Name = "Trigger chuyển động (ẩn khi chơi)", Tab = "Vận động", Types = new[] { ObjectType.TriggerMove, ObjectType.TriggerRotate,
-                ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerStop } },
+                ObjectType.TriggerScale, ObjectType.TriggerFollow, ObjectType.TriggerFollowPlayerY, ObjectType.TriggerStop } },
             new Group { Name = "Trigger hiệu ứng (ẩn khi chơi)", Tab = "Hiệu ứng", Types = new[] { ObjectType.TriggerColor, ObjectType.TriggerAlpha,
                 ObjectType.TriggerPulse, ObjectType.TriggerCamera, ObjectType.TriggerShake,
                 ObjectType.TriggerCameraOffset, ObjectType.TriggerCameraStatic, ObjectType.TriggerCameraFollow } },
             new Group { Name = "Trigger logic (ẩn khi chơi)", Tab = "Logic", Types = new[] { ObjectType.TriggerToggle, ObjectType.TriggerSpawn,
                 ObjectType.TriggerTouch, ObjectType.TriggerCollision, ObjectType.TriggerCount, ObjectType.TriggerOnDeath, ObjectType.TriggerRandom,
                 ObjectType.TriggerEnd, ObjectType.TriggerReverse, ObjectType.TriggerTeleport,
-                ObjectType.TriggerPlayerVisible, ObjectType.TriggerPlayerTrail } },
+                ObjectType.TriggerPlayerVisible, ObjectType.TriggerPlayerTrail,
+                ObjectType.TriggerPlayerControl, ObjectType.TriggerGravity, ObjectType.TriggerTimeWarp,
+                ObjectType.TriggerItemEdit, ObjectType.TriggerItemCompare, ObjectType.TriggerItemPersistent, ObjectType.TriggerResetGroup } },
             new Group { Name = "Trang trí", Tab = "Trang trí", Types = new[] { ObjectType.DecoSquare, ObjectType.DecoBlock, ObjectType.DecoCircle, ObjectType.DecoRing,
                 ObjectType.DecoTriangle, ObjectType.DecoSlope, ObjectType.DecoGlow, ObjectType.DecoArrow, ObjectType.DecoGear, ObjectType.DecoLine } },
             new Group { Name = "Trang trí – khối", Tab = "Deco khối", Types = new[] { ObjectType.DecoSlab, ObjectType.DecoBlockBig, ObjectType.DecoBlockMini,
@@ -115,6 +119,7 @@ namespace DashClone.Core
                 case ObjectType.PadSpider: return "Pad nhện";
                 case ObjectType.OrbSpider: return "Orb nhện";
                 case ObjectType.OrbToggle: return "Orb kích hoạt";
+                case ObjectType.OrbTeleport: return "Orb dịch chuyển";
                 case ObjectType.BlockD: return "Khối D (chết)";
                 case ObjectType.BlockJ: return "Khối J (nhảy)";
                 case ObjectType.BlockS: return "Khối S";
@@ -142,11 +147,25 @@ namespace DashClone.Core
                 case ObjectType.TriggerPlayerTrail: return "Trigger Vệt đuôi";
                 case ObjectType.TriggerReverse: return "Trigger Reverse";
                 case ObjectType.TriggerTeleport: return "Trigger Teleport";
+                case ObjectType.TriggerPlayerControl: return "Trigger Player Control";
+                case ObjectType.TriggerGravity: return "Trigger Gravity";
+                case ObjectType.TriggerTimeWarp: return "Trigger Time Warp";
+                case ObjectType.TriggerFollowPlayerY: return "Trigger Follow Player Y";
+                case ObjectType.TriggerItemEdit: return "Trigger Item Edit";
+                case ObjectType.TriggerItemCompare: return "Trigger Item Compare";
+                case ObjectType.TriggerItemPersistent: return "Trigger Item Persistent";
+                case ObjectType.TriggerResetGroup: return "Trigger Reset Group";
                 case ObjectType.TriggerCount: return "Trigger Count";
                 case ObjectType.TriggerOnDeath: return "Trigger On Death";
                 case ObjectType.TriggerRandom: return "Trigger Random";
                 case ObjectType.ItemPickup: return "Vật phẩm (Item)";
                 case ObjectType.CollisionBlock: return "Khối va chạm";
+                case ObjectType.BreakableBlock: return "Khối vỡ";
+                case ObjectType.DamageBlock: return "Khối sát thương";
+                case ObjectType.DamageCircle: return "Khối sát thương tròn";
+                case ObjectType.ForceBlock: return "Khối lực";
+                case ObjectType.ForceCircle: return "Khối lực tròn";
+                case ObjectType.ToggleBlock: return "Khối kích hoạt";
                 case ObjectType.Coin: return "Xu bí mật";
                 case ObjectType.CoinUser: return "Xu người dùng";
                 case ObjectType.DecoSquare: return "Ô vuông màu";

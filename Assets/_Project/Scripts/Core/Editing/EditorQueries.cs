@@ -74,8 +74,9 @@ namespace DashClone.Core
         /// <summary>Trigger có tham số "target" trỏ tới một group.</summary>
         public static bool TargetsGroup(ObjectType t)
             => t == ObjectType.TriggerMove || t == ObjectType.TriggerToggle || t == ObjectType.TriggerSpawn || t == ObjectType.TriggerAlpha
-                || t == ObjectType.OrbToggle || t == ObjectType.TriggerStop || t == ObjectType.TriggerTouch || t == ObjectType.TriggerCollision
+                || t == ObjectType.OrbToggle || t == ObjectType.OrbTeleport || t == ObjectType.ToggleBlock || t == ObjectType.TriggerStop || t == ObjectType.TriggerTouch || t == ObjectType.TriggerCollision
                 || t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale || t == ObjectType.TriggerFollow
+                || t == ObjectType.TriggerFollowPlayerY || t == ObjectType.TriggerItemCompare || t == ObjectType.TriggerResetGroup
                 || t == ObjectType.TriggerCount || t == ObjectType.TriggerOnDeath || t == ObjectType.TriggerRandom;
 
         static readonly string[] TargetKeys = { "target" };
@@ -89,14 +90,14 @@ namespace DashClone.Core
         {
             if (!TargetsGroup(t)) return Array.Empty<string>();
             if (t == ObjectType.TriggerRotate || t == ObjectType.TriggerScale) return TargetCenterKeys;
-            if (t == ObjectType.TriggerRandom) return TargetRandomKeys;
+            if (t == ObjectType.TriggerRandom || t == ObjectType.TriggerItemCompare) return TargetRandomKeys;
             if (t == ObjectType.TriggerMove) return TargetMoveKeys;
             return t == ObjectType.TriggerFollow ? TargetFollowKeys : TargetKeys;
         }
 
         /// <summary>Group đích của trigger, hoặc 0. Random có hai đích: lấy đích khi trúng (target1).</summary>
         public static int TargetOf(LevelObject o)
-            => TargetsGroup(o.Type) ? (int)o.GetFloat(o.Type == ObjectType.TriggerRandom ? "target1" : "target", 0f) : 0;
+            => TargetsGroup(o.Type) ? (int)o.GetFloat(o.Type == ObjectType.TriggerRandom || o.Type == ObjectType.TriggerItemCompare ? "target1" : "target", 0f) : 0;
 
         /// <summary>Mọi group ID đang được object mang hoặc trigger trỏ tới.</summary>
         public static HashSet<int> UsedGroups(LevelData level)

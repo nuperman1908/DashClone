@@ -29,6 +29,7 @@ namespace DashClone.Core
             {
                 case ObjectType.Block:
                 case ObjectType.Slab:
+                case ObjectType.BreakableBlock:
                     return ObjectCategory.Solid;
                 case ObjectType.Slope:
                 case ObjectType.SlopeWide:
@@ -36,6 +37,8 @@ namespace DashClone.Core
                 case ObjectType.Spike:
                 case ObjectType.SpikeSmall:
                 case ObjectType.Saw:
+                case ObjectType.DamageBlock:
+                case ObjectType.DamageCircle:
                     return ObjectCategory.Hazard;
                 case ObjectType.FinishLine:
                     return ObjectCategory.Finish;
@@ -67,6 +70,14 @@ namespace DashClone.Core
                 case ObjectType.TriggerPlayerTrail:
                 case ObjectType.TriggerReverse:
                 case ObjectType.TriggerTeleport:
+                case ObjectType.TriggerPlayerControl:
+                case ObjectType.TriggerGravity:
+                case ObjectType.TriggerTimeWarp:
+                case ObjectType.TriggerFollowPlayerY:
+                case ObjectType.TriggerItemEdit:
+                case ObjectType.TriggerItemCompare:
+                case ObjectType.TriggerItemPersistent:
+                case ObjectType.TriggerResetGroup:
                 case ObjectType.TriggerCount:
                 case ObjectType.TriggerOnDeath:
                 case ObjectType.TriggerRandom:
@@ -98,8 +109,10 @@ namespace DashClone.Core
         public static bool IsFormPortal(ObjectType t) => (int)t >= 10 && (int)t <= 17;
         /// <summary>Object có tùy chọn Free Mode: portal form và Dual bật (GD: Free Fly Mode).</summary>
         public static bool HasFreeMode(ObjectType t) => IsFormPortal(t) || t == ObjectType.PortalDualOn;
+        /// <summary>Khối lực: tác dụng mỗi tick khi đang chạm (luôn Multi).</summary>
+        public static bool IsForceField(ObjectType t) => t == ObjectType.ForceBlock || t == ObjectType.ForceCircle;
         public static bool IsPad(ObjectType t) => (int)t >= 40 && (int)t <= 49;
-        public static bool IsOrb(ObjectType t) => (int)t >= 50 && (int)t <= 59;
+        public static bool IsOrb(ObjectType t) => ((int)t >= 50 && (int)t <= 59) || t == ObjectType.OrbTeleport;
         /// <summary>Object có thể đảo trọng lực khi chạm (dùng cho <see cref="PlayerState.GravityLock"/>).</summary>
         public static bool FlipsGravity(ObjectType t)
         {
@@ -145,7 +158,9 @@ namespace DashClone.Core
                 case ObjectType.FinishLine: return LocalHitbox.Box(0f, 0f, 1f, 1000f);
                 case ObjectType.Coin:
                 case ObjectType.CoinUser:
-                case ObjectType.ItemPickup: return LocalHitbox.Circle(0.5f);
+                case ObjectType.ItemPickup:
+                case ObjectType.ForceCircle:
+                case ObjectType.DamageCircle: return LocalHitbox.Circle(0.5f);
             }
             if (IsPortal(t)) return PortalHitbox(t);
             if (IsPad(t)) return LocalHitbox.Box(0f, -0.5f + h.padHeight * 0.5f, h.padWidth, h.padHeight);
@@ -240,6 +255,11 @@ namespace DashClone.Core
             a[(int)ObjectType.OrbDashPink] = new DashOrb(true);
             a[(int)ObjectType.OrbSpider] = new SpiderTrigger(true);
             a[(int)ObjectType.OrbToggle] = new ToggleOrb();
+            a[(int)ObjectType.OrbTeleport] = new TeleportOrb();
+
+            a[(int)ObjectType.ForceBlock] = new ForceField();
+            a[(int)ObjectType.ForceCircle] = new ForceField();
+            a[(int)ObjectType.ToggleBlock] = new TouchToggle();
 
             a[(int)ObjectType.Coin] = new CoinPickup();
             a[(int)ObjectType.CoinUser] = new CoinPickup();
